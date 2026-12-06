@@ -58,7 +58,7 @@ import { KyselyDB } from '../src/database/types/kysely.types';
 import { User } from '../src/database/types/entity.types';
 import { QueueOutboxService } from '../src/integrations/queue/outbox/queue-outbox.service';
 import { EnvironmentService } from '../src/integrations/environment/environment.service';
-import { SsoGroupRevocationRelay } from '../src/integrations/redis/sso-group-revocation-relay';
+import { AuthorizationChangeRelay } from '../src/integrations/redis/authorization-change-relay';
 
 const databaseUrl = process.env.MEMBERSHIP_INVARIANT_TEST_DATABASE_URL;
 const redisUrl = process.env.MEMBERSHIP_INVARIANT_TEST_REDIS_URL;
@@ -161,7 +161,6 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       null,
       null,
       db,
-      null,
       events,
     );
     workspace = new WorkspaceService(
@@ -203,7 +202,7 @@ suite('Membership invariant PostgreSQL acceptance', () => {
     sso = createSso(null, events);
   }, 45_000);
 
-  function createSso(relay: SsoGroupRevocationRelay, events: EventEmitter2) {
+  function createSso(relay: AuthorizationChangeRelay, events: EventEmitter2) {
     return new SsoService(
       db,
       userRepo,
@@ -708,8 +707,8 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       const collabEvents = new EventEmitter2();
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: 1 });
       const redisService = { getOrThrow: () => redis } as RedisService;
-      const apiRelay = new SsoGroupRevocationRelay(redisService, apiEvents);
-      const collabRelay = new SsoGroupRevocationRelay(
+      const apiRelay = new AuthorizationChangeRelay(redisService, apiEvents);
+      const collabRelay = new AuthorizationChangeRelay(
         redisService,
         collabEvents,
       );
@@ -750,6 +749,7 @@ suite('Membership invariant PostgreSQL acceptance', () => {
         null,
         pageAccess,
         policy,
+        null,
         null,
       );
       const authentication = new AuthenticationExtension(

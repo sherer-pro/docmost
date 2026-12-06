@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Guarda el destino y la credencial writer",
             "step2": "Verifica el writer: preflight de solo lectura y después carga, proceso y eliminación del marcador",
-            "step3": "Activa la sincronización tras superar la verificación"
+            "step3": "Activa la sincronización tras superar la verificación",
+            "step4": "Completa la limpieza de RAG Sync antes de mover un espacio a la papelera. El acceso mediante RAG y MCP se suspende mientras el espacio está en la papelera y se vuelve a comprobar al restaurarlo."
           },
           "success": "El último éxito avanza y no queda ningún estado de limpieza o desajuste de objetivos",
           "rollback": "Deshabilite el enlace y finalice la limpieza; para reversión de emergencia, deshabilite RAG_SYNC_ENABLED y reinicie",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Papelera",
+  "spaceAdmin.trash.empty": "La papelera de espacios está vacía",
+  "spaceAdmin.trash.move": "Mover a la papelera",
+  "spaceAdmin.trash.moveTitle": "¿Mover este espacio a la papelera?",
+  "spaceAdmin.trash.retention": "El espacio y su contenido se pueden restaurar durante 30 días.",
+  "spaceAdmin.trash.moved": "Espacio movido a la papelera",
+  "spaceAdmin.trash.purgeAt": "Eliminación programada",
+  "spaceAdmin.trash.purge": "Eliminar definitivamente",
+  "spaceAdmin.trash.purgeTitle": "¿Eliminar este espacio definitivamente?",
+  "spaceAdmin.trash.restored": "Espacio restaurado",
+  "spaceAdmin.trash.purged": "Espacio eliminado definitivamente",
+  "spaceAdmin.trash.actionFailed": "No se pudo actualizar la papelera de espacios",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

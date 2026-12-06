@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Speichern Sie Ziel und Writer-Zugangsdaten",
             "step2": "Prüfen Sie den Writer: schreibgeschützter Preflight, dann Testmarker hochladen, verarbeiten und löschen",
-            "step3": "Aktivieren Sie die Synchronisierung nach erfolgreicher Prüfung"
+            "step3": "Aktivieren Sie die Synchronisierung nach erfolgreicher Prüfung",
+            "step4": "Schließen Sie die RAG Sync-Bereinigung ab, bevor Sie einen Bereich in den Papierkorb verschieben. Der Zugriff über RAG und MCP ruht im Papierkorb und wird nach der Wiederherstellung erneut geprüft."
           },
           "success": "Der letzte Erfolg schreitet voran und es bleibt kein Bereinigungs- oder Zielinkongruenzstatus bestehen",
           "rollback": "Deaktivieren Sie die Bindung und schließen Sie die Bereinigung ab. Für ein Notfall-Rollback deaktivieren Sie RAG_SYNC_ENABLED und starten Sie neu",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Papierkorb",
+  "spaceAdmin.trash.empty": "Der Papierkorb für Bereiche ist leer",
+  "spaceAdmin.trash.move": "In den Papierkorb verschieben",
+  "spaceAdmin.trash.moveTitle": "Diesen Bereich in den Papierkorb verschieben?",
+  "spaceAdmin.trash.retention": "Der Bereich und seine Inhalte können 30 Tage lang wiederhergestellt werden.",
+  "spaceAdmin.trash.moved": "Bereich in den Papierkorb verschoben",
+  "spaceAdmin.trash.purgeAt": "Geplante Löschung",
+  "spaceAdmin.trash.purge": "Endgültig löschen",
+  "spaceAdmin.trash.purgeTitle": "Diesen Bereich endgültig löschen?",
+  "spaceAdmin.trash.restored": "Bereich wiederhergestellt",
+  "spaceAdmin.trash.purged": "Bereich endgültig gelöscht",
+  "spaceAdmin.trash.actionFailed": "Der Papierkorb konnte nicht aktualisiert werden",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

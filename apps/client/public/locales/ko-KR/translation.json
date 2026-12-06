@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "대상과 writer 자격 증명 저장",
             "step2": "writer 확인: 읽기 전용 preflight 후 테스트 마커 업로드, 처리 및 삭제",
-            "step3": "확인 성공 후 동기화 활성화"
+            "step3": "확인 성공 후 동기화 활성화",
+            "step4": "스페이스를 휴지통으로 옮기기 전에 RAG Sync 정리를 완료하세요. 휴지통에 있는 동안 RAG 및 MCP 접근이 중지되며 복원 후 접근 권한을 다시 확인합니다."
           },
           "success": "마지막 성공이 진행되고 정리 또는 대상 불일치 상태가 유지되지 않습니다.",
           "rollback": "바인딩을 비활성화하고 정리를 완료합니다. 긴급 롤백을 위해 RAG_SYNC_ENABLED를 비활성화하고 다시 시작하세요.",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "휴지통",
+  "spaceAdmin.trash.empty": "스페이스 휴지통이 비어 있습니다",
+  "spaceAdmin.trash.move": "휴지통으로 이동",
+  "spaceAdmin.trash.moveTitle": "이 스페이스를 휴지통으로 이동할까요?",
+  "spaceAdmin.trash.retention": "스페이스와 그 콘텐츠는 30일 동안 복원할 수 있습니다.",
+  "spaceAdmin.trash.moved": "스페이스를 휴지통으로 이동했습니다",
+  "spaceAdmin.trash.purgeAt": "삭제 예정일",
+  "spaceAdmin.trash.purge": "영구 삭제",
+  "spaceAdmin.trash.purgeTitle": "이 스페이스를 영구 삭제할까요?",
+  "spaceAdmin.trash.restored": "스페이스를 복원했습니다",
+  "spaceAdmin.trash.purged": "스페이스를 영구 삭제했습니다",
+  "spaceAdmin.trash.actionFailed": "스페이스 휴지통을 업데이트할 수 없습니다",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

@@ -6,7 +6,7 @@ import { MfaModule } from '../mfa/mfa.module';
 import { AuthRateLimitModule } from '../auth/rate-limit/auth-rate-limit.module';
 import { EnvironmentModule } from '../../integrations/environment/environment.module';
 import { TokenModule } from '../auth/token.module';
-import { SsoGroupRevocationRelay } from '../../integrations/redis/sso-group-revocation-relay';
+import { AuthorizationChangeRelayModule } from '../../integrations/redis/authorization-change-relay';
 
 @Module({
   imports: [
@@ -15,8 +15,9 @@ import { SsoGroupRevocationRelay } from '../../integrations/redis/sso-group-revo
     AuthRateLimitModule,
     EnvironmentModule,
     TokenModule,
+    AuthorizationChangeRelayModule,
   ],
   controllers: [SsoController],
-  providers: [SsoService, SsoGroupRevocationRelay],
+  providers: [SsoService],
 })
 export class SsoModule {}

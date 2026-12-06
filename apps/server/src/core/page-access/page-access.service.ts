@@ -264,15 +264,16 @@ export class PageAccessService {
   private async getSpaceArchivedAt(
     spaceId: string,
     trx?: KyselyTransaction,
-  ): Promise<Date | null> {
+  ): Promise<Date | null | undefined> {
     const db = trx ?? this.db;
     const space = await db
       .selectFrom('spaces')
       .select('archivedAt')
       .where('id', '=', spaceId)
+      .where('deletedAt', 'is', null)
       .executeTakeFirst();
 
-    return (space?.archivedAt as Date | null | undefined) ?? null;
+    return space ? space.archivedAt ?? null : undefined;
   }
 
   async assertSpaceIsActive(
@@ -280,7 +281,7 @@ export class PageAccessService {
     trx?: KyselyTransaction,
   ): Promise<void> {
     const archivedAt = await this.getSpaceArchivedAt(spaceId, trx);
-    if (archivedAt) {
+    if (archivedAt !== null) {
       throw new ForbiddenException();
     }
   }
@@ -350,7 +351,6 @@ export class PageAccessService {
       trx?: KyselyTransaction;
       groupIds?: string[];
       spaceRole?: SpaceRole | null;
-      spaceArchivedAt?: Date | null;
     },
   ): Promise<EffectivePageAccess> {
     if (page.workspaceId !== user.workspaceId) {
@@ -366,10 +366,9 @@ export class PageAccessService {
       typeof opts?.spaceRole === 'undefined'
         ? this.getHighestSpaceRole(user.id, page.spaceId)
         : Promise.resolve(opts.spaceRole),
-      typeof opts?.spaceArchivedAt === 'undefined'
-        ? this.getSpaceArchivedAt(page.spaceId, opts?.trx)
-        : Promise.resolve(opts.spaceArchivedAt),
+      this.getSpaceArchivedAt(page.spaceId, opts?.trx),
     ]);
+    if (spaceArchivedAt === undefined) return this.noAccess();
 
     const { userRule, groupRules } = await this.getPageRulesForUser(
       page.id,
@@ -426,13 +425,16 @@ export class PageAccessService {
           this.getSpaceArchivedAt(spaceId),
         ]);
         spaceRoleBySpaceId.set(spaceId, spaceRole);
-        archivedAtBySpaceId.set(spaceId, spaceArchivedAt);
+        if (spaceArchivedAt !== undefined) {
+          archivedAtBySpaceId.set(spaceId, spaceArchivedAt);
+        }
         isSystemBypassBySpaceId.set(spaceId, isSystemBypass);
       }),
     );
 
     if (isSystemBypass) {
       for (const page of workspacePages) {
+        if (!archivedAtBySpaceId.has(page.spaceId)) continue;
         const decision = this.evaluateDecision({
           isSystemBypass: true,
           userRule: null,
@@ -486,6 +488,7 @@ export class PageAccessService {
     }
 
     for (const page of workspacePages) {
+      if (!archivedAtBySpaceId.has(page.spaceId)) continue;
       const userRule = userRuleByPageId.get(page.id) ?? null;
       const spaceRole = spaceRoleBySpaceId.get(page.spaceId) ?? null;
       const decision = this.evaluateDecision({
@@ -602,6 +605,14 @@ export class PageAccessService {
       .where('spaceId', '=', spaceId)
       .where('workspaceId', '=', user.workspaceId)
       .where('deletedAt', 'is', null)
+      .where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom('spaces')
+            .select('spaces.id')
+            .whereRef('spaces.id', '=', 'pages.spaceId')
+            .where('spaces.deletedAt', 'is', null),
+        ),
+      )
       .execute();
 
     const pageIds = pages.map((page) => page.id);
@@ -627,7 +638,9 @@ export class PageAccessService {
       return snapshot;
     }
 
-    const isSpaceArchived = !!(await this.getSpaceArchivedAt(spaceId));
+    const archivedAt = await this.getSpaceArchivedAt(spaceId);
+    if (archivedAt === undefined) return this.emptySidebarAccessSnapshot();
+    const isSpaceArchived = Boolean(archivedAt);
     let userRuleCount = 0;
     let groupRuleCount = 0;
 
@@ -907,6 +920,7 @@ export class PageAccessService {
         this.getSpaceArchivedAt(page.spaceId),
       ]);
 
+    if (spaceArchivedAt === undefined) return accessByUserId;
     const userRuleByUserId = new Map<string, PageAccessRule>();
     for (const rule of pageUserRules) {
       if (!rule.userId) {

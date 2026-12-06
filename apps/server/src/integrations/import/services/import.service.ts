@@ -61,6 +61,7 @@ import {
 } from '../../docmost-archive.utils';
 import { createHash } from 'node:crypto';
 import { executeTx } from '@docmost/db/utils';
+import { lockLiveSpace } from '@docmost/db/lock-live-space';
 import { QueueOutboxService } from '../../queue/outbox/queue-outbox.service';
 
 type ImportSettingsAvailability = ImportPreview['availableSettings'];
@@ -266,6 +267,7 @@ export class ImportService {
     }
 
     let fileTask = await executeTx(this.db, async (trx) => {
+      await lockLiveSpace(trx, workspaceId, spaceId);
       const uploading = await trx
         .insertInto('fileTasks')
         .values({
@@ -513,6 +515,7 @@ export class ImportService {
     const savedPreview = { ...preview, fileTaskId };
 
     await executeTx(this.db, async (trx) => {
+      await lockLiveSpace(trx, workspaceId, spaceId);
       await trx
         .insertInto('fileTasks')
         .values({

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
@@ -10,6 +10,7 @@ import { executeWithCursorPagination } from '@docmost/db/pagination/cursor-pagin
 import { SpacePolicyService } from '../../space-policy/space-policy.service';
 import { EnvironmentService } from '../../../integrations/environment/environment.service';
 import { SpaceAdministrationDto } from '../dto/space-administration.dto';
+import { spacePurgeAt } from './space-trash.service';
 import type {
   SpaceAdministrationItem,
   SpaceAdministrationResponse,
@@ -35,6 +36,8 @@ export class SpaceAdministrationService {
       throw new BadRequestException('Use only one pagination cursor');
     }
     const workspaceAdmin = user.role === 'owner' || user.role === 'admin';
+    const trash = options.status === 'trash';
+    if (trash && !workspaceAdmin) throw new ForbiddenException();
     let query = this.db
       .selectFrom('spaces')
       .select([
@@ -44,12 +47,13 @@ export class SpaceAdministrationService {
         'spaces.description',
         'spaces.logo',
         'spaces.archivedAt',
+        'spaces.deletedAt',
         'spaces.settings',
       ])
       .select((eb) => this.spaces.withMemberCount(eb))
       .select(sql<string>`lower(spaces.name)`.as('sortName'))
       .where('spaces.workspaceId', '=', workspace.id)
-      .where('spaces.deletedAt', 'is', null);
+      .where('spaces.deletedAt', trash ? 'is not' : 'is', null);
     if (!workspaceAdmin) {
       query = query.where(
         'spaces.id',
@@ -60,7 +64,7 @@ export class SpaceAdministrationService {
         }),
       );
     }
-    if (options.status !== 'all') {
+    if (!trash && options.status !== 'all') {
       query = query.where(
         'spaces.archivedAt',
         options.status === 'archived' ? 'is not' : 'is',
@@ -117,6 +121,29 @@ export class SpaceAdministrationService {
     });
     const ids = result.items.map((item) => item.id);
     if (!ids.length) return { ...result, items: [] };
+    if (trash) {
+      return {
+        ...result,
+        items: result.items.map((space) => {
+          const policy = this.policies.resolveFromSettings(workspace, space.settings);
+          const evaluation = this.policies.evaluateAuthentication(
+            policy.effective,
+            session ?? {},
+          );
+          return {
+            id: space.id,
+            name: space.name,
+            slug: space.slug,
+            archivedAt: space.archivedAt?.toISOString() ?? null,
+            deletedAt: space.deletedAt.toISOString(),
+            purgeAt: spacePurgeAt(space.deletedAt).toISOString(),
+            missingRequirements: evaluation.missingRequirements,
+            requiresStepUp: !evaluation.satisfied,
+            canManage: evaluation.satisfied,
+          };
+        }),
+      };
+    }
     const [admins, templates, ai] = await Promise.all([
       workspaceAdmin
         ? Promise.resolve([])

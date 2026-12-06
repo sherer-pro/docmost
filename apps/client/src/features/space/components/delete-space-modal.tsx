@@ -1,6 +1,9 @@
 import { Button, Divider, Group, Modal, Text, TextInput } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { useDeleteSpaceMutation } from "../queries/space-query";
+import {
+  useDeleteSpaceMutation,
+  useSpaceTrashActionMutation,
+} from "../queries/space-query";
 import { useField } from "@mantine/form";
 import { ISpace } from "../types/space.types";
 import { useNavigate } from "react-router-dom";
@@ -9,19 +12,26 @@ import { Trans, useTranslation } from "react-i18next";
 import { useState } from "react";
 
 interface DeleteSpaceModalProps {
-  space: ISpace;
+  space: Pick<ISpace, "id" | "slug" | "name">;
   returnTo?: string;
+  deletedAt?: string;
 }
 
 export default function DeleteSpaceModal({
   space,
   returnTo,
+  deletedAt,
 }: DeleteSpaceModalProps) {
   const { t } = useTranslation();
   const [opened, { open, close }] = useDisclosure(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteSpaceMutation = useDeleteSpaceMutation();
+  const purge = useSpaceTrashActionMutation("purge");
   const navigate = useNavigate();
+  const closeModal = () => {
+    confirmNameField.reset();
+    close();
+  };
 
   const confirmNameField = useField({
     initialValue: "",
@@ -43,11 +53,18 @@ export default function DeleteSpaceModal({
 
     setIsDeleting(true);
     try {
-      // pass slug too so we can clear the local cache
-      await deleteSpaceMutation.mutateAsync({ id: space.id, slug: space.slug });
-      navigate(returnTo ?? APP_ROUTE.HOME);
-    } catch (error) {
-      console.error("Failed to delete space", error);
+      if (deletedAt) {
+        await purge.mutateAsync({ id: space.id, deletedAt });
+        closeModal();
+      } else {
+        await deleteSpaceMutation.mutateAsync({
+          id: space.id,
+          slug: space.slug,
+        });
+        navigate(returnTo ?? APP_ROUTE.HOME);
+      }
+    } catch {
+      // The mutation displays the error and keeps the confirmation open.
     } finally {
       setIsDeleting(false);
     }
@@ -61,19 +78,25 @@ export default function DeleteSpaceModal({
         color="red"
         c="var(--mantine-color-text)"
       >
-        {t("Delete")}
+        {t(deletedAt ? "spaceAdmin.trash.purge" : "spaceAdmin.trash.move")}
       </Button>
 
       <Modal
         opened={opened}
-        onClose={close}
-        title={t("Are you sure you want to delete this space?")}
+        onClose={closeModal}
+        title={t(
+          deletedAt
+            ? "spaceAdmin.trash.purgeTitle"
+            : "spaceAdmin.trash.moveTitle",
+        )}
         closeButtonProps={{ "aria-label": t("Close") }}
       >
         <Divider size="xs" mb="xs" />
         <Text>
           {t(
-            "All pages, comments, attachments and permissions in this space will be deleted irreversibly.",
+            deletedAt
+              ? "All pages, comments, attachments and permissions in this space will be deleted irreversibly."
+              : "spaceAdmin.trash.retention",
           )}
         </Text>
         <Text mt="sm">
@@ -92,7 +115,7 @@ export default function DeleteSpaceModal({
           data-autofocus
         />
         <Group justify="flex-end" mt="md">
-          <Button onClick={close} variant="default">
+          <Button onClick={closeModal} variant="default">
             {t("Cancel")}
           </Button>
           <Button onClick={handleDelete} color="red.8" loading={isDeleting}>

@@ -74,6 +74,7 @@ export class SpacePolicyService {
     workspaceId: string,
     spaceId: string,
     trx?: KyselyTransaction,
+    trashOnly = false,
   ): Promise<SpacePolicy | null> {
     const db = trx ?? this.db;
     const row = await db
@@ -87,6 +88,7 @@ export class SpacePolicyService {
       ])
       .where('workspaces.id', '=', workspaceId)
       .where('spaces.id', '=', spaceId)
+      .where('spaces.deletedAt', trashOnly ? 'is not' : 'is', null)
       .executeTakeFirst();
 
     if (!row) {
@@ -114,7 +116,8 @@ export class SpacePolicyService {
     let query = this.db
       .selectFrom('spaces')
       .select('id')
-      .where('workspaceId', '=', workspaceId);
+      .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null);
 
     query = isValidUuid(identifier)
       ? query.where('id', '=', identifier)

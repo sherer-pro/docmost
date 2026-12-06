@@ -52,6 +52,8 @@ import { SpacePolicyService } from '../space-policy/space-policy.service';
 import type { SpacePolicyContext } from '@docmost/api-contract';
 import { SpaceAdministrationService } from './services/space-administration.service';
 import { SpaceAdministrationDto } from './dto/space-administration.dto';
+import { SpaceTrashService } from './services/space-trash.service';
+import { SpaceTrashEntryDto } from './dto/space-trash-entry.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('spaces')
@@ -65,6 +67,7 @@ export class SpaceController {
     private readonly pageAccessService: PageAccessService,
     private readonly spacePolicy: SpacePolicyService,
     private readonly administration: SpaceAdministrationService,
+    private readonly trash: SpaceTrashService,
   ) {}
 
   @HttpCode(HttpStatus.OK)
@@ -266,11 +269,35 @@ export class SpaceController {
     @AuthUser() user: User,
     @AuthWorkspace() workspace: Workspace,
   ) {
-    const ability = await this.spaceAbility.createForUser(user, spaceId);
-    if (ability.cannot(SpaceCaslAction.Manage, SpaceCaslSubject.Settings)) {
-      throw new ForbiddenException();
-    }
-    return this.spaceService.deleteSpace(spaceId, workspace.id);
+    return this.trash.trash(spaceId, workspace.id, user);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @AuthPolicyScope('bootstrap')
+  @Post(':spaceId/actions/restore')
+  async restoreSpace(
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Body() entry: SpaceTrashEntryDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+    @Req() req: FastifyRequest,
+  ) {
+    const session = (req as any).user?.session ?? (req.raw as any).userSession;
+    await this.trash.restore(spaceId, workspace.id, user, session, new Date(entry.deletedAt));
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @AuthPolicyScope('bootstrap')
+  @Post(':spaceId/actions/purge')
+  async purgeSpace(
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Body() entry: SpaceTrashEntryDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+    @Req() req: FastifyRequest,
+  ) {
+    const session = (req as any).user?.session ?? (req.raw as any).userSession;
+    await this.trash.purge(spaceId, workspace.id, user, session, new Date(entry.deletedAt));
   }
 
   @HttpCode(HttpStatus.OK)

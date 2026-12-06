@@ -97,6 +97,7 @@ export class AiSourceAccessService {
       .selectFrom('spaces')
       .select(['settings'])
       .where('id', '=', params.spaceId)
+      .where('deletedAt', 'is', null)
       .where('workspaceId', '=', params.workspaceId)
       .executeTakeFirst();
     const dictionaryEnabled = Boolean(

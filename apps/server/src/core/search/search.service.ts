@@ -440,6 +440,14 @@ export class SearchService {
       .$if(Boolean(searchParams.creatorId), (qb) =>
         qb.where('creatorId', '=', searchParams.creatorId),
       )
+      .where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom('spaces')
+            .select('spaces.id')
+            .whereRef('spaces.id', '=', 'pages.spaceId')
+            .where('spaces.deletedAt', 'is', null),
+        ),
+      )
       .where('deletedAt', 'is', null)
       .where('templateKind', 'is', null);
 
@@ -1010,7 +1018,8 @@ export class SearchService {
               .selectFrom('spaces')
               .select('spaces.id')
               .whereRef('spaces.id', '=', 'pages.spaceId')
-              .where('spaces.archivedAt', 'is', null),
+              .where('spaces.archivedAt', 'is', null)
+              .where('spaces.deletedAt', 'is', null),
           ),
         );
       }

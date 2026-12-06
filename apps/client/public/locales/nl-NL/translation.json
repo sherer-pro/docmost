@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Sla het doel en de writer-referentie op",
             "step2": "Controleer de writer: alleen-lezen preflight, daarna testmarkering uploaden, verwerken en verwijderen",
-            "step3": "Schakel synchronisatie in na een geslaagde controle"
+            "step3": "Schakel synchronisatie in na een geslaagde controle",
+            "step4": "Rond het opschonen van RAG Sync af voordat je een ruimte naar de prullenbak verplaatst. Toegang via RAG en MCP wordt in de prullenbak opgeschort en na herstel opnieuw gecontroleerd."
           },
           "success": "Het laatste succes gaat vooruit en er blijft geen opschoon- of doelmismatch-status bestaan",
           "rollback": "Schakel de binding uit en voltooi het opruimen; voor noodherstel schakel de RAG_SYNC_ENABLED uit en start opnieuw op",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Prullenbak",
+  "spaceAdmin.trash.empty": "De prullenbak voor ruimtes is leeg",
+  "spaceAdmin.trash.move": "Naar prullenbak verplaatsen",
+  "spaceAdmin.trash.moveTitle": "Deze ruimte naar de prullenbak verplaatsen?",
+  "spaceAdmin.trash.retention": "De ruimte en de inhoud kunnen 30 dagen worden hersteld.",
+  "spaceAdmin.trash.moved": "Ruimte naar de prullenbak verplaatst",
+  "spaceAdmin.trash.purgeAt": "Geplande verwijdering",
+  "spaceAdmin.trash.purge": "Definitief verwijderen",
+  "spaceAdmin.trash.purgeTitle": "Deze ruimte definitief verwijderen?",
+  "spaceAdmin.trash.restored": "Ruimte hersteld",
+  "spaceAdmin.trash.purged": "Ruimte definitief verwijderd",
+  "spaceAdmin.trash.actionFailed": "De prullenbak voor ruimtes kon niet worden bijgewerkt",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

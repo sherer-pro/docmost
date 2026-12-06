@@ -15,6 +15,9 @@ import { IconExternalLink, IconSearch } from "@tabler/icons-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useAtomValue } from "jotai";
+import { userAtom } from "@/features/user/atoms/current-user-atom";
+import SpaceTrashList from "./space-trash-list";
 import type {
   SpaceAdministrationResponse,
   SpaceArchiveFilter,
@@ -36,14 +39,13 @@ const scrollStoragePrefix = "docmost:space-administration:scroll:";
 export default function SpaceList() {
   const { t } = useTranslation();
   const location = useLocation();
+  const user = useAtomValue(userAtom);
+  const workspaceAdmin = user?.role === "admin" || user?.role === "owner";
   const [params, setParams] = useSearchParams();
   const query = params.get("query") ?? "";
-  const status: SpaceArchiveFilter =
-    params.get("status") === "all"
-      ? "all"
-      : params.get("status") === "archived"
-        ? "archived"
-        : "active";
+  const filters: SpaceArchiveFilter[] = ["active", "archived", "all"];
+  if (workspaceAdmin) filters.push("trash");
+  const status = filters.find((filter) => filter === params.get("status")) ?? "active";
   const [search, setSearch] = useState(query);
   const [composing, setComposing] = useState(false);
   useEffect(() => {
@@ -163,7 +165,7 @@ export default function SpaceList() {
           label={t("spaceAdmin.status")}
           value={status}
           allowDeselect={false}
-          data={(["active", "archived", "all"] as const).map((value) => ({
+          data={filters.map((value) => ({
             value,
             label: t(`spaceAdmin.filter.${value}`),
           }))}
@@ -188,12 +190,14 @@ export default function SpaceList() {
             ? "spaceAdmin.noResults"
             : status === "all"
               ? "spaceAdmin.noSpacesYet"
-              : "spaceAdmin.noSpaces",
+              : status === "trash"
+                ? "spaceAdmin.trash.empty"
+                : "spaceAdmin.noSpaces",
         )}
         retryLabel={t("Retry")}
         onRetry={() => void result.refetch()}
       >
-        <Table.ScrollContainer
+        {status === "trash" ? <SpaceTrashList items={items} /> : <Table.ScrollContainer
           minWidth={700}
           className={tableClasses.responsiveScroll}
         >
@@ -342,7 +346,7 @@ export default function SpaceList() {
               ))}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
+        </Table.ScrollContainer>}
       </AsyncQueryState>
       {state === "empty" && (query || status !== "active") && (
         <Button

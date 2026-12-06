@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
@@ -39,6 +39,9 @@ export class RagSyncAdminRepo {
           hashtextextended(${`rag-sync:${workspaceId}:${spaceId}`}, 0)
         )
       `.execute(trx);
+      if (!(await this.spaceExists(workspaceId, spaceId, trx))) {
+        throw new NotFoundException('Space not found');
+      }
       return callback(trx);
     });
   }
@@ -53,6 +56,7 @@ export class RagSyncAdminRepo {
       .select('id')
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .executeTakeFirst();
     return Boolean(row);
   }

@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -21,9 +20,6 @@ import {
 import { InjectKysely } from 'nestjs-kysely';
 import { SpaceMemberService } from './space-member.service';
 import { SpaceRole } from '../../../common/helpers/types/permission';
-import { QueueJob, QueueName } from '../../../integrations/queue/constants';
-import { Queue } from 'bullmq';
-import { InjectQueue } from '@nestjs/bullmq';
 import { CursorPaginationResult } from '@docmost/db/pagination/cursor-pagination';
 import { ShareRepo } from '@docmost/db/repos/share/share.repo';
 import { WorkspaceRepo } from '@docmost/db/repos/workspace/workspace.repo';
@@ -36,7 +32,6 @@ import type {
 } from '@docmost/db/types/entity.types';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../../common/events/event.contants';
-import { QueueOutboxService } from '../../../integrations/queue/outbox/queue-outbox.service';
 
 @Injectable()
 export class SpaceService {
@@ -48,9 +43,7 @@ export class SpaceService {
     private readonly spacePolicy: SpacePolicyService,
     private readonly ssoEndpointPolicy: SsoEndpointPolicyService,
     @InjectKysely() private readonly db: KyselyDB,
-    @InjectQueue(QueueName.ATTACHMENT_QUEUE) private attachmentQueue: Queue,
     @Optional() private readonly eventEmitter?: EventEmitter2,
-    @Optional() private readonly queueOutboxService?: QueueOutboxService,
   ) {}
 
   async createSpace(
@@ -293,62 +286,6 @@ export class SpaceService {
     pagination: PaginationOptions,
   ): Promise<CursorPaginationResult<Space>> {
     return this.spaceRepo.getSpacesInWorkspace(workspaceId, pagination);
-  }
-
-  async deleteSpace(spaceId: string, workspaceId: string): Promise<void> {
-    const space = await this.spaceRepo.findById(spaceId, workspaceId);
-    if (!space) {
-      throw new NotFoundException('Space not found');
-    }
-
-    const blockedByRagSync = await this.db
-      .selectFrom('ragSyncBindings')
-      .select('id')
-      .where('spaceId', '=', spaceId)
-      .where((eb) =>
-        eb.or([
-          eb('state', 'in', ['enabled', 'draining']),
-          eb('cleanupRequired', '=', true),
-        ]),
-      )
-      .executeTakeFirst();
-    if (blockedByRagSync) {
-      throw new ConflictException({
-        code: 'rag_sync_cleanup_required',
-        message: 'Disable RAG sync and complete or abandon cleanup first',
-      });
-    }
-
-    if (!this.queueOutboxService) {
-      throw new Error('queue_outbox_unavailable');
-    }
-    const cleanupEnqueued = await executeTx(this.db, async (trx) => {
-      const lockedSpace = await this.spaceRepo.findById(spaceId, workspaceId, {
-        withLock: true,
-        trx,
-      });
-      if (!lockedSpace) {
-        throw new NotFoundException('Space not found');
-      }
-      if (
-        await this.spaceRepo.hasImportCleanupBlockers(spaceId, workspaceId, trx)
-      ) {
-        throw new ConflictException({
-          code: 'space_import_cleanup_required',
-          message:
-            'Wait for active imports and import artifact cleanup to finish first',
-        });
-      }
-      const enqueued =
-        await this.queueOutboxService!.enqueueSpaceAttachmentCleanup(
-          spaceId,
-          workspaceId,
-          trx,
-        );
-      await this.spaceRepo.deleteSpace(spaceId, workspaceId, trx);
-      return enqueued;
-    });
-    if (cleanupEnqueued) this.queueOutboxService.kick();
   }
 
   private applyPolicyUpdates(

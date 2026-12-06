@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '../../types/kysely.types';
 import { dbOrTx, executeTx } from '../../utils';
+import { lockLiveSpace } from '../../lock-live-space';
 import {
   InsertablePage,
   Page,
@@ -107,6 +108,7 @@ export class PageRepo {
       includeContributors?: boolean;
       includeHasChildren?: boolean;
       withLock?: boolean;
+      withSpaceReadLock?: boolean;
       trx?: KyselyTransaction;
     },
   ): Promise<Page> {
@@ -136,6 +138,7 @@ export class PageRepo {
       includeContributors?: boolean;
       includeHasChildren?: boolean;
       withLock?: boolean;
+      withSpaceReadLock?: boolean;
       trx?: KyselyTransaction;
     },
   ): Promise<Page> {
@@ -158,6 +161,7 @@ export class PageRepo {
       includeContributors?: boolean;
       includeHasChildren?: boolean;
       withLock?: boolean;
+      withSpaceReadLock?: boolean;
       trx?: KyselyTransaction;
     },
   ): Promise<Page> {
@@ -171,7 +175,8 @@ export class PageRepo {
       .$if(opts?.includeTextContent, (qb) => qb.select('textContent'))
       .$if(opts?.includeHasChildren, (qb) =>
         qb.select((eb) => this.withHasChildren(eb)),
-      );
+      )
+      .where((eb) => this.inLiveSpace(eb, Boolean(opts?.withSpaceReadLock && opts.trx)));
 
     if (opts?.includeCreator) {
       query = query.select((eb) => this.withCreator(eb));
@@ -233,6 +238,7 @@ export class PageRepo {
     const result = await dbOrTx(this.db, trx)
       .updateTable('pages')
       .set({ ...this.normalizeSettings(updatePageData), updatedAt: new Date() })
+      .where((eb) => this.inLiveSpace(eb))
       .where((eb) => {
         const conditions = [];
 
@@ -267,12 +273,14 @@ export class PageRepo {
     trx?: KyselyTransaction,
     emitEvent = true,
   ): Promise<Page> {
-    const db = dbOrTx(this.db, trx);
-    const result = await db
-      .insertInto('pages')
-      .values(this.normalizeSettings(insertablePage))
-      .returning(this.baseFields)
-      .executeTakeFirst();
+    const result = await executeTx(this.db, async (transaction) => {
+      await lockLiveSpace(transaction, insertablePage.workspaceId, insertablePage.spaceId);
+      return transaction
+        .insertInto('pages')
+        .values(this.normalizeSettings(insertablePage))
+        .returning(this.baseFields)
+        .executeTakeFirstOrThrow();
+    }, trx);
 
     if (emitEvent) {
       this.eventEmitter.emit(EventName.PAGE_CREATED, {
@@ -290,6 +298,16 @@ export class PageRepo {
     query = query.where(getPageIdentifierColumn(pageId), '=', pageId);
 
     await query.execute();
+  }
+
+  private inLiveSpace(eb: ExpressionBuilder<DB, 'pages'>, lock = false) {
+    return eb.exists(
+      eb.selectFrom('spaces')
+        .select('spaces.id')
+        .whereRef('spaces.id', '=', 'pages.spaceId')
+        .where('spaces.deletedAt', 'is', null)
+        .$if(lock, (query) => query.forShare()),
+    );
   }
 
   async removePage(
@@ -331,6 +349,7 @@ export class PageRepo {
 
     if (pageIds.length > 0) {
       await executeTx(this.db, async (trx) => {
+        await lockLiveSpace(trx, workspaceId, descendants[0].spaceId);
         await trx
           .updateTable('pages')
           .set({
@@ -376,6 +395,7 @@ export class PageRepo {
       if (!pageToRestore) {
         return;
       }
+      await lockLiveSpace(trx, workspaceId, pageToRestore.spaceId);
       restoredSpaceId = pageToRestore.spaceId;
 
       let shouldDetachFromParent = false;

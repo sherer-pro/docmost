@@ -253,18 +253,24 @@ export class SpaceMemberRepo {
   async getUserSpaceRoles(
     userId: string,
     spaceId: string,
+    trx?: KyselyTransaction,
   ): Promise<UserSpaceRole[]> {
-    const roles = await this.db
+    const db = dbOrTx(this.db, trx);
+    const roles = await db
       .selectFrom('spaceMembers')
       .select(['userId', 'role'])
       .where('userId', '=', userId)
       .where('spaceId', '=', spaceId)
+      .where('deletedAt', 'is', null)
       .unionAll(
-        this.db
+        db
           .selectFrom('spaceMembers')
           .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
+          .innerJoin('groups', 'groups.id', 'spaceMembers.groupId')
           .select(['groupUsers.userId', 'spaceMembers.role'])
           .where('groupUsers.userId', '=', userId)
+          .where('spaceMembers.deletedAt', 'is', null)
+          .where('groups.deletedAt', 'is', null)
           .where('spaceMembers.spaceId', '=', spaceId),
       )
       .execute();
@@ -326,6 +332,7 @@ export class SpaceMemberRepo {
       .selectFrom('spaceMembers')
       .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
       .select('spaces.id')
+      .where('spaces.deletedAt', 'is', null)
       .where('userId', '=', userId)
       .$if(opts?.activeMembershipsOnly === true, (qb) =>
         qb.where('spaceMembers.deletedAt', 'is', null),
@@ -337,6 +344,7 @@ export class SpaceMemberRepo {
           .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
           .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
           .select('spaces.id')
+      .where('spaces.deletedAt', 'is', null)
           .where('groupUsers.userId', '=', userId)
           .$if(opts?.activeMembershipsOnly === true, (qb) =>
             qb
@@ -355,6 +363,7 @@ export class SpaceMemberRepo {
           .innerJoin('pages', 'pages.id', 'pageAccessRules.pageId')
           .innerJoin('spaces', 'spaces.id', 'pageAccessRules.spaceId')
           .select('spaces.id')
+      .where('spaces.deletedAt', 'is', null)
           .where('pageAccessRules.principalType', '=', 'user')
           .where('pageAccessRules.userId', '=', userId)
           .where('pageAccessRules.effect', '=', 'allow')
@@ -374,6 +383,7 @@ export class SpaceMemberRepo {
           .innerJoin('pages', 'pages.id', 'pageAccessRules.pageId')
           .innerJoin('spaces', 'spaces.id', 'pageAccessRules.spaceId')
           .select('spaces.id')
+      .where('spaces.deletedAt', 'is', null)
           .where('groupUsers.userId', '=', userId)
           .$if(opts?.activeMembershipsOnly === true, (qb) =>
             qb

@@ -281,6 +281,8 @@
 | GET | `/spaces/:spaceId` | `apps/server/src/core/space/space.controller.ts` |
 | PATCH | `/spaces/:spaceId` | `apps/server/src/core/space/space.controller.ts` |
 | POST | `/spaces/:spaceId/actions/archive` | `apps/server/src/core/space/space.controller.ts` |
+| POST | `/spaces/:spaceId/actions/purge` | `apps/server/src/core/space/space.controller.ts` |
+| POST | `/spaces/:spaceId/actions/restore` | `apps/server/src/core/space/space.controller.ts` |
 | POST | `/spaces/:spaceId/actions/unarchive` | `apps/server/src/core/space/space.controller.ts` |
 | GET | `/spaces/:spaceId/ai/config` | `apps/server/src/core/ai/controllers/ai-config.controller.ts` |
 | PATCH | `/spaces/:spaceId/ai/config` | `apps/server/src/core/ai/controllers/ai-config.controller.ts` |

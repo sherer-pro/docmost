@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Enregistrez la cible et les identifiants writer",
             "step2": "Vérifiez le writer : contrôle en lecture seule, puis chargement, traitement et suppression du marqueur",
-            "step3": "Activez la synchronisation après une vérification réussie"
+            "step3": "Activez la synchronisation après une vérification réussie",
+            "step4": "Terminez le nettoyage de RAG Sync avant de mettre un espace à la corbeille. Les accès RAG et MCP sont suspendus dans la corbeille et vérifiés à nouveau après la restauration."
           },
           "success": "Le dernier succès avance et il ne reste aucun état de nettoyage ou de non-concordance de cible.",
           "rollback": "Désactivez la liaison et terminez le nettoyage ; pour une restauration d'urgence, désactivez RAG_SYNC_ENABLED et redémarrez",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Corbeille",
+  "spaceAdmin.trash.empty": "La corbeille des espaces est vide",
+  "spaceAdmin.trash.move": "Mettre à la corbeille",
+  "spaceAdmin.trash.moveTitle": "Mettre cet espace à la corbeille ?",
+  "spaceAdmin.trash.retention": "Vous pouvez restaurer l’espace et son contenu pendant 30 jours.",
+  "spaceAdmin.trash.moved": "Espace mis à la corbeille",
+  "spaceAdmin.trash.purgeAt": "Suppression prévue",
+  "spaceAdmin.trash.purge": "Supprimer définitivement",
+  "spaceAdmin.trash.purgeTitle": "Supprimer définitivement cet espace ?",
+  "spaceAdmin.trash.restored": "Espace restauré",
+  "spaceAdmin.trash.purged": "Espace supprimé définitivement",
+  "spaceAdmin.trash.actionFailed": "Impossible de mettre à jour la corbeille des espaces",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Save the target and writer credential",
             "step2": "Verify the writer: read-only preflight, then upload, process, and delete a test marker",
-            "step3": "Enable synchronization after the current target passes verification"
+            "step3": "Enable synchronization after the current target passes verification",
+            "step4": "Finish RAG Sync cleanup before moving a space to trash. RAG and MCP access is suspended while a space is in trash and rechecked after restoration."
           },
           "success": "Last success advances and no cleanup or target-mismatch state remains",
           "rollback": "Disable the binding and finish cleanup; for emergency rollback disable RAG_SYNC_ENABLED and restart",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Trash",
+  "spaceAdmin.trash.empty": "Space trash is empty",
+  "spaceAdmin.trash.move": "Move to trash",
+  "spaceAdmin.trash.moveTitle": "Move this space to trash?",
+  "spaceAdmin.trash.retention": "The space and its contents can be restored for 30 days.",
+  "spaceAdmin.trash.moved": "Space moved to trash",
+  "spaceAdmin.trash.purgeAt": "Scheduled deletion",
+  "spaceAdmin.trash.purge": "Delete permanently",
+  "spaceAdmin.trash.purgeTitle": "Permanently delete this space?",
+  "spaceAdmin.trash.restored": "Space restored",
+  "spaceAdmin.trash.purged": "Space deleted permanently",
+  "spaceAdmin.trash.actionFailed": "Could not update space trash",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

@@ -86,6 +86,7 @@ export class ShareService {
         .selectFrom('spaces')
         .select(['id', 'workspaceId', 'settings'])
         .where('id', '=', page.spaceId)
+        .where('deletedAt', 'is', null)
         .where('workspaceId', '=', workspaceId)
         .forUpdate()
         .executeTakeFirst();
