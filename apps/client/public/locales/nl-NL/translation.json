@@ -1728,7 +1728,8 @@
             "step9": "Gebruik bij metadataSizeMismatch=true fileSize om het origineel samen te stellen en bewaar declaredFileSize voor diagnose. Lezen herstelt geen metadata. Bij MCP_SOURCE_CHANGED moet u het lezen nog steeds opnieuw starten.",
             "step10": "Roep inspect aan en daarna preview met expectedRevision en operationId. Bekijk de wijzigingen vóór commit met previewHash. Vraag bij een verloren antwoord status op.",
             "step11": "createPage accepteert assigneeId, status en aiRole in settings. Voeg in Markdown tags in zoals ::tag[TODO]. Controleer bij replaceDrawio de versie van de actieve bijlage en de controlesom van het model in het voorbeeld. Lees daarna de nieuwe bijlage in delen.",
-            "step12": "Voeg met appendDrawio een extra bewerkbaar diagram toe aan het einde van de pagina. Gebruik appendBlock, insertBlock of replaceBlock voor Markdown-tabellen met kolomkoppen en links."
+            "step12": "Voeg met appendDrawio een extra bewerkbaar diagram toe aan het einde van de pagina. Gebruik appendBlock, insertBlock of replaceBlock voor Markdown-tabellen met kolomkoppen en links.",
+            "step13": "replaceDrawio neemt de oude en de nieuwe bijlage op in de diagramgeschiedenis. pageHistoryRetentionDays bepaalt de bewaartermijn. Bijlagen waarnaar de huidige pagina of een opgeslagen versie verwijst, blijven beschikbaar."
           },
           "success": "Toegestane gegevens zijn volledig leesbaar via vervolgverzoeken; geweigerde functies en andere ruimtes blijven ontoegankelijk.",
           "rollback": "Trek de sleutel of OAuth-verbinding in. Uitloggen beëindigt ook de sessiegebonden OAuth-toegang.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Alleen titels doorzoeken",
     "labelsAny": "Een van de geselecteerde labels"
   },
+  "Diagram version history": "Versiegeschiedenis van het diagram",
+  "Could not load diagram versions": "Diagramversies konden niet worden geladen",
+  "No diagram versions available": "Geen diagramversies beschikbaar",
+  "Diagram version": "Diagramversie",
+  "Unknown author": "Onbekende auteur",
+  "Current version": "Huidige versie",
+  "Selected version": "Geselecteerde versie",
+  "Restore version": "Versie herstellen",
+  "Restore this diagram as a new version?": "Dit diagram als nieuwe versie herstellen?",
+  "Diagram version restored": "Diagramversie hersteld",
+  "The diagram changed. Reopen it and try again.": "Het diagram is gewijzigd. Open het opnieuw en probeer het nog eens.",
   "attachmentGallery": {
     "removalPolicy": "U kunt bestanden die op deze pagina zijn geüpload verwijderen zodra er geen verwijzingen meer zijn vanuit pagina’s, databases, sjablonen of de versiegeschiedenis.",
     "removeFailed": "Het bestand kon niet worden verwijderd. Probeer het opnieuw.",

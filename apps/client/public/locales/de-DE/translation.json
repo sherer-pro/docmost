@@ -1728,7 +1728,8 @@
             "step9": "Wenn metadataSizeMismatch=true ist, verwenden Sie fileSize zum Zusammensetzen des Originals und declaredFileSize zur Diagnose. Lesezugriffe korrigieren keine Metadaten. Bei MCP_SOURCE_CHANGED muss der Lesevorgang weiterhin neu beginnen.",
             "step10": "Rufen Sie zuerst inspect und danach preview mit expectedRevision und operationId auf. Prüfen Sie die Änderungen vor commit mit previewHash. Bei verlorener Antwort hilft status.",
             "step11": "createPage akzeptiert assigneeId, status und aiRole in settings. Verwenden Sie native Tags wie ::tag[TODO] in Markdown. Prüfen Sie bei replaceDrawio die aktive Anhangsversion und die Modellprüfsumme in der Vorschau und lesen Sie den neuen Anhang in Teilen.",
-            "step12": "Mit appendDrawio fügen Sie am Seitenende ein weiteres bearbeitbares Diagramm ein. Für Markdown-Tabellen mit Kopfzeilen und Links verwenden Sie appendBlock, insertBlock oder replaceBlock."
+            "step12": "Mit appendDrawio fügen Sie am Seitenende ein weiteres bearbeitbares Diagramm ein. Für Markdown-Tabellen mit Kopfzeilen und Links verwenden Sie appendBlock, insertBlock oder replaceBlock.",
+            "step13": "replaceDrawio erfasst die alte und die neue Anlage im Versionsverlauf des Diagramms. pageHistoryRetentionDays bestimmt die Aufbewahrung. Anlagen der aktuellen Seite und gespeicherter Seitenversionen bleiben erhalten."
           },
           "success": "Erlaubte Daten sind über Fortsetzungen vollständig lesbar; gesperrte Funktionen und fremde Bereiche bleiben unzugänglich.",
           "rollback": "Widerrufen Sie Schlüssel oder OAuth-Verbindung. Abmelden beendet auch den sitzungsgebundenen OAuth-Zugriff.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Nur Titel durchsuchen",
     "labelsAny": "Beliebiges ausgewähltes Label"
   },
+  "Diagram version history": "Versionsverlauf des Diagramms",
+  "Could not load diagram versions": "Diagrammversionen konnten nicht geladen werden",
+  "No diagram versions available": "Keine Diagrammversionen verfügbar",
+  "Diagram version": "Diagrammversion",
+  "Unknown author": "Unbekannter Autor",
+  "Current version": "Aktuelle Version",
+  "Selected version": "Ausgewählte Version",
+  "Restore version": "Version wiederherstellen",
+  "Restore this diagram as a new version?": "Dieses Diagramm als neue Version wiederherstellen?",
+  "Diagram version restored": "Diagrammversion wiederhergestellt",
+  "The diagram changed. Reopen it and try again.": "Das Diagramm wurde geändert. Öffnen Sie es erneut und versuchen Sie es noch einmal.",
   "attachmentGallery": {
     "removalPolicy": "Auf diese Seite hochgeladene Dateien können gelöscht werden, sobald keine Seiten, Datenbanken, Vorlagen oder Versionsverläufe mehr darauf verweisen.",
     "removeFailed": "Die Datei konnte nicht gelöscht werden. Versuchen Sie es erneut.",

@@ -125,7 +125,14 @@ export class HistoryProcessor
       );
 
       await executeTx(this.db, async (trx) => {
-        const history = await this.pageHistoryRepo.saveHistory(page, {
+        // Read under the same page lock as diagram retention and document stores.
+        const snapshot = await this.pageRepo.findById(pageId, {
+          includeContent: true,
+          withLock: true,
+          trx,
+        });
+        if (!snapshot) return;
+        const history = await this.pageHistoryRepo.saveHistory(snapshot, {
           contributorIds,
           trx,
         });
@@ -133,14 +140,14 @@ export class HistoryProcessor
         // Persist dispatch in the same transaction as history. The outbox
         // sweep repairs a lost Redis signal, and an ambiguous PostgreSQL
         // commit cannot leave only one side committed.
-        if (page.lastUpdatedById) {
+        if (snapshot.lastUpdatedById) {
           const jobData = {
             eventId: history.id,
             reason: 'document-changed',
-            actorId: page.lastUpdatedById,
+            actorId: snapshot.lastUpdatedById,
             pageId,
-            spaceId: page.spaceId,
-            workspaceId: page.workspaceId,
+            spaceId: snapshot.spaceId,
+            workspaceId: snapshot.workspaceId,
           } satisfies IPageRecipientNotificationJob;
           await this.outboxRepo.enqueue(
             {

@@ -4,6 +4,7 @@
 
 | Method | Path | Source |
 | --- | --- | --- |
+| GET | `/` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | GET | `/` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
 | POST | `/:attachmentId/actions/remove` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
 | GET | `/.well-known/oauth-authorization-server` | `apps/server/src/core/mcp/oauth/mcp-oauth-metadata.controller.ts` |
@@ -254,7 +255,9 @@
 | GET | `/rag/scope/blocked` | `apps/server/src/core/rag/rag.controller.ts` |
 | GET | `/rag/space/export` | `apps/server/src/core/rag/rag.controller.ts` |
 | GET | `/rag/updates` | `apps/server/src/core/rag/rag.controller.ts` |
+| POST | `/restore` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | GET | `/robots.txt` | `apps/server/src/integrations/security/robots.txt.controller.ts` |
+| POST | `/save` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | POST | `/search` | `apps/server/src/core/search/search.controller.ts` |
 | POST | `/search/attachments` | `apps/server/src/core/search/search.controller.ts` |
 | POST | `/search/dictionary` | `apps/server/src/core/search/search.controller.ts` |

@@ -23,6 +23,12 @@ import { strictJsonToNode } from './collaboration.util';
 import { applyMcpContentEdit } from '../common/helpers/prosemirror/mcp-content-edit';
 import { mcpContentIntents } from './mcp-content-intent';
 import { DrawioSourceService } from './services/drawio-source.service';
+import { diagramConflict } from '../common/helpers/prosemirror/diagram-node';
+import {
+  diagramFileUrl,
+  diagramVersionIntents,
+  type DiagramVersionIntent,
+} from './diagram-version-intent';
 import type {
   CollaborationActor,
   CollaborationCommandHandlers,
@@ -37,6 +43,45 @@ export class CollaborationHandler {
 
   getHandlers(hocuspocus: Hocuspocus): CollaborationCommandHandlers {
     return {
+      applyDiagramVersion: async (documentName, command) => {
+        let intent: DiagramVersionIntent;
+        await this.withYdocConnection(hocuspocus, documentName, { user: command.user }, (doc) => {
+          if (diagramVersionIntents.has(doc) || mcpContentIntents.has(doc)) throw diagramConflict();
+          const matches: Y.XmlElement[] = [];
+          const visit = (parent: Y.XmlFragment | Y.XmlElement) => {
+            for (const child of parent.toArray()) {
+              if (!(child instanceof Y.XmlElement)) continue;
+              if (child.nodeName === command.type && child.getAttribute('id') === command.nodeId) {
+                matches.push(child);
+              }
+              visit(child);
+            }
+          };
+          visit(doc.getXmlFragment('default'));
+          const [target] = matches;
+          if (matches.length !== 1 || (target.getAttribute('attachmentId') || null) !== command.baseAttachmentId) {
+            throw diagramConflict();
+          }
+          const fileName = command.fileName;
+          const changes = {
+            attachmentId: command.attachmentId,
+            src: diagramFileUrl(command.attachmentId, fileName),
+            size: command.fileSize,
+            ...(!target.getAttribute('title') && { title: fileName }),
+          };
+          intent = {
+            ...command,
+            target,
+            previousAttributes: Object.fromEntries(Object.keys(changes).map((key) => [key, target.getAttribute(key)])),
+          };
+          diagramVersionIntents.set(doc, intent);
+          doc.transact(() => {
+            for (const [key, value] of Object.entries(changes)) target.setAttribute(key, value as any);
+          });
+        });
+        if (intent?.error) throw intent.error;
+        if (!intent?.committed) throw diagramConflict();
+      },
       applyMcpContentEdit: async (documentName, payload) => {
         const { edit, ...intent } = payload;
         const mutate = () => this.withYdocConnection(
@@ -44,6 +89,7 @@ export class CollaborationHandler {
           documentName,
           { user: intent.user },
           (doc) => {
+            if (diagramVersionIntents.has(doc)) throw diagramConflict();
             const pending = mcpContentIntents.get(doc);
             if (pending) {
               if (

@@ -59,6 +59,7 @@ export const AI_GUIDE_MIGRATION_FILES = [
   "20261031T140000-mcp-user-oauth.ts",
   "20261118T000000-mcp-write-operations.ts",
   "20261206T150000-skip-unchanged-page-search-vector.ts",
+  "20261206T173000-diagram-versions.ts",
 ];
 
 const LOGIC_PATH_PATTERNS = [

@@ -5,6 +5,7 @@ import type {
   KyselyTransaction,
 } from '@docmost/db/types/kysely.types';
 import { StorageService } from '../../integrations/storage/storage.service';
+import { lockDiagramSource } from '../../database/repos/attachment/diagram-versions.repo';
 import {
   attachmentFileVersion,
   attachmentMetadataVersion,
@@ -35,7 +36,6 @@ export class DrawioSourceService {
       .where('workspaceId', '=', source.workspaceId)
       .where('fileExt', '=', '.svg')
       .where('deletedAt', 'is', null)
-      .$if(Boolean(trx), (q) => q.forShare())
       .executeTakeFirst();
     if (row) {
       const object = await this.storage.readVersionedRange(row.filePath, 0, 1);
@@ -55,6 +55,7 @@ export class DrawioSourceService {
 
   withCurrentSource(source: DrawioSource, mutate: () => Promise<void>) {
     return this.db.transaction().execute(async (trx) => {
+      await lockDiagramSource(trx, source.attachmentId);
       await this.check(source, trx);
       await mutate();
     });

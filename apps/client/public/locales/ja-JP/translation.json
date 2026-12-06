@@ -1728,7 +1728,8 @@
             "step9": "metadataSizeMismatch=true の場合は、fileSize を使って元ファイルを組み立て、declaredFileSize は診断用に保持してください。読み取りでメタデータは修正されません。MCP_SOURCE_CHANGED の場合は、引き続き最初から読み直す必要があります。",
             "step10": "inspect の後、expectedRevision と operationId を指定して preview を呼び出します。変更内容を確認し、previewHash を指定して commit を実行します。応答を失った場合は status を呼び出します。",
             "step11": "createPage の settings に assigneeId、status、aiRole を指定できます。Markdown で ::tag[TODO] などのタグを挿入できます。replaceDrawio のプレビューで使用中の添付ファイルのバージョンとモデルのチェックサムを確認し、保存後に新しい添付ファイルを分割して読み取ります。",
-            "step12": "ページ末尾に別の編集可能な図を追加するには appendDrawio を使用します。見出しとリンクを含む Markdown の表には appendBlock、insertBlock、replaceBlock を使用できます。"
+            "step12": "ページ末尾に別の編集可能な図を追加するには appendDrawio を使用します。見出しとリンクを含む Markdown の表には appendBlock、insertBlock、replaceBlock を使用できます。",
+            "step13": "replaceDrawio は新旧の添付ファイルを図の履歴に記録します。保持期間は pageHistoryRetentionDays で設定します。現在のページまたは保存済みページバージョンが参照する添付ファイルは保持されます。"
           },
           "success": "許可されたデータは継続リクエストで最後まで読めます。拒否された機能と他のスペースにはアクセスできません。",
           "rollback": "キーまたはOAuth接続を失効させてください。ログアウトでもセッションに紐づくOAuthアクセスが終了します。",
@@ -3297,6 +3298,17 @@
     "titleOnly": "タイトルのみ検索",
     "labelsAny": "選択したラベルのいずれか"
   },
+  "Diagram version history": "図のバージョン履歴",
+  "Could not load diagram versions": "図のバージョンを読み込めませんでした",
+  "No diagram versions available": "利用できる図のバージョンがありません",
+  "Diagram version": "図のバージョン",
+  "Unknown author": "作成者不明",
+  "Current version": "現在のバージョン",
+  "Selected version": "選択したバージョン",
+  "Restore version": "バージョンを復元",
+  "Restore this diagram as a new version?": "この図を新しいバージョンとして復元しますか？",
+  "Diagram version restored": "図のバージョンを復元しました",
+  "The diagram changed. Reopen it and try again.": "図が変更されました。開き直してからもう一度お試しください。",
   "attachmentGallery": {
     "removalPolicy": "このページにアップロードしたファイルは、ページ、データベース、テンプレート、バージョン履歴から参照されていなければ削除できます。",
     "removeFailed": "ファイルを削除できませんでした。もう一度お試しください。",

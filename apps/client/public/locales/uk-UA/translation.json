@@ -1728,7 +1728,8 @@
             "step9": "Якщо metadataSizeMismatch=true, використовуйте fileSize для збирання оригіналу, а declaredFileSize — для діагностики. Читання не виправляє метадані. У разі MCP_SOURCE_CHANGED потрібно почати читання заново.",
             "step10": "Викличте inspect, а потім preview з expectedRevision та operationId. Перевірте правки перед commit з previewHash. Якщо відповідь втрачено, викличте status.",
             "step11": "У createPage передайте assigneeId, status та aiRole в об’єкті settings. У Markdown можна вставляти теги, наприклад ::tag[TODO]. Для replaceDrawio звірте в попередньому перегляді версію активного вкладення й контрольну суму моделі. Після запису прочитайте нове вкладення частинами.",
-            "step12": "Щоб додати ще одну редаговану схему в кінці сторінки, скористайтеся appendDrawio. Для Markdown-таблиць із заголовками й посиланнями доступні appendBlock, insertBlock і replaceBlock."
+            "step12": "Щоб додати ще одну редаговану схему в кінці сторінки, скористайтеся appendDrawio. Для Markdown-таблиць із заголовками й посиланнями доступні appendBlock, insertBlock і replaceBlock.",
+            "step13": "replaceDrawio записує попереднє й нове вкладення в історію діаграми. Період зберігання визначає pageHistoryRetentionDays. Вкладення з поточної сторінки або збереженої версії сторінки зберігаються."
           },
           "success": "Дозволені дані читаються повністю через продовження; заборонені можливості та інші простори недоступні.",
           "rollback": "Відкличте ключ або OAuth-підключення. Вихід також припиняє OAuth-доступ, пов’язаний із сеансом.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Шукати лише в назвах",
     "labelsAny": "Будь-яка з вибраних міток"
   },
+  "Diagram version history": "Історія версій діаграми",
+  "Could not load diagram versions": "Не вдалося завантажити версії діаграми",
+  "No diagram versions available": "Немає доступних версій діаграми",
+  "Diagram version": "Версія діаграми",
+  "Unknown author": "Автор невідомий",
+  "Current version": "Поточна версія",
+  "Selected version": "Вибрана версія",
+  "Restore version": "Відновити версію",
+  "Restore this diagram as a new version?": "Відновити цю діаграму як нову версію?",
+  "Diagram version restored": "Версію діаграми відновлено",
+  "The diagram changed. Reopen it and try again.": "Діаграма змінилася. Відкрийте її знову та повторіть спробу.",
   "attachmentGallery": {
     "removalPolicy": "Ви можете видалити файли, завантажені на цю сторінку, якщо на них більше немає посилань зі сторінок, баз, шаблонів або історії версій.",
     "removeFailed": "Не вдалося видалити файл. Спробуйте ще раз.",

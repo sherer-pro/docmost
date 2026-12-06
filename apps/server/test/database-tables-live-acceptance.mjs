@@ -17,6 +17,7 @@ import { runMarkdownExportAcceptance } from './markdown-export-live-acceptance.m
 import { runEmptyTemplateAcceptance } from './empty-template-live-acceptance.mjs';
 import { runAdvancedDatabaseAcceptance } from './database-advanced-live-acceptance.mjs';
 import { request } from '../../client/e2e/database/api-context.mjs';
+import { runDiagramHistoryAcceptance } from './diagram-history-live-acceptance.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 const require = createRequire(path.join(repo, 'apps/server/package.json'));
@@ -150,6 +151,11 @@ export async function runLiveAcceptance({
       spaceId: space.id,
       title: 'Acceptance parent',
     });
+    if (process.argv.includes('--diagram-history-only')) {
+      await runDiagramHistoryAcceptance({ api, fetchApi, actors, space, workspaceId, sql, test, baseURL, output });
+      await writeFile(path.join(output, 'api-results.json'), JSON.stringify(report.tests, null, 2));
+      return;
+    }
     if (process.argv.includes('--mcp-read-only')) {
       await runMcpReadAcceptance({ api, actors, space, parent, workspaceId, sql, test, baseURL, output, exactSecrets });
       await writeFile(path.join(output, 'api-results.json'), JSON.stringify(report.tests, null, 2));

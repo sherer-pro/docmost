@@ -434,7 +434,7 @@ export type PageTemplatePublishConfirmation =
 
 // Attachment
 export type Attachment = Selectable<Attachments>;
-export type InsertableAttachment = Insertable<Attachments>;
+export type InsertableAttachment = Insertable<import('./diagram-version.types').AttachmentWithDiagramState>;
 export type UpdatableAttachment = Updateable<Omit<Attachments, 'id'>>;
 
 // User Token

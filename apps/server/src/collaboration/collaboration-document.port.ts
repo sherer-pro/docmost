@@ -2,12 +2,25 @@ import type { User } from '@docmost/db/types/entity.types';
 import type { AiPageOperation } from '../common/helpers/prosemirror/ai-page-operation';
 import type { McpContentEdit } from '../common/helpers/prosemirror/mcp-content-edit';
 import type { DrawioSource } from './services/drawio-source.service';
+import type { DiagramType } from './diagram-version-intent';
 
 export const COLLABORATION_DOCUMENT_PORT = Symbol(
   'COLLABORATION_DOCUMENT_PORT',
 );
 
 export type CollaborationActor = Pick<User, 'id'>;
+
+export type DiagramVersionCommand = {
+  nodeId: string;
+  type: DiagramType;
+  baseAttachmentId: string | null;
+  baselineAttachmentId?: string;
+  baselineAuthorId?: string;
+  attachmentId: string;
+  fileName: string;
+  fileSize: number;
+  user: CollaborationActor;
+};
 
 export type McpContentCommand = {
   diagram?: {
@@ -28,6 +41,7 @@ export type McpContentCommand = {
 };
 
 export interface CollaborationCommandHandlers {
+  applyDiagramVersion: (documentName: string, payload: DiagramVersionCommand) => Promise<void>;
   applyMcpContentEdit: (
     documentName: string,
     payload: McpContentCommand,
@@ -75,6 +89,7 @@ export interface CollaborationCommandHandlers {
 export type CollaborationCommandName = keyof CollaborationCommandHandlers;
 
 export interface CollaborationDocumentPort {
+  applyDiagramVersion(documentName: string, payload: DiagramVersionCommand): Promise<void>;
   applyMcpContentEdit(
     documentName: string,
     payload: McpContentCommand,

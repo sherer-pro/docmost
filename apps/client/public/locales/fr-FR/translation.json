@@ -1728,7 +1728,8 @@
             "step9": "Si metadataSizeMismatch=true, utilisez fileSize pour reconstituer l’original et conservez declaredFileSize pour le diagnostic. La lecture ne corrige pas les métadonnées. MCP_SOURCE_CHANGED impose toujours de recommencer la lecture.",
             "step10": "Appelez inspect puis preview avec expectedRevision et operationId. Vérifiez les modifications avant d’appeler commit avec previewHash. En cas de réponse perdue, consultez status.",
             "step11": "createPage accepte assigneeId, status et aiRole dans settings. Insérez des balises natives comme ::tag[TODO] en Markdown. Pour replaceDrawio, vérifiez la version du fichier actif et la somme de contrôle du modèle dans l’aperçu, puis lisez le nouveau fichier par fragments.",
-            "step12": "Utilisez appendDrawio pour ajouter un autre diagramme modifiable en fin de page. Pour les tableaux Markdown avec en-têtes et liens, utilisez appendBlock, insertBlock ou replaceBlock."
+            "step12": "Utilisez appendDrawio pour ajouter un autre diagramme modifiable en fin de page. Pour les tableaux Markdown avec en-têtes et liens, utilisez appendBlock, insertBlock ou replaceBlock.",
+            "step13": "replaceDrawio enregistre les deux pièces jointes dans l’historique du diagramme. pageHistoryRetentionDays règle la conservation. Les pièces jointes utilisées par la page actuelle ou une version enregistrée sont conservées."
           },
           "success": "Les données autorisées sont lues intégralement par continuation ; les capacités refusées et les autres espaces restent inaccessibles.",
           "rollback": "Révoquez la clé ou la connexion OAuth. La déconnexion met aussi fin à l’accès OAuth lié à la session.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Rechercher uniquement dans les titres",
     "labelsAny": "Une des étiquettes sélectionnées"
   },
+  "Diagram version history": "Historique des versions du diagramme",
+  "Could not load diagram versions": "Impossible de charger les versions du diagramme",
+  "No diagram versions available": "Aucune version du diagramme disponible",
+  "Diagram version": "Version du diagramme",
+  "Unknown author": "Auteur inconnu",
+  "Current version": "Version actuelle",
+  "Selected version": "Version sélectionnée",
+  "Restore version": "Restaurer la version",
+  "Restore this diagram as a new version?": "Restaurer ce diagramme comme nouvelle version ?",
+  "Diagram version restored": "Version du diagramme restaurée",
+  "The diagram changed. Reopen it and try again.": "Le diagramme a changé. Rouvrez-le, puis réessayez.",
   "attachmentGallery": {
     "removalPolicy": "Vous pouvez supprimer les fichiers importés sur cette page lorsqu’ils ne sont plus référencés dans les pages, les bases de données, les modèles ou l’historique des versions.",
     "removeFailed": "Impossible de supprimer le fichier. Réessayez.",

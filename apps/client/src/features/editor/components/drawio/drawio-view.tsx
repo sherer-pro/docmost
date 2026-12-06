@@ -2,6 +2,7 @@ import { NodeViewProps, NodeViewWrapper } from "@tiptap/react";
 import {
   ActionIcon,
   Card,
+  Group,
   Image,
   LoadingOverlay,
   Modal,
@@ -10,21 +11,19 @@ import {
 } from "@mantine/core";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { uploadFile } from "@/features/page/services/page-service.ts";
 import { useDisclosure } from "@mantine/hooks";
 import { getFileUrl } from "@/lib/config.ts";
-import { IAttachment } from "@/features/attachments/types/attachment.types";
 import { svgStringToFile } from "@/lib/utils";
 import clsx from "clsx";
 import { IconEdit } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { notifications } from "@mantine/notifications";
 import {
-  getDiagramAttachmentIdForSave,
-  getDiagramAttachmentSrc,
   getDiagramSaveErrorMessage,
-  shouldCreateNewDiagramAttachment,
+  saveDiagramVersion,
 } from "@/features/editor/components/diagram/diagram-attachment";
+import { DiagramHistory } from "../diagram/diagram-history";
+import { useEditorPageId } from "../../hooks/use-editor-page-id";
 import { ImagePreviewModal } from "@/features/editor/components/common/image-preview-modal";
 import { normalizeBlockWidthMode } from "@docmost/editor-ext";
 import { isDrawioRasterPreview } from "./drawio-raster-preview";
@@ -38,8 +37,10 @@ import classes from "./drawio-view.module.css";
 
 export default function DrawioView(props: NodeViewProps) {
   const { t } = useTranslation();
-  const { node, updateAttributes, editor, selected } = props;
-  const { src, title, width, attachmentId } = node.attrs;
+  const { node, editor, selected } = props;
+  const { src, title, width, attachmentId, id: nodeId } = node.attrs;
+  const pageId = useEditorPageId(editor);
+  const sourceAttachment = useRef<string | null>(null);
   const widthMode = normalizeBlockWidthMode(node.attrs.widthMode);
   const opening = useRef(false);
   const [source, setSource] = useState(newDrawioSource);
@@ -78,6 +79,7 @@ export default function DrawioView(props: NodeViewProps) {
         diagram = await readDrawioSource(await request.blob());
       }
       setSource(diagram);
+      sourceAttachment.current = attachmentId ?? null;
       open();
     } catch (err) {
       console.error(err);
@@ -99,33 +101,13 @@ export default function DrawioView(props: NodeViewProps) {
       const fileName = "diagram.drawio.svg";
       const drawioSVGFile = await svgStringToFile(svgString, fileName);
 
-      //@ts-ignore
-      const pageId = editor.storage?.pageId;
-
-      const attachmentIdForSave = getDiagramAttachmentIdForSave(
-        editor.state.doc,
-        attachmentId,
+      await saveDiagramVersion(
+        drawioSVGFile,
+        pageId,
+        nodeId,
+        "drawio",
+        sourceAttachment.current,
       );
-      let attachment: IAttachment;
-      try {
-        attachment = await uploadFile(
-          drawioSVGFile,
-          pageId,
-          attachmentIdForSave,
-        );
-      } catch (err) {
-        if (!attachmentIdForSave || !shouldCreateNewDiagramAttachment(err)) {
-          throw err;
-        }
-        attachment = await uploadFile(drawioSVGFile, pageId);
-      }
-
-      updateAttributes({
-        src: getDiagramAttachmentSrc(attachment),
-        title: attachment.fileName,
-        size: attachment.fileSize,
-        attachmentId: attachment.id,
-      });
 
       close();
     } catch (err) {
@@ -209,23 +191,31 @@ export default function DrawioView(props: NodeViewProps) {
             />
           </ImagePreviewModal>
 
-          {selected && editor.isEditable && (
-            <ActionIcon
-              onClick={handleOpen}
-              variant="default"
-              color="gray"
-              aria-label={t("Double-click to edit Draw.io diagram")}
-              mx="xs"
-              className="print-hide"
-              style={{
-                position: "absolute",
-                top: 8,
-                right: 8,
-              }}
-            >
-              <IconEdit size={18} />
-            </ActionIcon>
-          )}
+          <Group
+            gap={4}
+            className="print-hide"
+            pos="absolute"
+            top={8}
+            right={8}
+          >
+            <DiagramHistory
+              pageId={pageId}
+              nodeId={nodeId}
+              attachmentId={attachmentId}
+              type="drawio"
+              editable={editor.isEditable}
+            />
+            {selected && editor.isEditable && (
+              <ActionIcon
+                onClick={handleOpen}
+                variant="default"
+                color="gray"
+                aria-label={t("Double-click to edit Draw.io diagram")}
+              >
+                <IconEdit size={18} />
+              </ActionIcon>
+            )}
+          </Group>
         </div>
       ) : (
         <Card

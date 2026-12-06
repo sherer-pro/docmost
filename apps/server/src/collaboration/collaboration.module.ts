@@ -26,6 +26,8 @@ import { CollaborationHistoryModule } from './services/collaboration-history.mod
 import { QueueOutboxPersistenceModule } from '../database/persistence/queue-outbox-persistence.module';
 import { EmptyPageTemplatePersistenceService } from './services/empty-page-template-persistence.service';
 import { SsoGroupRevocationRelay } from '../integrations/redis/sso-group-revocation-relay';
+import { DiagramVersionsRepo } from '../database/repos/attachment/diagram-versions.repo';
+import { DiagramVersionPersistenceService } from './services/diagram-version-persistence.service';
 
 @Module({
   providers: [
@@ -37,6 +39,8 @@ import { SsoGroupRevocationRelay } from '../integrations/redis/sso-group-revocat
     HistoryProcessor,
     CollaborationHandler,
     DrawioSourceService,
+    DiagramVersionsRepo,
+    DiagramVersionPersistenceService,
     CollabPageUpdatePublisherService,
     SsoGroupRevocationRelay,
   ],

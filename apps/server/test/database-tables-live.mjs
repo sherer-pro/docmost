@@ -42,6 +42,7 @@ const aiBrowserOnly = auditMode === 'ai-browser-only';
 const editorBrowserFull = auditMode === 'editor-browser-full';
 const editorBrowserOnly =
   auditMode === 'editor-browser-only' || editorBrowserFull;
+const diagramHistoryOnly = process.argv.includes('--diagram-history-only');
 if (auditMode && process.versions.node.split('.')[0] !== '22')
   throw new Error('Isolated release acceptance requires Node 22');
 if (auditMode && quality)
@@ -77,6 +78,8 @@ const report = {
           : 'diagnostic-editor-browser'
         : release
           ? 'release'
+          : diagramHistoryOnly
+            ? 'diagram-history'
           : process.argv.includes('--templates-only')
             ? 'targeted-templates'
             : process.argv.includes('--postgres-only')
@@ -457,6 +460,7 @@ try {
   if (
     mcpWriteOnly || (!aiBrowserOnly &&
     !editorBrowserOnly &&
+    !diagramHistoryOnly &&
     !process.argv.includes('--startup-only') &&
     !process.argv.includes('--api-only') &&
     !process.argv.includes('--skip-postgres') &&

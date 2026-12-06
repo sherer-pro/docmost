@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 51 -->
+<!-- ai-admin-guide-contract-version: 52 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1265,6 +1265,7 @@ above remain authoritative for runtime rollout switches and recovery behavior.
 | [`20261101T000000-plain-text-attachment-search.ts`](../apps/server/src/database/migrations/20261101T000000-plain-text-attachment-search.ts) | Queues live `.md`/`.txt` attachments that have no indexing state or were skipped as unsupported. Existing claims and other terminal failures remain unchanged. | No-op preserving extracted text and active claims. The previous worker skips these formats; already indexed text remains searchable. |
 | [`20261118T000000-mcp-write-operations.ts`](../apps/server/src/database/migrations/20261118T000000-mcp-write-operations.ts) | Adds durable inbound MCP write receipts and page-mutation outbox delivery. Extends existing MCP keys with six write capabilities and two comment reads, preserving their previous capability lists. | Disable writes before rollback. Schema rollback removes receipts and MCP mutation deliveries, restores unedited key lists and strips write capabilities from edited and new lists. Page, comment and attachment writes remain. |
 | [`20261206T150000-skip-unchanged-page-search-vector.ts`](../apps/server/src/database/migrations/20261206T150000-skip-unchanged-page-search-vector.ts) | Limits page search vector refreshes to changes in the indexed inputs. | Rollback restores refreshes on every page update. Both directions keep existing vectors. |
+| [`20261206T173000-diagram-versions.ts`](../apps/server/src/database/migrations/20261206T173000-diagram-versions.ts) | Records immutable SVG snapshots for editor saves, restores and MCP Draw.io edits. | Rollback removes the diagram ledger and attachment write protection metadata. Files and document references remain. |
 
 Apply the ordered set with `pnpm --filter ./apps/server migration:latest` only
 after a database backup and normal deployment review. A schema `down` operation
@@ -1941,7 +1942,11 @@ JSON. Enabled document fields appear in `customFields` and `assignee.id`.
   `sheets`, `svgSha256` and `svgBytes`. Model and image bytes stay out of the
   preview. Commit returns the new `attachmentId`, `modelSha256` and
   `svgSha256` alongside the page hashes. Existing attachment IDs retain their
-  files. Read the active node again, follow its attachment ID through every
+  files. The replacement and its previous attachment are recorded in the
+  block's diagram history in the same transaction as the page and receipt.
+  The workspace's `pageHistoryRetentionDays` controls diagram retention.
+  Attachments used by a current page or retained page version remain available.
+  Read the active node again, follow its attachment ID through every
   `getAttachmentFileChunk.nextCursor`, decode each base64 `data` at its
   `offset`, and verify the assembled SVG and its decoded XML `content` attribute.
   For a model with a leading BOM or whitespace, decode the percent-encoded

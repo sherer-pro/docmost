@@ -1,5 +1,5 @@
 {
-  "version": 51,
+  "version": 52,
   "anchors": [
     "assistant",
     "retrieval",
@@ -11,6 +11,11 @@
     "troubleshooting"
   ],
   "requiredFacts": [
+    {
+      "id": "inbound-mcp-diagram-history",
+      "key": "scenario.inboundMcp.steps.step13",
+      "needles": ["replaceDrawio", "pageHistoryRetentionDays"]
+    },
     {
       "id": "inbound-mcp-diagram-and-table-insertion",
       "key": "scenario.inboundMcp.steps.step12",
@@ -515,6 +520,7 @@
     "scenario.inboundMcp.steps.step9",
     "scenario.inboundMcp.steps.step10",
     "scenario.inboundMcp.steps.step11",
-    "scenario.inboundMcp.steps.step12"
+    "scenario.inboundMcp.steps.step12",
+    "scenario.inboundMcp.steps.step13"
   ]
 }

@@ -14,6 +14,10 @@ import { AttachmentCleanupService } from './services/attachment-cleanup.service'
 import { ATTACHMENT_CLEANUP_HANDLER } from '../../integrations/queue/outbox/queue-outbox.types';
 import { PageAttachmentsController } from './page-attachments.controller';
 import { PageAttachmentsService } from './services/page-attachments.service';
+import { DiagramHistoryController } from './diagram-history.controller';
+import { DiagramHistoryService } from './services/diagram-history.service';
+import { DiagramRetentionService } from './services/diagram-retention.service';
+import { CollaborationClientModule } from '../../collaboration/client/collaboration-client.module';
 
 @Module({
   imports: [
@@ -22,11 +26,13 @@ import { PageAttachmentsService } from './services/page-attachments.service';
     WorkspaceModule,
     TokenModule,
     ShareModule,
+    CollaborationClientModule,
   ],
   controllers: [
     AttachmentController,
     LegacyFilesController,
     PageAttachmentsController,
+    DiagramHistoryController,
   ],
   providers: [
     AttachmentService,
@@ -35,6 +41,8 @@ import { PageAttachmentsService } from './services/page-attachments.service';
     AttachmentProcessor,
     AttachmentFileAccessService,
     AttachmentCleanupService,
+    DiagramHistoryService,
+    DiagramRetentionService,
     {
       provide: ATTACHMENT_CLEANUP_HANDLER,
       useExisting: AttachmentCleanupService,

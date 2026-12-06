@@ -1728,7 +1728,8 @@
             "step9": "Se metadataSizeMismatch=true, usate fileSize per ricostruire l’originale e conservate declaredFileSize per la diagnostica. La lettura non corregge i metadati. MCP_SOURCE_CHANGED richiede comunque di ricominciare la lettura.",
             "step10": "Esegua inspect e poi preview con expectedRevision e operationId. Verifichi le modifiche prima di usare commit con previewHash. Se la risposta va persa, usi status.",
             "step11": "createPage accetta assigneeId, status e aiRole in settings. In Markdown si possono inserire tag come ::tag[TODO]. Per replaceDrawio, verificare nell’anteprima la versione dell’allegato attivo e il checksum del modello, quindi leggere il nuovo allegato in blocchi.",
-            "step12": "Usi appendDrawio per aggiungere un altro diagramma modificabile alla fine della pagina. Per le tabelle Markdown con intestazioni e link, usi appendBlock, insertBlock o replaceBlock."
+            "step12": "Usi appendDrawio per aggiungere un altro diagramma modificabile alla fine della pagina. Per le tabelle Markdown con intestazioni e link, usi appendBlock, insertBlock o replaceBlock.",
+            "step13": "replaceDrawio registra entrambi gli allegati nella cronologia del diagramma. pageHistoryRetentionDays definisce la conservazione. Gli allegati usati dalla pagina corrente o da una versione salvata vengono conservati."
           },
           "success": "I dati autorizzati sono leggibili integralmente tramite continuazioni; le capacità negate e gli altri spazi restano inaccessibili.",
           "rollback": "Revochi la chiave o la connessione OAuth. Uscire termina anche l’accesso OAuth legato alla sessione.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Cerca solo nei titoli",
     "labelsAny": "Una qualsiasi delle etichette selezionate"
   },
+  "Diagram version history": "Cronologia delle versioni del diagramma",
+  "Could not load diagram versions": "Impossibile caricare le versioni del diagramma",
+  "No diagram versions available": "Nessuna versione del diagramma disponibile",
+  "Diagram version": "Versione del diagramma",
+  "Unknown author": "Autore sconosciuto",
+  "Current version": "Versione corrente",
+  "Selected version": "Versione selezionata",
+  "Restore version": "Ripristina versione",
+  "Restore this diagram as a new version?": "Ripristinare questo diagramma come nuova versione?",
+  "Diagram version restored": "Versione del diagramma ripristinata",
+  "The diagram changed. Reopen it and try again.": "Il diagramma è cambiato. Riaprilo e riprova.",
   "attachmentGallery": {
     "removalPolicy": "Puoi eliminare i file caricati su questa pagina quando non sono più utilizzati in pagine, database, modelli o nella cronologia delle versioni.",
     "removeFailed": "Impossibile eliminare il file. Riprova.",

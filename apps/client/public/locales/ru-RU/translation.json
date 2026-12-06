@@ -1728,7 +1728,8 @@
             "step9": "Если metadataSizeMismatch=true, используйте fileSize для сборки оригинала, а declaredFileSize — для диагностики. Чтение не исправляет метаданные. При MCP_SOURCE_CHANGED по-прежнему нужно начать чтение заново.",
             "step10": "Вызовите inspect, затем preview с expectedRevision и operationId. Проверьте правки перед вызовом commit с previewHash. Если ответ потерян, вызовите status.",
             "step11": "В createPage передайте assigneeId, status и aiRole в объекте settings. В Markdown можно вставлять нативные теги, например ::tag[TODO]. При replaceDrawio сверьте в предпросмотре версию активного вложения и контрольную сумму модели. После записи прочитайте новое вложение по частям.",
-            "step12": "Чтобы добавить в конец страницы ещё одну редактируемую схему, используйте appendDrawio. Для Markdown-таблиц с заголовками и ссылками доступны appendBlock, insertBlock и replaceBlock."
+            "step12": "Чтобы добавить в конец страницы ещё одну редактируемую схему, используйте appendDrawio. Для Markdown-таблиц с заголовками и ссылками доступны appendBlock, insertBlock и replaceBlock.",
+            "step13": "replaceDrawio записывает прежнее и новое вложение в историю схемы. Срок хранения задаёт pageHistoryRetentionDays. Вложения, используемые на текущей странице или в сохранённой версии страницы, сохраняются."
           },
           "success": "Разрешённые данные читаются полностью через продолжения; запрещённые возможности и чужие пространства недоступны.",
           "rollback": "Отзовите ключ или OAuth-подключение. Выход также прекращает OAuth-доступ, связанный с сессией.",
@@ -3297,6 +3298,17 @@
     "titleOnly": "Искать только в названиях",
     "labelsAny": "Любая из выбранных меток"
   },
+  "Diagram version history": "История версий схемы",
+  "Could not load diagram versions": "Не удалось загрузить версии схемы",
+  "No diagram versions available": "Нет доступных версий схемы",
+  "Diagram version": "Версия схемы",
+  "Unknown author": "Автор неизвестен",
+  "Current version": "Текущая версия",
+  "Selected version": "Выбранная версия",
+  "Restore version": "Восстановить версию",
+  "Restore this diagram as a new version?": "Восстановить эту схему как новую версию?",
+  "Diagram version restored": "Версия схемы восстановлена",
+  "The diagram changed. Reopen it and try again.": "Схема изменилась. Откройте её заново и повторите попытку.",
   "attachmentGallery": {
     "removalPolicy": "Файл, загруженный на эту страницу, можно удалить, если на него больше нет ссылок со страниц, из баз, шаблонов или истории версий.",
     "removeFailed": "Не удалось удалить файл. Попробуйте ещё раз.",
