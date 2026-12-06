@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "Startseite des Bereichs",
+  "spaceHome.startPageDescription": "Wählen Sie die Startseite des Bereichs. Wer sie nicht öffnen kann, sieht die Übersicht.",
+  "spaceHome.loadFailed": "Die Seiten konnten nicht geladen werden.",
+  "spaceHome.noCandidates": "Keine passenden Seiten.",
+  "spaceHome.byLabels": "Seiten nach Labels",
+  "spaceHome.recent": "Kürzlich aktualisierte Seiten",
+  "spaceHome.byLabelsDescription": "Seiten mit einem der ausgewählten Labels anzeigen",
+  "spaceHome.recentDescription": "Die letzten Aktualisierungen im Bereich anzeigen",
+  "spaceHome.configure": "Seitenliste konfigurieren",
+  "spaceHome.staticList": "Diese Liste ist im Bereich verfügbar.",
+  "spaceHome.listUnavailable": "Die Seitenliste konnte nicht geladen werden.",
+  "spaceHome.selectLabels": "Wählen Sie Labels für die Seitenliste aus.",
+  "spaceHome.emptyList": "Keine Seiten vorhanden.",
+  "spaceHome.matchAnyLabel": "Seiten mit einem dieser Labels anzeigen.",
+  "spaceHome.unavailableLabel": "Label nicht verfügbar",
+  "spaceHome.noLabels": "Keine passenden Labels.",
+  "spaceHome.maxPages": "Maximale Seitenanzahl",
   "history": {
     "changePosition": "{{current}} von {{total}}",
     "previousChange": "Vorherige Änderung",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost prüft den Live-Quellenstatus, Ausschlüsse und ACL vor und während der Generierung, bei der Wiederverwendung des Chatverlaufs sowie vor der Rückgabe von Ergebnissen für Textauswahlen erneut. Das gilt auch für Seitenanhänge und private Chatdateien; ausgewählter Text bleibt eine nicht vertrauenswürdige Eingabe. Ändert sich der Zugriff, werden Teiltext, Begründung und Zitate gelöscht und die Nachricht wird eingeschränkt. Open WebUI unterstützt `vector` und `hybrid_with_vector_fallback`. Mit `retrievalFollowUpRewriteEnabled` wird nur die Suchanfrage aus sicherem Benutzerverlauf und Titeln weiterhin lesbarer Zitate umgeschrieben; Assistententext sowie Seiten- und Dateiinhalte fehlen. Das Rewrite-Limit beträgt 2000 ms, bei Fehlern wird die ursprüngliche Anfrage verwendet und die Generierung fortgesetzt. Belege stammen aus aktuellen Docmost-Inhalten; nur übermittelte Abschnitte sind zitierbar. Das Pilotprofil evidence-v1 verwendet structured-knowledge-v3, lokale Ersatzsuche und ein Zeitbudget von 10000 ms. Ohne Belege werden fehlende Daten und eine nicht verfügbare Suche unterschieden.\n\nDie lokale Suche verwendet höchstens 3 Abfragevarianten mit wörtlichen Namen in Anführungszeichen und kontextbezogenen Umformulierungen. Für Seiten, Begriffe und unterstützte Anhänge gelten dieselben Zugriffsprüfungen. Suchfehler unterscheiden sich von fehlenden Daten. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "Dynamische Seitenlisten erscheinen als Platzhalter. RAG erhält weder ihre Konfiguration noch ihre Ergebnisse.",
           "description": "Die schreibgeschützte API /api/rag/* exportiert vollständige und inkrementelle Feeds an einen externen Indexer und kann nach der Autorisierung geschützte Anhangsstreams zurückgeben.",
           "owner": "Arbeitsbereichsadministrator und Indexerbetreiber",
           "prerequisite": "Ein raumbezogener RAG-API-Schlüssel, der bei der Erstellung kopiert wurde",

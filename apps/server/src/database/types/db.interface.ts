@@ -172,6 +172,7 @@ export interface DbInterface {
   queueOutbox: QueueOutbox;
   ragSyncBindings: RagSyncBindings;
   ragSyncTargetClaims: RagSyncTargetClaims;
+  spaceHomePages: { spaceId: string; pageId: string };
   spaceMembers: SpaceMembers;
   spaces: Spaces;
   ssoLoginStates: SsoLoginStates;

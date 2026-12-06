@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "Startpagina van de ruimte",
+  "spaceHome.startPageDescription": "Kies de pagina die opent wanneer iemand de ruimte bezoekt. Wie de pagina niet kan openen, krijgt het overzicht te zien.",
+  "spaceHome.loadFailed": "De pagina’s konden niet worden geladen.",
+  "spaceHome.noCandidates": "Geen overeenkomende pagina’s.",
+  "spaceHome.byLabels": "Pagina’s op label",
+  "spaceHome.recent": "Onlangs bijgewerkte pagina’s",
+  "spaceHome.byLabelsDescription": "Toon pagina’s met een van de geselecteerde labels",
+  "spaceHome.recentDescription": "Toon de laatste updates in deze ruimte",
+  "spaceHome.configure": "Paginalijst instellen",
+  "spaceHome.staticList": "Deze lijst is beschikbaar in de ruimte.",
+  "spaceHome.listUnavailable": "De paginalijst kon niet worden geladen.",
+  "spaceHome.selectLabels": "Kies labels om de bijbehorende pagina’s te tonen.",
+  "spaceHome.emptyList": "Geen pagina’s om weer te geven.",
+  "spaceHome.matchAnyLabel": "Toon pagina’s met een van deze labels.",
+  "spaceHome.unavailableLabel": "Label niet beschikbaar",
+  "spaceHome.noLabels": "Geen overeenkomende labels.",
+  "spaceHome.maxPages": "Maximumaantal pagina’s",
   "history": {
     "changePosition": "{{current}} van {{total}}",
     "previousChange": "Vorige wijziging",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost controleert de actuele bronstatus, uitsluitingen en ACL vóór en tijdens generatie, bij hergebruik van chatgeschiedenis en voordat resultaten voor een selectie worden teruggegeven. Pagina-bijlagen en privéchatbestanden vallen onder dezelfde bewaking; geselecteerde tekst blijft niet-vertrouwde invoer. Bij gewijzigde toegang worden gedeeltelijke tekst, redenering en citaten gewist en wordt het bericht beperkt. Open WebUI ondersteunt `vector` en `hybrid_with_vector_fallback`. Met `retrievalFollowUpRewriteEnabled` wordt alleen de zoekquery herschreven vanuit veilige gebruikersgeschiedenis en titels van nog leesbare citaten; assistenttekst en pagina- of bestandsinhoud worden uitgesloten. De rewrite-limiet is 2000 ms en bij fouten wordt de oorspronkelijke query gebruikt zonder generatie te blokkeren. Bewijs komt uit actuele Docmost-inhoud; alleen verzonden fragmenten mogen worden geciteerd. Het proefprofiel evidence-v1 gebruikt structured-knowledge-v3, lokaal terugvalzoeken en een voorbereidingsbudget van 10000 ms. Zonder bewijs worden ontbrekende gegevens en niet-beschikbare zoekdiensten onderscheiden.\n\nLokaal zoeken gebruikt maximaal 3 queryvarianten, met letterlijke namen tussen aanhalingstekens en contextuele herformuleringen. Voor pagina’s, termen en ondersteunde bijlagen blijven dezelfde toegangscontroles gelden. Een zoekfout verschilt van ontbrekende gegevens. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "Dynamische paginalijsten verschijnen als tijdelijke aanduidingen. RAG ontvangt de configuratie en resultaten niet.",
           "description": "De alleen-lezen /api/rag/* API exporteert volledige en incrementele feeds naar een externe indexeerder en kan na autorisatie beveiligde bijlagestromen retourneren.",
           "owner": "Werkruimtebeheerder en indexeeroperator",
           "prerequisite": "Een in de ruimte ingedeelde RAG API-sleutel die bij het maken is gekopieerd",

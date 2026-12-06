@@ -242,6 +242,9 @@ function ScenarioPanel({
                   {t("ai.adminGuide.knowledgeAccessDoneOnly")}
                 </Text>
               )}
+              {scenario.projectionNoteKey && (
+                <Text size="sm" mt="sm">{t(scenario.projectionNoteKey)}</Text>
+              )}
               <CopyValues values={scenario.controls} />
             </Accordion.Panel>
           </Accordion.Item>

@@ -4,7 +4,7 @@ import type { ISpace } from "@/features/space/types/space.types";
 import { applySpaceUpdateToCache } from "./space-query-cache";
 import {
   handleAccessInvalidation,
-  invalidateAccessSensitiveSearchCaches,
+  invalidateAccessSensitiveCaches,
 } from "./access-sensitive-search-cache";
 
 function space(identifier: string): ISpace {
@@ -37,8 +37,8 @@ describe("applySpaceUpdateToCache", () => {
   });
 });
 
-describe("invalidateAccessSensitiveSearchCaches", () => {
-  it("drops inactive results and refetches active results for every search surface", async () => {
+describe("invalidateAccessSensitiveCaches", () => {
+  it("drops inactive results for search and dynamic page lookups", async () => {
     const queryClient = new QueryClient();
     const queryRoots = [
       "unified-search",
@@ -46,6 +46,10 @@ describe("invalidateAccessSensitiveSearchCaches", () => {
       "search-tag-facets",
       "attachment-search",
       "search-suggestion",
+      "space-home",
+      "space-home-candidates",
+      "page-list",
+      "page-list-labels",
     ];
 
     for (const queryRoot of queryRoots) {
@@ -54,7 +58,7 @@ describe("invalidateAccessSensitiveSearchCaches", () => {
       });
     }
 
-    invalidateAccessSensitiveSearchCaches(queryClient);
+    invalidateAccessSensitiveCaches(queryClient);
 
     await Promise.resolve();
     for (const queryRoot of queryRoots) {

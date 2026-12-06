@@ -7,6 +7,7 @@ const apiOnly = args.some((arg) =>
   [
     "--api-only",
     "--startup-only",
+    "--space-home-only",
     "--postgres-only",
     "--ai-quality",
     "--release",

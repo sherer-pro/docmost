@@ -37,6 +37,7 @@ const require = createRequire(path.join(repo, 'apps/server/package.json'));
 const postgres = require('postgres');
 const quality = databaseQualityConfiguration();
 const release = process.argv.includes('--release');
+const spaceHomeOnly = process.argv.includes('--space-home-only');
 const auditMode = applicationAuditMode(process.argv.slice(2));
 const aiBrowserOnly = auditMode === 'ai-browser-only';
 const editorBrowserFull = auditMode === 'editor-browser-full';
@@ -81,6 +82,8 @@ const report = {
             ? 'targeted-templates'
             : process.argv.includes('--postgres-only')
               ? 'postgres'
+              : spaceHomeOnly
+                ? 'targeted-space-home'
               : process.argv.includes('--advanced-only')
                 ? 'targeted-database-values'
                 : process.argv.includes('--api-only')
@@ -464,6 +467,7 @@ try {
     !process.argv.includes('--mcp-read-only') &&
     !process.argv.includes('--integration-previews-only') &&
     !process.argv.includes('--upstream-repairs-only') &&
+    !spaceHomeOnly &&
     !process.argv.includes('--templates-only') &&
     !process.argv.includes('--advanced-only') &&
     !quality)

@@ -289,7 +289,7 @@ export function SpaceSidebar() {
           <div className={classes.menuItems}>
             <UnstyledButton
               component={Link}
-              to={getSpaceUrl(spaceSlug)}
+              to={`${getSpaceUrl(spaceSlug)}?view=overview`}
               className={clsx(
                 classes.menu,
                 location.pathname.toLowerCase() === getSpaceUrl(spaceSlug)

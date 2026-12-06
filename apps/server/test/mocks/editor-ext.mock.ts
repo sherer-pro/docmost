@@ -36,6 +36,12 @@ export const Highlight = {} as any;
 export const UniqueID = { configure: () => ({}) } as any;
 export const Indent = { configure: () => ({}) } as any;
 export const PageBreak = {} as any;
+export {
+  PageList,
+  makePageListsStatic,
+  MAX_PAGE_LIST_LABELS,
+  MAX_PAGE_LIST_LIMIT,
+} from '../../../../packages/editor-ext/src/lib/page-list/page-list';
 export const Tag = {} as any;
 export const builtInTagValues = [
   'tbd',

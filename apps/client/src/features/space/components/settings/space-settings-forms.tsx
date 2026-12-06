@@ -53,6 +53,7 @@ import CustomLinkFormModal, {
 } from "../custom-links/custom-link-form-modal";
 import { getCustomLinkIcon } from "../custom-links/custom-link-icons";
 import { useSettingsDraft, SettingsSaveBar } from "./settings-draft";
+import { SpaceStartPageSettings } from "./space-start-page-settings";
 import classes from "./space-settings-page.module.css";
 
 export function SpaceGeneralSettings({ space }: { space: ISpace }) {
@@ -97,6 +98,7 @@ export function SpaceGeneralSettings({ space }: { space: ISpace }) {
       </Group>
       {error && <Alert color="red">{t("spaceAdmin.saveFailed")}</Alert>}
       <EditSpaceForm space={space} />
+      {!space.archivedAt && <SpaceStartPageSettings spaceId={space.id} />}
     </Stack>
   );
 }

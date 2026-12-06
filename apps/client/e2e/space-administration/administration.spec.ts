@@ -353,6 +353,7 @@ async function fixture(
     }
     if (pathname === "/spaces") return ok({ items: spaces, meta });
     if (pathname === "/spaces/members") return ok({ items: [], meta });
+    if (/^\/spaces\/[^/]+\/home$/.test(pathname)) return ok({ page: null });
     if (pathname === "/spaces/policy-context") {
       const space =
         spaces.find(

@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "Página inicial do espaço",
+  "spaceHome.startPageDescription": "Escolha a página que abre ao entrar no espaço. Quem não puder abri-la verá a visão geral.",
+  "spaceHome.loadFailed": "Não foi possível carregar as páginas.",
+  "spaceHome.noCandidates": "Nenhuma página correspondente.",
+  "spaceHome.byLabels": "Páginas por rótulo",
+  "spaceHome.recent": "Páginas atualizadas recentemente",
+  "spaceHome.byLabelsDescription": "Mostre páginas com qualquer um dos rótulos selecionados",
+  "spaceHome.recentDescription": "Mostre as últimas atualizações do espaço",
+  "spaceHome.configure": "Configurar lista de páginas",
+  "spaceHome.staticList": "Esta lista está disponível no espaço.",
+  "spaceHome.listUnavailable": "Não foi possível carregar a lista de páginas.",
+  "spaceHome.selectLabels": "Escolha rótulos para mostrar as páginas correspondentes.",
+  "spaceHome.emptyList": "Nenhuma página para mostrar.",
+  "spaceHome.matchAnyLabel": "Mostre páginas com qualquer um destes rótulos.",
+  "spaceHome.unavailableLabel": "Rótulo indisponível",
+  "spaceHome.noLabels": "Nenhum rótulo correspondente.",
+  "spaceHome.maxPages": "Máximo de páginas",
   "history": {
     "changePosition": "{{current}} de {{total}}",
     "previousChange": "Alteração anterior",
@@ -1684,6 +1701,7 @@
           "technical": "O Docmost verifica novamente o estado atual da fonte, exclusões e ACL antes e durante a geração, ao reutilizar o histórico do chat e antes de retornar resultados de uma seleção. Anexos de página e arquivos privados do chat também são protegidos; o texto selecionado continua sendo uma entrada não confiável. Se o acesso mudar, texto parcial, raciocínio e citações são apagados e a mensagem fica restrita. O Open WebUI aceita `vector` e `hybrid_with_vector_fallback`. Com `retrievalFollowUpRewriteEnabled`, apenas a consulta é reescrita usando histórico seguro do usuário e títulos de citações ainda legíveis; respostas do assistente e conteúdo de páginas ou arquivos ficam excluídos. O rewrite tem limite de 2000 ms e, se falhar, usa a consulta original sem interromper a geração. As evidências vêm do conteúdo atual do Docmost; apenas fragmentos enviados podem ser citados. O piloto evidence-v1 usa structured-knowledge-v3, busca local de reserva e um limite de preparação de 10000 ms. Sem evidências, distingue dados ausentes de busca indisponível.\n\nA pesquisa local usa no máximo 3 variantes, incluindo nomes literais entre aspas e reformulações com contexto. Páginas, termos e anexos compatíveis mantêm as mesmas verificações de acesso. Uma falha de pesquisa é diferente da ausência de dados. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "Listas dinâmicas de páginas aparecem como espaços reservados. O RAG não recebe suas configurações nem seus resultados.",
           "description": "A API /api/rag/* somente leitura exporta feeds completos e incrementais para um indexador externo e pode retornar fluxos de anexos protegidos após autorização.",
           "owner": "Administrador do espaço de trabalho e operador do indexador",
           "prerequisite": "Uma chave de API RAG com escopo espacial copiada na criação",

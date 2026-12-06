@@ -344,7 +344,7 @@ export class PageAccessService {
   }
 
   async getEffectiveAccess(
-    page: Page,
+    page: Pick<Page, 'id' | 'spaceId' | 'workspaceId'>,
     user: User,
     opts?: {
       trx?: KyselyTransaction;

@@ -28,6 +28,16 @@ use a section selector. Space menus and the `/spaces` catalog open these pages.
 Creating a space from the administrative list opens its settings; creating from
 the user catalog retains the content-first flow.
 
+General settings lets an administrator select a readable, active ordinary page
+in the same space. The nullable choice is stored separately so space metadata
+never exposes an inaccessible starting page. Entering `/s/:spaceSlug` resolves
+the choice with the current viewer's permissions. If the choice is absent,
+unreadable, archived with the space, moved to another space, or deleted, the
+overview opens. The sidebar Overview link also opens the overview directly.
+Migration `20261206T170000-space-home-pages` starts with an empty mapping and
+leaves existing spaces on the overview. Hard-deleting a page or space removes
+its mapping. Rolling back the migration removes saved starting-page choices.
+
 General, document, access, navigation, and template forms have explicit Save and
 Cancel actions. Background refreshes do not replace dirty input; failures retain
 it for retry. Template group permissions use a separate revision-checked form.

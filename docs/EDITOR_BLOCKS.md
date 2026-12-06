@@ -1,5 +1,26 @@
 # Shared document blocks
 
+## Dynamic page lists
+
+`pageList` is an atomic block persisted with its kind, up to 10 space label
+IDs, and a result limit of 1–20 (default 5). Pages by label match any selected
+label. Both lists show other ordinary active pages in the document's current
+space, sorted by last update descending and then page ID ascending. The
+server filters candidates through current page-access rules before applying the
+limit and returns only link fields. An empty label selection produces no
+matches. Readers can follow the page links and only editors can change the
+configuration.
+
+Public links display an inert block with its configuration removed. HTML,
+Markdown, PDF, DOCX and Docmost archive exports use a static placeholder, as do
+RAG Markdown projections. Dynamically resolved links are not part of the
+document body, clipboard HTML, text index, or export.
+
+After building the server and client, run
+`node apps/client/e2e/database/run-live.mjs --space-home-only` for
+isolated PostgreSQL, authorization, public-link, export, and Chromium checks.
+The runner records the result and stores theme and viewport screenshots beside it.
+
 ## Live collaboration acceptance
 
 The database live browser runner includes two-user document-block scenarios for

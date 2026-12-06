@@ -87,6 +87,7 @@ export type AiAdminGuideScenario = {
   controls: readonly AiAdminGuideCopyValue[];
   stepKeys?: readonly string[];
   showKnowledgeAccessPolicy?: boolean;
+  projectionNoteKey?: string;
   profileIconCount?: number;
 };
 
@@ -150,6 +151,7 @@ export const AI_ADMIN_GUIDE_SCENARIOS: readonly AiAdminGuideScenario[] = [
     settingsPath: "/settings/keys/rag",
     diagram: "rag",
     showKnowledgeAccessPolicy: true,
+    projectionNoteKey: "ai.adminGuide.scenario.ragApi.pageLists",
     controls: [{ kind: "route", value: "/api/rag/*" }],
   },
   {

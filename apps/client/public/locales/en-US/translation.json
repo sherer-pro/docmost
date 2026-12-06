@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "Space start page",
+  "spaceHome.startPageDescription": "Choose the page to open when someone enters this space. Readers who cannot open it see the overview.",
+  "spaceHome.loadFailed": "Could not load pages.",
+  "spaceHome.noCandidates": "No matching pages.",
+  "spaceHome.byLabels": "Pages by label",
+  "spaceHome.recent": "Recently updated pages",
+  "spaceHome.byLabelsDescription": "Show pages that have any of the selected labels",
+  "spaceHome.recentDescription": "Show the latest updates in this space",
+  "spaceHome.configure": "Configure page list",
+  "spaceHome.staticList": "This list is available in the space.",
+  "spaceHome.listUnavailable": "Could not load the page list.",
+  "spaceHome.selectLabels": "Choose labels to show matching pages.",
+  "spaceHome.emptyList": "No pages to show.",
+  "spaceHome.matchAnyLabel": "Show pages with any of these labels.",
+  "spaceHome.unavailableLabel": "Unavailable label",
+  "spaceHome.noLabels": "No matching labels.",
+  "spaceHome.maxPages": "Maximum pages",
   "history": {
     "changePosition": "{{current}} of {{total}}",
     "previousChange": "Previous change",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost rechecks live source state, exclusions, and ACL before and during generation, when reusing chat history, and before returning editor-selection results. Page attachments and private chat files are guarded too, and selected text remains untrusted input. If access changes, partial text, reasoning, and citations are cleared and the message becomes restricted. Open WebUI supports `vector` and `hybrid_with_vector_fallback`. When `retrievalFollowUpRewriteEnabled` is on, only the retrieval query is rewritten from safe user history and live citation titles; assistant prose and file/page bodies are excluded. The rewrite has a 2000 ms deadline and falls back to the original query without blocking generation. Evidence is resolved from current Docmost content; only transmitted fragments can be cited. The evidence-v1 pilot uses structured-knowledge-v3, local fallback and a 10000 ms preparation budget. Empty evidence produces an explicit no-data or unavailable-search answer.\n\nLocal search uses at most 3 query variants, including literal quoted names and contextual rewrites. Pages, dictionary terms and supported attachments keep the same access checks. Search failure is distinct from no data. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "Dynamic page lists appear as placeholders. RAG receives neither their configuration nor their results.",
           "description": "The read-only /api/rag/* API exports full and incremental feeds to an external indexer and can return protected attachment streams after authorization.",
           "owner": "Workspace administrator and indexer operator",
           "prerequisite": "A space-scoped RAG API key copied at creation",

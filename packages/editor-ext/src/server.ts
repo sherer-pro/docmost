@@ -25,6 +25,7 @@ export * from './lib/markdown';
 export * from './lib/embed-provider';
 export * from './lib/subpages';
 export * from './lib/transclusion';
+export * from './lib/page-list/page-list';
 export * from './lib/page-template';
 export * from './lib/highlight';
 export * from './lib/heading/heading';
