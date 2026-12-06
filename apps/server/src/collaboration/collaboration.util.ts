@@ -89,6 +89,8 @@ export const tiptapExtensions = [
       'footnote',
       'tabs',
       'tabItem',
+      'drawio',
+      'excalidraw',
     ],
   }),
   Comment,

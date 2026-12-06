@@ -169,6 +169,8 @@ export const mainExtensions = [
       "footnote",
       "tabs",
       "tabItem",
+      "drawio",
+      "excalidraw",
     ],
     filterTransaction: (transaction) => !isChangeOrigin(transaction),
   }),

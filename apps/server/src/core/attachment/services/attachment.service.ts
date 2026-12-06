@@ -41,6 +41,7 @@ import {
   validateFileExtensionAndSignature,
 } from '../../../common/helpers/file-validation';
 import { QueueOutboxService } from '../../../integrations/queue/outbox/queue-outbox.service';
+import { diagramFileName, diagramOriginalExtensions, type DiagramType } from '../../../collaboration/diagram-version-intent';
 
 type LegacyAttachmentCleanupScope = 'page' | 'space' | 'user_avatar';
 
@@ -67,11 +68,15 @@ export class AttachmentService {
     spaceId: string;
     workspaceId: string;
     attachmentId?: string;
+    diagramType?: DiagramType;
   }) {
     const { filePromise, pageId, spaceId, userId, workspaceId } = opts;
     const preparedFile: PreparedFile = await prepareFile(filePromise, {
       skipBuffer: true,
     });
+    if (opts.diagramType && (opts.attachmentId || preparedFile.fileName !== diagramFileName(opts.diagramType))) {
+      throw new BadRequestException('Invalid diagram file');
+    }
 
     const fileSignatureBuffer = await readMagicBytesFromStream(
       preparedFile.multiPartFile.file,
@@ -87,6 +92,34 @@ export class AttachmentService {
       fileBuffer: fileSignatureBuffer,
       fallbackMimeType: preparedFile.mimeType,
     });
+
+    if (opts.diagramType) {
+      const attachmentId = uuid7();
+      const filePath = `${getAttachmentFolderPath(AttachmentType.File, workspaceId)}/${attachmentId}/${preparedFile.fileName}`;
+      // Reserve the staging row before writing bytes so the outbox can clean
+      // up a partial upload even when the API process stops mid-request.
+      await this.db.transaction().execute(async (trx) => {
+        const space = await this.spaceRepo.findById(spaceId, workspaceId, { trx, withLock: true });
+        if (!space) throw new NotFoundException('Space not found');
+        await this.saveAttachment({
+          attachmentId, preparedFile, filePath, type: AttachmentType.File,
+          userId, workspaceId, pageId, spaceId, diagramStage: true, trx,
+        });
+      });
+      return this.db.transaction().execute(async (trx) => {
+        const staged = await trx.selectFrom('attachments').select('id')
+          .where('id', '=', attachmentId).where('diagramState', '=', 'staged')
+          .forUpdate().executeTakeFirst();
+        if (!staged) throw new ConflictException('The staged diagram is unavailable');
+        const { stream, getBytesRead } = createByteCountingStream(preparedFile.multiPartFile.file);
+        await this.uploadToDrive(filePath, stream);
+        if (preparedFile.multiPartFile.file.truncated) {
+          throw new BadRequestException('Diagram file exceeds the upload limit');
+        }
+        return trx.updateTable('attachments').set({ fileSize: getBytesRead() })
+          .where('id', '=', attachmentId).returningAll().executeTakeFirstOrThrow();
+      });
+    }
 
     let isUpdate = false;
     let attachmentId = null;
@@ -120,9 +153,9 @@ export class AttachmentService {
       attachmentId = uuid7();
     }
 
-    // Publish Draw.io overwrites by changing the row's object pointer. Readers
-    // holding a shared row lock keep a stable source until their edit commits.
-    const versioned = isUpdate && preparedFile.fileExtension === '.svg';
+    // A legacy overwrite must use a fresh object path until metadata wins its
+    // comparison and confirms no diagram snapshot has sealed the attachment.
+    const versioned = isUpdate && diagramOriginalExtensions.includes(preparedFile.fileExtension);
     const versionFolder = versioned ? `${uuid4()}/` : '';
     const filePath = `${getAttachmentFolderPath(AttachmentType.File, workspaceId)}/${attachmentId}/${versionFolder}${preparedFile.fileName}`;
 
@@ -219,10 +252,15 @@ export class AttachmentService {
       }
     }
 
+    await this.enqueueFileSearch(attachment.id);
+    return attachment;
+  }
+
+  async enqueueFileSearch(attachmentId: string) {
     try {
       await this.searchQueue.add(
         QueueJob.SEARCH_INDEX_ATTACHMENT,
-        { attachmentIds: [attachment.id] },
+        { attachmentIds: [attachmentId] },
         {
           attempts: 3,
           backoff: { type: 'exponential', delay: 10_000 },
@@ -234,7 +272,6 @@ export class AttachmentService {
       this.logger.error({ event: 'attachment_search_enqueue_failed' });
     }
 
-    return attachment;
   }
 
   async uploadImage(
@@ -373,6 +410,7 @@ export class AttachmentService {
     pageId?: string;
     spaceId?: string;
     trx?: KyselyTransaction;
+    diagramStage?: boolean;
   }): Promise<Attachment> {
     const {
       attachmentId,
@@ -398,6 +436,7 @@ export class AttachmentService {
         workspaceId: workspaceId,
         pageId: pageId,
         spaceId: spaceId,
+        ...(opts.diagramStage && { diagramState: 'staged' as const }),
         contentIndexStatus: this.initialContentIndexStatus(
           preparedFile.fileExtension,
         ),

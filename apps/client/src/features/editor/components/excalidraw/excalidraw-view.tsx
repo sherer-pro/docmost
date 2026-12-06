@@ -9,23 +9,21 @@ import {
   Text,
   useComputedColorScheme,
 } from "@mantine/core";
-import { lazy, Suspense, useCallback, useState } from "react";
-import { uploadFile } from "@/features/page/services/page-service.ts";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { svgStringToFile } from "@/lib";
 import { useDisclosure } from "@mantine/hooks";
 import { getFileUrl } from "@/lib/config.ts";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { IAttachment } from "@/features/attachments/types/attachment.types";
 import clsx from "clsx";
 import { IconEdit } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { notifications } from "@mantine/notifications";
 import {
-  getDiagramAttachmentIdForSave,
-  getDiagramAttachmentSrc,
   getDiagramSaveErrorMessage,
-  shouldCreateNewDiagramAttachment,
+  saveDiagramVersion,
 } from "@/features/editor/components/diagram/diagram-attachment";
+import { DiagramHistory } from "../diagram/diagram-history";
+import { useEditorPageId } from "../../hooks/use-editor-page-id";
 import { ImagePreviewModal } from "@/features/editor/components/common/image-preview-modal";
 import { normalizeBlockWidthMode } from "@docmost/editor-ext";
 
@@ -35,8 +33,11 @@ const ExcalidrawEditor = lazy(
 
 export default function ExcalidrawView(props: NodeViewProps) {
   const { t } = useTranslation();
-  const { node, updateAttributes, editor, selected } = props;
-  const { src, title, width, attachmentId } = node.attrs;
+  const { node, editor, selected } = props;
+  const { src, title, width, attachmentId, id: nodeId } = node.attrs;
+  const pageId = useEditorPageId(editor);
+  const sourceAttachment = useRef<string | null>(null);
+  const opening = useRef(false);
   const widthMode = normalizeBlockWidthMode(node.attrs.widthMode);
 
   const [excalidrawAPI, setExcalidrawAPI] =
@@ -53,11 +54,13 @@ export default function ExcalidrawView(props: NodeViewProps) {
   );
 
   const handleOpen = async () => {
-    if (!editor.isEditable) {
+    if (!editor.isEditable || opening.current) {
       return;
     }
 
+    opening.current = true;
     try {
+      let data = null;
       if (src) {
         const url = getFileUrl(src);
         const request = await fetch(url, {
@@ -65,15 +68,21 @@ export default function ExcalidrawView(props: NodeViewProps) {
           cache: "no-store",
         });
 
+        if (!request.ok)
+          throw new Error("Excalidraw attachment could not be loaded");
         const { loadFromBlob } = await import("@excalidraw/excalidraw");
-
-        const data = await loadFromBlob(await request.blob(), null, null);
-        setExcalidrawData(data);
+        const file = await request.blob();
+        // Pasted legacy SVGs may have a preview without an embedded scene.
+        data = await loadFromBlob(file, null, null).catch(() => null);
       }
+      setExcalidrawData(data);
+      sourceAttachment.current = attachmentId ?? null;
+      open();
     } catch (err) {
       console.error(err);
+      notifications.show({ color: "red", message: t("Failed to update data") });
     } finally {
-      open();
+      opening.current = false;
     }
   };
 
@@ -106,33 +115,13 @@ export default function ExcalidrawView(props: NodeViewProps) {
       const fileName = "diagram.excalidraw.svg";
       const excalidrawSvgFile = await svgStringToFile(svgString, fileName);
 
-      // @ts-ignore
-      const pageId = editor.storage?.pageId;
-
-      const attachmentIdForSave = getDiagramAttachmentIdForSave(
-        editor.state.doc,
-        attachmentId,
+      await saveDiagramVersion(
+        excalidrawSvgFile,
+        pageId,
+        nodeId,
+        "excalidraw",
+        sourceAttachment.current,
       );
-      let attachment: IAttachment;
-      try {
-        attachment = await uploadFile(
-          excalidrawSvgFile,
-          pageId,
-          attachmentIdForSave,
-        );
-      } catch (err) {
-        if (!attachmentIdForSave || !shouldCreateNewDiagramAttachment(err)) {
-          throw err;
-        }
-        attachment = await uploadFile(excalidrawSvgFile, pageId);
-      }
-
-      updateAttributes({
-        src: getDiagramAttachmentSrc(attachment),
-        title: attachment.fileName,
-        size: attachment.fileSize,
-        attachmentId: attachment.id,
-      });
 
       close();
     } catch (err) {
@@ -231,23 +220,31 @@ export default function ExcalidrawView(props: NodeViewProps) {
             />
           </ImagePreviewModal>
 
-          {selected && editor.isEditable && (
-            <ActionIcon
-              onClick={handleOpen}
-              variant="default"
-              color="gray"
-              aria-label={t("Double-click to edit Excalidraw diagram")}
-              mx="xs"
-              className="print-hide"
-              style={{
-                position: "absolute",
-                top: 8,
-                right: 8,
-              }}
-            >
-              <IconEdit size={18} />
-            </ActionIcon>
-          )}
+          <Group
+            gap={4}
+            className="print-hide"
+            pos="absolute"
+            top={8}
+            right={8}
+          >
+            <DiagramHistory
+              pageId={pageId}
+              nodeId={nodeId}
+              attachmentId={attachmentId}
+              type="excalidraw"
+              editable={editor.isEditable}
+            />
+            {selected && editor.isEditable && (
+              <ActionIcon
+                onClick={handleOpen}
+                variant="default"
+                color="gray"
+                aria-label={t("Double-click to edit Excalidraw diagram")}
+              >
+                <IconEdit size={18} />
+              </ActionIcon>
+            )}
+          </Group>
         </div>
       ) : (
         <Card

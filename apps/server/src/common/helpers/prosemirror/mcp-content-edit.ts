@@ -119,6 +119,7 @@ export function applyMcpContentEdit(
     if (target.marks?.some((mark) => mark.type === 'comment')) anchorConflict();
     target.attrs = {
       ...target.attrs,
+      id: target.attrs?.id || edit.replacementId,
       attachmentId: edit.replacementId,
       src: edit.src,
       size: edit.size,

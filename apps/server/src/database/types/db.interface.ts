@@ -27,7 +27,6 @@ import type {
   ApiKeys,
   AttachmentCleanupBatches,
   AttachmentCleanupItems,
-  Attachments,
   AuthAccounts,
   AuthProviderGroupMappings,
   AuthProviderGroupMemberships,
@@ -89,8 +88,10 @@ import type { McpOauthSettings, McpOauthClients, McpOauthAuthorizations, McpOaut
 
 import type { IntegrationPreviewSettingsRow, IntegrationPreviewConnections } from './integration-preview.types';
 import type { McpWriteOperationRow } from './mcp-write.types';
+import type { AttachmentWithDiagramState, DiagramVersionRow } from './diagram-version.types';
 
 export interface DbInterface {
+  diagramVersions: DiagramVersionRow;
   mcpWriteOperations: McpWriteOperationRow;
   integrationPreviewSettings: IntegrationPreviewSettingsRow;
   integrationPreviewConnections: IntegrationPreviewConnections;
@@ -126,7 +127,7 @@ export interface DbInterface {
   aiSpaceConfigs: AiSpaceConfigs;
   attachmentCleanupBatches: AttachmentCleanupBatches;
   attachmentCleanupItems: AttachmentCleanupItems;
-  attachments: Attachments;
+  attachments: AttachmentWithDiagramState;
   authAccounts: AuthAccounts;
   authProviderGroupMappings: AuthProviderGroupMappings;
   authProviderGroupMemberships: AuthProviderGroupMemberships;

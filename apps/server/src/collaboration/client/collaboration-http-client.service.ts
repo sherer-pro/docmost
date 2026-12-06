@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -30,6 +31,13 @@ export class CollaborationHttpClientService
   private readonly logger = new Logger(CollaborationHttpClientService.name);
 
   constructor(private readonly environment: EnvironmentService) {}
+
+  applyDiagramVersion(
+    documentName: string,
+    payload: Parameters<CollaborationCommandHandlers['applyDiagramVersion']>[1],
+  ) {
+    return this.sendCommand('applyDiagramVersion', documentName, payload);
+  }
 
   applyMcpContentEdit(
     documentName: string,
@@ -124,6 +132,9 @@ export class CollaborationHttpClientService
         if (response.status === 409) {
           throw new ConflictException(remoteError);
         }
+        if (eventName === 'applyDiagramVersion' && response.status === 403) {
+          throw new ForbiddenException(remoteError);
+        }
         throw new ServiceUnavailableException(
           COLLABORATION_UNAVAILABLE_RESPONSE,
         );
@@ -139,6 +150,7 @@ export class CollaborationHttpClientService
       if (
         error instanceof BadRequestException ||
         error instanceof ConflictException ||
+        error instanceof ForbiddenException ||
         error instanceof ServiceUnavailableException
       ) {
         throw error;

@@ -532,7 +532,7 @@ export class McpWriteService {
       edit = rawEdit.kind === 'appendDrawio'
         ? {
             kind: 'appendDrawio',
-            node: { type: 'drawio', attrs: { attachmentId: id, src, size: svg.length } },
+            node: { type: 'drawio', attrs: { id, attachmentId: id, src, size: svg.length } },
           }
         : {
             kind: 'replaceDrawio',

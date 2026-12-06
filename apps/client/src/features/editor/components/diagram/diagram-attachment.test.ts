@@ -1,119 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import api from "@/lib/api-client";
 import {
-  getDiagramAttachmentIdForSave,
-  getDiagramAttachmentSrc,
   getDiagramSaveErrorMessage,
-  shouldCreateNewDiagramAttachment,
+  saveDiagramVersion,
 } from "./diagram-attachment";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
-function documentWithAttachmentIds(
-  ...attachmentIds: string[]
-): ProseMirrorNode {
-  return {
-    descendants: (callback: (node: ProseMirrorNode) => void) => {
-      for (const attachmentId of attachmentIds) {
-        callback({ attrs: { attachmentId } } as unknown as ProseMirrorNode);
-      }
-    },
-  } as ProseMirrorNode;
-}
+vi.mock("@/lib/api-client", () => ({ default: { post: vi.fn() } }));
 
 describe("diagram attachment helpers", () => {
-  it("builds canonical attachment file URLs for saved diagrams", () => {
-    expect(
-      getDiagramAttachmentSrc({
-        id: "attachment-id",
-        fileName: "diagram.drawio.svg",
-        updatedAt: "2026-06-18T12:53:32.992Z",
-      } as any),
-    ).toBe(
-      "/api/attachments/files/attachment-id/diagram.drawio.svg?t=1781787212992",
+  beforeEach(() => vi.clearAllMocks());
+
+  it("saves a new file against the version opened by the editor", async () => {
+    const file = new File(["<svg/>"], "diagram.drawio.svg");
+    await saveDiagramVersion(file, "page-1", "node-2", "drawio", "old-file");
+    const [url, form, options] = vi.mocked(api.post).mock.calls[0];
+    expect(url).toBe("/pages/page-1/diagrams/node-2/versions/save");
+    expect((form as FormData).get("file")).toEqual(file);
+    expect(options.params).toEqual({
+      type: "drawio",
+      baseAttachmentId: "old-file",
+    });
+  });
+
+  it("reports a conflict without uploading a second file", async () => {
+    const conflict = {
+      response: { data: { code: "diagram_version_conflict" } },
+    };
+    vi.mocked(api.post).mockRejectedValueOnce(conflict);
+    const file = new File(["<svg/>"], "diagram.excalidraw.svg");
+    await expect(
+      saveDiagramVersion(file, "page-1", "node-2", "excalidraw", "old-file"),
+    ).rejects.toBe(conflict);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(getDiagramSaveErrorMessage(conflict, (key) => key)).toBe(
+      "The diagram changed. Reopen it and try again.",
     );
   });
 
-  it("updates an attachment that has a single document reference", () => {
-    expect(
-      getDiagramAttachmentIdForSave(
-        documentWithAttachmentIds("attachment-id"),
-        "attachment-id",
-      ),
-    ).toBe("attachment-id");
-  });
-
-  it("creates a new attachment when a copied diagram shares the source", () => {
-    expect(
-      getDiagramAttachmentIdForSave(
-        documentWithAttachmentIds("attachment-id", "attachment-id"),
-        "attachment-id",
-      ),
-    ).toBeUndefined();
-  });
-
-  it("creates a new attachment for an unsaved diagram", () => {
-    expect(
-      getDiagramAttachmentIdForSave(documentWithAttachmentIds(), undefined),
-    ).toBeUndefined();
-  });
-
-  it.each([
-    [403, "File attachment does not match"],
-    [404, "Existing attachment to overwrite not found"],
-  ])(
-    "retries as a new attachment for server conflict %s",
-    (status, message) => {
-      expect(
-        shouldCreateNewDiagramAttachment({
-          response: { status, data: { message } },
-        }),
-      ).toBe(true);
-    },
-  );
-
-  it("does not hide unrelated upload failures", () => {
-    expect(
-      shouldCreateNewDiagramAttachment({
-        response: {
-          status: 403,
-          data: { message: "Insufficient permissions" },
-        },
-      }),
-    ).toBe(false);
-    expect(shouldCreateNewDiagramAttachment(new Error("network"))).toBe(false);
-    for (const response of [
-      { status: 409, data: { message: "Unrelated conflict" } },
-      { status: 409, data: { code: "other_conflict" } },
-      { status: 500, data: { code: "attachment_target_conflict" } },
-      { status: 400, data: { message: "Error processing file upload." } },
-    ]) {
-      expect(shouldCreateNewDiagramAttachment({ response })).toBe(false);
-    }
-  });
-
-  it("detaches only for the explicit upload-target conflict contract", () => {
-    expect(
-      shouldCreateNewDiagramAttachment({
-        response: {
-          status: 409,
-          data: {
-            code: "attachment_target_conflict",
-            message: "File attachment does not match",
-          },
-        },
-      }),
-    ).toBe(true);
-  });
-
-  it("prefers server upload errors when available", () => {
+  it("uses the current upload error or a localized fallback", () => {
     expect(
       getDiagramSaveErrorMessage(
-        { response: { data: { message: "Error processing file upload." } } },
+        { response: { data: { message: "Invalid diagram file" } } },
         (key) => key,
       ),
-    ).toBe("Error processing file upload.");
-  });
-
-  it("falls back to a translated generic error", () => {
+    ).toBe("Invalid diagram file");
     expect(getDiagramSaveErrorMessage(new Error("network"), (key) => key)).toBe(
       "Failed to update data",
     );

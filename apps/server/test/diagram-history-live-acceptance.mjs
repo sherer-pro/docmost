@@ -1,0 +1,698 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium, expect } from '../../client/e2e/database/api-context.mjs';
+
+const require = createRequire(import.meta.url);
+const documentOf = (...content) => ({ type: 'doc', content });
+const drawioModel = (label) =>
+  '<mxfile><diagram id="a" name="Обзор"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+  '<mxCell id="2" value="' +
+  label +
+  '" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell>' +
+  '</root></mxGraphModel></diagram><diagram id="b" name="Согласование"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+
+async function fixtureDrawio(page) {
+  await page.route(
+    (url) =>
+      url.searchParams.get('proto') === 'json' &&
+      url.searchParams.get('embed') === '1',
+    (route) =>
+      route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body:
+          '<button disabled>Save and Exit</button><script>' +
+          'const button = document.querySelector("button");' +
+          'const buildModel = ' +
+          drawioModel.toString() +
+          ';' +
+          'const send = (payload) => parent.postMessage(JSON.stringify(payload), "*");' +
+          'const model = () => buildModel(button.dataset.label || "Обзор");' +
+          'const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(\'"\', "&quot;");' +
+          'window.addEventListener("message", (event) => {' +
+          '  if (event.source !== parent) return;' +
+          '  const message = JSON.parse(event.data);' +
+          '  if (message.action === "load") { button.disabled = false; send({ event: "load" }); }' +
+          '  if (message.action !== "export" || message.format !== "xmlsvg") return;' +
+          '  const svg = \'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="150" viewBox="0 0 320 150" content="\' + escape(model()) + \'"><rect x="10" y="10" width="300" height="130" rx="12" fill="#dbeafe" stroke="#1d4ed8"/><text x="160" y="83" text-anchor="middle" font-size="26" fill="#1e3a8a">\' + escape(button.dataset.label) + \'</text></svg>\';' +
+          '  send({ event: "export", data: svg, message });' +
+          '});' +
+          'button.onclick = () => send({ event: "save", xml: model(), exit: true });' +
+          'send({ event: "init" });</script>',
+      }),
+  );
+}
+
+async function editAndSave(page, type, label, index) {
+  const image = page.getByRole('img', { name: label, exact: true });
+  if (await image.count()) {
+    await image.evaluate((img) =>
+      img.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }),
+      ),
+    );
+  } else {
+    await page
+      .getByText(
+        'Double-click to edit ' +
+          (type === 'drawio' ? 'Draw.io' : 'Excalidraw') +
+          ' diagram',
+        { exact: true },
+      )
+      .dblclick();
+  }
+  if (type === 'drawio') {
+    const save = page
+      .frameLocator('iframe.diagrams-iframe')
+      .getByRole('button', { name: 'Save and Exit' });
+    await expect(save).toBeEnabled({ timeout: 20_000 });
+    await save.evaluate(
+      (button, value) => (button.dataset.label = value),
+      ['Вход', 'Согласование', 'Копия'][index],
+    );
+    await save.click();
+    await expect(page.locator('iframe.diagrams-iframe')).toHaveCount(0, {
+      timeout: 20_000,
+    });
+  } else {
+    const canvas = page.locator('.excalidraw canvas.interactive');
+    await expect(canvas).toBeVisible({ timeout: 30_000 });
+    const shape = index === 1 ? 'ellipse' : 'rectangle';
+    const tool = page.locator('label.ToolIcon').filter({
+      has: page.locator(
+        `input[name="editor-current-shape"][data-testid="toolbar-${shape}"]`,
+      ),
+    });
+    await tool.click();
+    await expect(tool.locator('input')).toBeChecked();
+    const area = await canvas.boundingBox();
+    await page.mouse.move(
+      area.x + area.width * (index === 0 ? 0.32 : 0.58),
+      area.y + area.height * 0.36,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      area.x + area.width * (index === 0 ? 0.49 : 0.75),
+      area.y + area.height * 0.58,
+      { steps: 12 },
+    );
+    await page.mouse.up();
+    await page
+      .getByRole('button', { name: 'Save & Exit', exact: true })
+      .click();
+    await expect(canvas).toHaveCount(0, { timeout: 20_000 });
+  }
+}
+
+export async function runDiagramHistoryAcceptance({
+  api,
+  fetchApi,
+  actors,
+  space,
+  workspaceId,
+  sql,
+  test,
+  baseURL,
+  output,
+}) {
+  const { admin, editor, reader } = actors;
+  const browser = await chromium.launch();
+  const writerBrowser = await browser.newContext({
+    baseURL,
+    storageState: await editor.api.storageState(),
+    locale: 'en-US',
+    viewport: { width: 1360, height: 900 },
+  });
+  const readerBrowser = await browser.newContext({
+    baseURL,
+    storageState: await reader.api.storageState(),
+    locale: 'en-US',
+  });
+  const retentionInputs = [];
+  const content = async (id) =>
+    (await api(editor, '/pages/info?pageId=' + id)).content;
+  const putContent = (id, model) =>
+    api(editor, '/pages/actions/update', 'POST', {
+      pageId: id,
+      operation: 'replace',
+      format: 'json',
+      content: model,
+    });
+  const browserUrl = (page) => '/s/' + space.slug + '/p/' + page.slugId;
+  const raw = async (actor, version) => {
+    const response = await fetchApi(actor, version.src.replace(/^\/api/, ''));
+    assert(
+      response.ok(),
+      'Version file could not be read: ' + response.status(),
+    );
+    return response.body();
+  };
+  try {
+    for (const type of ['drawio', 'excalidraw']) {
+      await test(
+        type +
+          ' editor saves, compares, restores and forks a copy with real files',
+        async () => {
+          const name = type === 'drawio' ? 'Draw.io' : 'Excalidraw';
+          const title = 'Versioned ' + name;
+          const fileName = 'diagram.' + type + '.svg';
+          const nodeId = randomUUID();
+          const pageRecord = await api(editor, '/pages', 'POST', {
+            spaceId: space.id,
+            title,
+          });
+          const { id } = pageRecord;
+          const firstAttrs = {
+            id: nodeId,
+            title,
+            width: '72%',
+            align: 'left',
+            widthMode: 'normal',
+          };
+          await putContent(
+            id,
+            documentOf({ type: 'paragraph' }, { type, attrs: firstAttrs }),
+          );
+          const me = await api(editor, '/users/me');
+          await api(editor, '/users/update', 'POST', {
+            pageEditModeByPageId: {
+              ...me.user.settings?.preferences?.pageEditModeByPageId,
+              [id]: 'edit',
+            },
+          });
+          const versionsPath =
+            '/pages/' + id + '/diagrams/' + nodeId + '/versions';
+          const list = (actor = editor, endpoint = versionsPath) =>
+            api(actor, endpoint);
+          const writerPage = await writerBrowser.newPage();
+          const readerPage = await readerBrowser.newPage();
+          try {
+            if (type === 'drawio') await fixtureDrawio(writerPage);
+            await writerPage.goto(browserUrl(pageRecord));
+            await expect(
+              writerPage.locator('.tiptap[contenteditable=true]').last(),
+            ).toBeVisible({ timeout: 25_000 });
+            await editAndSave(writerPage, type, title, 0);
+            const first = await list();
+            assert.equal(first.versions.length, 1);
+            assert.equal(first.versions[0].author, 'QA Editor');
+            assert(!Number.isNaN(Date.parse(first.versions[0].createdAt)));
+            const firstFile = await raw(editor, first.versions[0]);
+            await writeFile(
+              path.join(output, type + '-original.svg'),
+              firstFile,
+            );
+
+            await editAndSave(writerPage, type, title, 1);
+            const second = await list();
+            assert.equal(second.versions.length, 2);
+            assert.notEqual(second.currentId, first.currentId);
+            const secondFile = await raw(editor, second.versions[0]);
+            assert(
+              !secondFile.equals(firstFile),
+              'The renderer did not save changed bytes',
+            );
+            if (type === 'drawio') {
+              assert(
+                firstFile.toString().includes('Обзор') &&
+                  firstFile.toString().includes('Согласование'),
+              );
+              assert(firstFile.toString().includes('Вход'));
+            } else {
+              assert(
+                firstFile
+                  .toString()
+                  .includes('application/vnd.excalidraw+json'),
+              );
+            }
+            await writeFile(
+              path.join(output, type + '-second.svg'),
+              secondFile,
+            );
+
+            const historyButton = writerPage
+              .getByRole('button', { name: 'Diagram version history' })
+              .first();
+            await historyButton.click();
+            const dialog = writerPage.getByRole('dialog', {
+              name: 'Diagram version history',
+            });
+            await expect(
+              dialog.getByRole('img', { name: 'Selected version' }),
+            ).toBeVisible();
+            for (const preview of ['Current version', 'Selected version']) {
+              await dialog
+                .locator(`img[alt="${preview}"]`)
+                .evaluate((image) => image.decode());
+            }
+            await dialog
+              .getByRole('textbox', { name: 'Diagram version' })
+              .click();
+            await expect(dialog.getByRole('option')).toHaveCount(2);
+            await writerPage.screenshot({
+              path: path.join(output, type + '-01-selection.png'),
+            });
+            await dialog.getByRole('option').nth(1).click();
+            await writerPage.screenshot({
+              path: path.join(output, type + '-02-comparison.png'),
+            });
+            const downloadPromise = writerPage.waitForEvent('download');
+            await dialog.getByRole('link', { name: 'Download' }).click();
+            const downloaded = await downloadPromise;
+            const downloadPath = path.join(output, type + '-downloaded.svg');
+            await downloaded.saveAs(downloadPath);
+            assert.deepEqual(await readFile(downloadPath), firstFile);
+
+            await readerPage.goto(browserUrl(pageRecord));
+            await readerPage
+              .getByRole('button', { name: 'Diagram version history' })
+              .first()
+              .click();
+            const readerDialog = readerPage.getByRole('dialog', {
+              name: 'Diagram version history',
+            });
+            await expect(
+              readerDialog.getByRole('img', { name: 'Selected version' }),
+            ).toBeVisible();
+            await expect(
+              readerDialog.getByRole('button', { name: 'Restore version' }),
+            ).toHaveCount(0);
+            const readerHistory = await list(reader);
+            assert.equal(readerHistory.canWrite, false);
+            assert.deepEqual(
+              await raw(
+                reader,
+                readerHistory.versions.find(
+                  (item) => item.id === first.currentId,
+                ),
+              ),
+              firstFile,
+            );
+            const restoreBody = {
+              type,
+              versionId: first.currentId,
+              baseAttachmentId: second.currentId,
+            };
+            const forbidden = await fetchApi(
+              reader,
+              versionsPath + '/restore',
+              'POST',
+              restoreBody,
+            );
+            assert.equal(forbidden.status(), 403);
+            const forbiddenSave = await fetchApi(
+              reader,
+              versionsPath +
+                '/save?type=' +
+                type +
+                '&baseAttachmentId=' +
+                second.currentId,
+              'POST',
+              undefined,
+              {
+                multipart: {
+                  file: {
+                    name: fileName,
+                    mimeType: 'image/svg+xml',
+                    buffer: firstFile,
+                  },
+                },
+              },
+            );
+            assert.equal(forbiddenSave.status(), 403);
+
+            await dialog
+              .getByRole('button', { name: 'Restore version' })
+              .click();
+            await expect(
+              dialog.getByText('Restore this diagram as a new version?'),
+            ).toBeVisible();
+            await writerPage.screenshot({
+              path: path.join(output, type + '-03-restore.png'),
+            });
+            await dialog
+              .getByRole('button', { name: 'Restore version' })
+              .click();
+            await expect(dialog).toHaveCount(0);
+            const restored = await list();
+            assert.equal(restored.versions.length, 3);
+            assert.notEqual(restored.currentId, first.currentId);
+            const restoredFile = await raw(reader, restored.versions[0]);
+            assert.deepEqual(restoredFile, firstFile);
+            assert.deepEqual(await raw(editor, second.versions[0]), secondFile);
+            await writeFile(
+              path.join(output, type + '-restored.svg'),
+              restoredFile,
+            );
+
+            const exported = await fetchApi(
+              admin,
+              '/pages/actions/export',
+              'POST',
+              {
+                pageId: id,
+                format: 'html',
+                includeChildren: false,
+                includeAttachments: true,
+              },
+            );
+            assert.equal(exported.status(), 200);
+            const archive = await exported.body();
+            const zip = await require('jszip').loadAsync(archive);
+            const exportedDiagram = zip.file(
+              `files/${restored.currentId}/${fileName}`,
+            );
+            assert(exportedDiagram);
+            assert.deepEqual(
+              await exportedDiagram.async('nodebuffer'),
+              firstFile,
+            );
+            assert.equal(
+              zip.file(`files/${second.currentId}/${fileName}`),
+              null,
+            );
+            await writeFile(
+              path.join(output, type + '-restored-export.zip'),
+              archive,
+            );
+
+            const [original] = (await content(id)).content.filter(
+              (node) => node.type === type,
+            );
+            assert.equal(original.attrs.id, nodeId);
+            assert.equal(original.attrs.title, title);
+            assert.equal(original.attrs.width, '72%');
+            assert.equal(original.attrs.align, 'left');
+
+            const copyId = randomUUID();
+            const copyTitle = 'Copy of ' + title;
+            const copy = {
+              type,
+              attrs: { ...original.attrs, id: copyId, title: copyTitle },
+            };
+            await putContent(
+              id,
+              documentOf({ type: 'paragraph' }, original, copy),
+            );
+            await expect(
+              writerPage.getByRole('img', { name: copyTitle }),
+            ).toBeVisible({ timeout: 20_000 });
+            await editAndSave(writerPage, type, copyTitle, 2);
+            const copyHistoryPath =
+              '/pages/' + id + '/diagrams/' + copyId + '/versions';
+            const copyHistory = await list(editor, copyHistoryPath);
+            assert.equal(copyHistory.versions.length, 2);
+            assert.notEqual(copyHistory.currentId, restored.currentId);
+            assert.equal(copyHistory.versions[1].id, restored.currentId);
+            assert.equal((await list()).currentId, restored.currentId);
+            assert.equal((await list()).versions.length, 3);
+            assert.deepEqual(
+              await raw(editor, restored.versions[0]),
+              firstFile,
+            );
+
+            const parallel = await Promise.all(
+              [0, 1].map(() =>
+                fetchApi(editor, versionsPath + '/restore', 'POST', {
+                  type,
+                  versionId: second.currentId,
+                  baseAttachmentId: restored.currentId,
+                }),
+              ),
+            );
+            assert.deepEqual(
+              parallel.map((response) => response.status()).sort(),
+              [200, 409],
+            );
+            assert.equal((await list()).versions.length, 4);
+
+            const replacement = await fetchApi(
+              editor,
+              '/attachments/actions/upload-file?pageId=' + id,
+              'POST',
+              undefined,
+              {
+                multipart: {
+                  pageId: id,
+                  attachmentId: first.currentId,
+                  file: {
+                    name: fileName,
+                    mimeType: 'image/svg+xml',
+                    buffer: secondFile,
+                  },
+                },
+              },
+            );
+            assert.equal(replacement.status(), 409);
+            assert.deepEqual(await raw(editor, first.versions[0]), firstFile);
+
+            retentionInputs.push({
+              pageRecord,
+              type,
+              original,
+              firstId: first.currentId,
+              secondId: second.currentId,
+              copyFile: copyHistory.currentId,
+            });
+          } catch (error) {
+            await writerPage
+              .screenshot({ path: path.join(output, type + '-failure.png') })
+              .catch(() => undefined);
+            throw error;
+          } finally {
+            await writerPage.close();
+            await readerPage.close();
+          }
+        },
+      );
+    }
+    await test('A legacy Draw.io file survives save and restoration in an independent page copy', async () => {
+      const source = await api(editor, '/pages', 'POST', {
+        spaceId: space.id,
+        title: 'Legacy diagram source',
+      });
+      const copy = await api(editor, '/pages', 'POST', {
+        spaceId: space.id,
+        title: 'Legacy diagram copy',
+      });
+      const model = Buffer.from(drawioModel('Исходная схема'));
+      const legacy = await api(
+        editor,
+        '/attachments/actions/upload-file?pageId=' + source.id,
+        'POST',
+        undefined,
+        {
+          multipart: {
+            pageId: source.id,
+            file: {
+              name: 'legacy.drawio',
+              mimeType: 'application/xml',
+              buffer: model,
+            },
+          },
+        },
+      );
+      const attrs = {
+        id: randomUUID(),
+        attachmentId: legacy.id,
+        src: '/api/attachments/files/' + legacy.id + '/legacy.drawio',
+      };
+      await putContent(source.id, documentOf({ type: 'drawio', attrs }));
+      const copyAttrs = { ...attrs, id: randomUUID() };
+      await putContent(
+        copy.id,
+        documentOf({ type: 'drawio', attrs: copyAttrs }),
+      );
+      const copyVersions =
+        '/pages/' + copy.id + '/diagrams/' + copyAttrs.id + '/versions';
+      const svg = await readFile(path.join(output, 'drawio-original.svg'));
+      await api(
+        editor,
+        copyVersions + '/save?type=drawio&baseAttachmentId=' + legacy.id,
+        'POST',
+        undefined,
+        {
+          multipart: {
+            file: {
+              name: 'diagram.drawio.svg',
+              mimeType: 'image/svg+xml',
+              buffer: svg,
+            },
+          },
+        },
+      );
+      const copyHistory = await api(editor, copyVersions);
+      const baseline = copyHistory.versions[1];
+      assert.equal(copyHistory.versions.length, 2);
+      assert.notEqual(baseline.id, legacy.id);
+      assert.deepEqual(await raw(editor, baseline), model);
+      assert.equal(
+        (await content(source.id)).content[0].attrs.attachmentId,
+        legacy.id,
+      );
+      const restored = await api(editor, copyVersions + '/restore', 'POST', {
+        type: 'drawio',
+        versionId: baseline.id,
+        baseAttachmentId: copyHistory.currentId,
+      });
+      const restoredVersions = await api(editor, copyVersions);
+      assert.equal(restoredVersions.currentId, restored.attachmentId);
+      assert.match(restoredVersions.versions[0].fileName, /\.drawio$/);
+      assert.deepEqual(await raw(reader, restoredVersions.versions[0]), model);
+    });
+    await test('Diagram retention respects indefinite storage, active files and saved page history', () =>
+      testRetention({
+        sql,
+        workspaceId,
+        space,
+        editor,
+        content,
+        output,
+        input: retentionInputs[0],
+      }));
+    await test('Diagram restore rechecks an ordinary editor’s current write access', async () => {
+      const { pageRecord, type, firstId, original } = retentionInputs[1];
+      const base =
+        '/pages/' +
+        pageRecord.id +
+        '/diagrams/' +
+        original.attrs.id +
+        '/versions';
+      const history = await api(editor, base);
+      await api(
+        admin,
+        '/pages/' + pageRecord.id + '/actions/access/grant-user',
+        'POST',
+        { userId: editor.id, role: 'reader' },
+      );
+      const response = await fetchApi(editor, base + '/restore', 'POST', {
+        type,
+        versionId: firstId,
+        baseAttachmentId: history.currentId,
+      });
+      assert.equal(response.status(), 403);
+      assert.equal((await api(editor, base)).currentId, history.currentId);
+    });
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testRetention({
+  sql,
+  workspaceId,
+  space,
+  editor,
+  content,
+  output,
+  input,
+}) {
+  const current = await content(input.pageRecord.id);
+  const { pageRecord, original, firstId, secondId, copyFile } = input;
+  const saved = documentOf({
+    ...original,
+    attrs: {
+      ...original.attrs,
+      attachmentId: firstId,
+      src: '/api/attachments/files/' + firstId + '/diagram.drawio.svg',
+    },
+  });
+  await sql.unsafe('delete from page_history where page_id = $1', [
+    pageRecord.id,
+  ]);
+  await sql.unsafe(
+    'insert into page_history (page_id, slug_id, title, content, space_id, workspace_id, last_updated_by_id) values ($1, $2, $3, $4::jsonb, $5, $6, $7)',
+    [
+      pageRecord.id,
+      pageRecord.slugId,
+      'Protected diagram snapshot',
+      JSON.stringify(saved),
+      space.id,
+      workspaceId,
+      editor.id,
+    ],
+  );
+  const oldIds = [firstId, secondId, copyFile];
+  await sql.unsafe(
+    "update diagram_versions set created_at = now() - interval '100 days' where attachment_id = any($1::uuid[])",
+    [oldIds],
+  );
+  await sql.unsafe(
+    'update workspaces set page_history_retention_days = null where id = $1',
+    [workspaceId],
+  );
+  const { Kysely, CamelCasePlugin } = require('kysely');
+  const { PostgresJSDialect } = require('kysely-postgres-js');
+  const postgres = require('postgres');
+  const server = path.join(output, 'runtime/apps/server/dist/apps/server/src');
+  const { DiagramRetentionService } = require(
+    path.join(server, 'core/attachment/services/diagram-retention.service.js'),
+  );
+  const { QueueOutboxService } = require(
+    path.join(server, 'integrations/queue/outbox/queue-outbox.service.js'),
+  );
+  const { QueueOutboxRepo } = require(
+    path.join(server, 'database/repos/queue-outbox/queue-outbox.repo.js'),
+  );
+  const { SpaceRepo } = require(
+    path.join(server, 'database/repos/space/space.repo.js'),
+  );
+  const connection = postgres({
+    host: sql.options.host[0],
+    port: sql.options.port[0],
+    database: sql.options.database,
+    user: sql.options.user,
+  });
+  const db = new Kysely({
+    dialect: new PostgresJSDialect({ postgres: connection }),
+    plugins: [new CamelCasePlugin()],
+  });
+  try {
+    const outbox = new QueueOutboxService(
+      db,
+      new QueueOutboxRepo(db),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { add: async () => undefined },
+    );
+    const retention = new DiagramRetentionService(
+      db,
+      outbox,
+      new SpaceRepo(db),
+    );
+    await retention.run();
+    const retained = () =>
+      sql.unsafe('select id from attachments where id = any($1::uuid[])', [
+        oldIds,
+      ]);
+    assert.equal((await retained()).length, 3);
+    await sql.unsafe(
+      'update workspaces set page_history_retention_days = 30 where id = $1',
+      [workspaceId],
+    );
+    await retention.run();
+    assert.deepEqual(
+      new Set((await retained()).map((row) => row.id)),
+      new Set([firstId, copyFile]),
+    );
+    assert.equal(
+      (
+        await sql.unsafe(
+          'select attachment_id from attachment_cleanup_items where attachment_id = $1',
+          [secondId],
+        )
+      ).length,
+      1,
+    );
+    assert.equal(
+      (await content(pageRecord.id)).content[1].attrs.attachmentId,
+      current.content[1].attrs.attachmentId,
+    );
+  } finally {
+    await db.destroy();
+  }
+}

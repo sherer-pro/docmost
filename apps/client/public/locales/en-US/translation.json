@@ -1747,7 +1747,8 @@
             "step9": "If metadataSizeMismatch is true, use fileSize to assemble the original and keep declaredFileSize for diagnostics. Reads do not repair metadata. MCP_SOURCE_CHANGED still requires restarting the read.",
             "step10": "Run inspect, then preview with expectedRevision and operationId. Review the changes before calling commit with previewHash. If the response is lost, call status.",
             "step11": "createPage accepts assigneeId, status and aiRole in settings. Insert native ::tag[TODO] tags in Markdown. For replaceDrawio, preview the active attachment version and model checksum, then read the new attachment in chunks.",
-            "step12": "Use appendDrawio to add another editable diagram at the end of the page. For a Markdown table with headings and links, use appendBlock, insertBlock or replaceBlock."
+            "step12": "Use appendDrawio to add another editable diagram at the end of the page. For a Markdown table with headings and links, use appendBlock, insertBlock or replaceBlock.",
+            "step13": "replaceDrawio records the old and new attachments in the block’s diagram history. pageHistoryRetentionDays governs retention, with protection for attachments used by the current page or a saved page version."
           },
           "success": "Allowed reads return complete data through continuation; forbidden capabilities and other spaces remain inaccessible.",
           "rollback": "Revoke the key or OAuth connection. Logging out also invalidates session-bound OAuth access.",
@@ -3328,6 +3329,17 @@
     "titleOnly": "Search titles only",
     "labelsAny": "Match any selected label"
   },
+  "Diagram version history": "Diagram version history",
+  "Could not load diagram versions": "Could not load diagram versions",
+  "No diagram versions available": "No diagram versions available",
+  "Diagram version": "Diagram version",
+  "Unknown author": "Unknown author",
+  "Current version": "Current version",
+  "Selected version": "Selected version",
+  "Restore version": "Restore version",
+  "Restore this diagram as a new version?": "Restore this diagram as a new version?",
+  "Diagram version restored": "Diagram version restored",
+  "The diagram changed. Reopen it and try again.": "The diagram changed. Reopen it and try again.",
   "attachmentGallery": {
     "removalPolicy": "You can delete files uploaded to this page once they are no longer referenced by pages, databases, templates or version history.",
     "removeFailed": "Could not delete the file. Try again.",

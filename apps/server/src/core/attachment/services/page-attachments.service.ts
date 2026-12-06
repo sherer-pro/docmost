@@ -79,6 +79,7 @@ export class PageAttachmentsService {
       ])
       .where('workspaceId', '=', user.workspaceId)
       .where('deletedAt', 'is', null)
+      .where('diagramState', 'is distinct from', 'staged')
       .where('type', '=', 'file')
       .where(sql<boolean>`${sql.ref('pageId')} = any(${readable}::uuid[])`)
       .where((eb) =>
@@ -134,7 +135,7 @@ export class PageAttachmentsService {
         .executeTakeFirstOrThrow();
       const file = await trx
         .selectFrom('attachments')
-        .select('id')
+        .select(['id', 'diagramState'])
         .where('id', '=', attachmentId)
         .where('workspaceId', '=', user.workspaceId)
         .where('pageId', '=', page.id)
@@ -142,6 +143,10 @@ export class PageAttachmentsService {
         .forUpdate()
         .executeTakeFirst();
       if (!file) throw new NotFoundException('Attachment not found');
+      if (file.diagramState) throw new ConflictException({
+        code: 'attachment_in_use',
+        message: 'Attachment is managed by diagram history',
+      });
       const pattern = `%${file.id}%`;
       const current = await trx
         .selectFrom('pages')

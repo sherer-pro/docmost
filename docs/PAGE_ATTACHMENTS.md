@@ -9,10 +9,8 @@ active claims and unrelated terminal failures are retained.
 
 An overwrite whose target is absent or mismatches the workspace, page or
 extension returns the same `409 attachment_target_conflict` response without
-target metadata. Diagram editors use that explicit conflict to create a separate
-attachment when saving a pasted copy. They never generally retry creation for a
-400, unrelated conflict, permission denial or storage error. The destination
-page write check runs before the upload service and remains authoritative.
+target metadata. The diagram editors use the version API for new saves. Once a
+diagram attachment belongs to version history, the overwrite API rejects in-place changes.
 
 The authenticated page details dialog has an Attachments tab. It lists files
 owned by the page and files referenced in its saved editor content whose source
@@ -68,5 +66,28 @@ legacy metadata. SVG uploads retain their existing protected download behavior.
 - `node apps/client/e2e/image-preview/run.mjs` checks existing image/SVG/Mermaid zoom plus generated audio/video playback and gallery navigation at 320, 390 and 1280 px in both themes. Two additional PDF cases use the full Chromium channel, check a nonblank native viewer and save screenshots for visual inspection. The default [headless shell omits the PDF viewer](https://playwright.dev/docs/browsers#chromium-new-headless-mode); install full Chromium for this runner. `--pdf-only` is a diagnostic subset.
 - After a build, `node apps/client/e2e/database/run-live.mjs` checks real PostgreSQL/API ACL, pagination, usage, history protection and cleanup transactions, plus the attachment-gallery browser scenario. A `--grep` run is a diagnostic subset.
 
-No migration or storage rewrite is required. Disabling the gallery UI does not
-remove previously uploaded files or change document history.
+## Draw.io and Excalidraw history
+
+Each editor save or MCP Draw.io replacement publishes a new SVG attachment with
+the editable Draw.io model or Excalidraw scene embedded. The block keeps its
+caption, width and alignment. The version list belongs to the page and block ID.
+An existing diagram starts with its available current file, including supported
+older formats. A copied block starts its own history with the copied file.
+
+A current page reader can view, compare and download its diagram versions. A
+restore or save requires current page write access and the active attachment ID.
+The collaboration runtime records the version, makes the attachment immutable
+and updates the block in one PostgreSQL transaction. Restore copies the selected
+file into a new attachment, leaving both previous files readable.
+
+The workspace's `pageHistoryRetentionDays` also applies to diagrams. A null
+setting keeps snapshots indefinitely. The worker preserves files used by any
+current page or retained page version, and observes template, database cell and
+duplicate-page references. It uses the attachment cleanup outbox for object
+deletion. An abandoned staged upload is eligible for cleanup after one day.
+The current page and existing export implementations continue to use their
+stored attachment IDs. Normal exports do not include a separate diagram ledger.
+
+The `20261206T173000-diagram-versions` migration adds the ledger and attachment
+state. It does not rewrite existing files. Rolling it back removes the ledger
+and write protection metadata while preserving attachment rows and files.

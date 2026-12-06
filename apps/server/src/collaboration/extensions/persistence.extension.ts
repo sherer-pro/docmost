@@ -50,6 +50,9 @@ import { validateTemplateInstanceMutation } from '@docmost/editor-ext/server';
 import { CollabPageUpdatePublisherService } from '../services/collab-page-update-publisher.service';
 import { PageTemplatePolicyService } from '../../core/page/transclusion/page-template-policy.service';
 import { EmptyPageTemplatePersistenceService } from '../services/empty-page-template-persistence.service';
+import { diagramVersionIntents } from '../diagram-version-intent';
+import { diagramConflict } from '../../common/helpers/prosemirror/diagram-node';
+import { DiagramVersionPersistenceService } from '../services/diagram-version-persistence.service';
 
 @Injectable()
 export class PersistenceExtension implements Extension {
@@ -84,6 +87,7 @@ export class PersistenceExtension implements Extension {
     private readonly collabPageUpdates: CollabPageUpdatePublisherService,
     private readonly pageTemplatePolicy: PageTemplatePolicyService,
     private readonly emptyPageTemplates: EmptyPageTemplatePersistenceService,
+    private readonly diagramVersions?: DiagramVersionPersistenceService,
   ) {}
 
   async onLoadDocument(data: onLoadDocumentPayload) {
@@ -162,6 +166,7 @@ export class PersistenceExtension implements Extension {
     const tiptapJson = TiptapTransformer.fromYdoc(document, 'default');
     const ydocState = Buffer.from(Y.encodeStateAsUpdate(document));
     const mcpIntent = mcpContentIntents.get(document);
+    const diagramIntent = diagramVersionIntents.get(document);
 
     let textContent = null;
 
@@ -190,12 +195,13 @@ export class PersistenceExtension implements Extension {
           });
 
           if (!lockedPage) {
+            if (diagramIntent) throw diagramConflict();
             this.logger.error(`Page with id ${pageId} not found`);
             return;
           }
 
           if (
-            !mcpIntent && !context?.pageTemplateMutationId &&
+            !mcpIntent && !diagramIntent && !context?.pageTemplateMutationId &&
             isDeepStrictEqual(tiptapJson, lockedPage.content)
           ) {
             return;
@@ -362,12 +368,16 @@ export class PersistenceExtension implements Extension {
                 ]),
               );
 
+          if (diagramIntent) {
+            await this.diagramVersions.recordBrowserVersion(trx, lockedPage, tiptapJson, diagramIntent);
+          }
+          await this.diagramVersions?.protectAddedReferences(trx, lockedPage, tiptapJson);
           await this.pageRepo.updatePage(
             {
               content: tiptapJson,
               textContent: textContent,
               ydoc: ydocState,
-              lastUpdatedById: context.user.id,
+              lastUpdatedById: (diagramIntent?.user ?? context.user).id,
               contributorIds: contributorIds,
             },
             pageId,
@@ -390,6 +400,9 @@ export class PersistenceExtension implements Extension {
                 type: 'file', fileName: 'diagram.drawio.svg', fileExt: '.svg',
                 mimeType: 'image/svg+xml', fileSize: diagram.size, filePath: diagram.filePath,
               }).onConflict(oc => oc.column('id').doNothing()).execute();
+              await this.diagramVersions.recordMcpVersion(
+                trx, lockedPage, tiptapJson, diagram.attachmentId, diagram.source?.attachmentId,
+              );
             }
             const receipt = await trx.updateTable('mcpWriteOperations')
               .set({
@@ -454,7 +467,7 @@ export class PersistenceExtension implements Extension {
         persistenceError = err;
         page = null;
         const integrityCode = this.getContentIntegrityErrorCode(err);
-        if (integrityCode && !context?.pageTemplateMutationId) {
+        if (integrityCode && !context?.pageTemplateMutationId && !diagramIntent) {
           await this.restorePersistedDocument(document, pageId);
           if (mcpIntent) mcpContentIntents.delete(document);
           document.broadcastStateless(
@@ -492,12 +505,30 @@ export class PersistenceExtension implements Extension {
     }
 
     if (persistenceError) {
+      if (diagramIntent) {
+        diagramIntent.error = persistenceError;
+        diagramVersionIntents.delete(document);
+        const { target, previousAttributes } = diagramIntent;
+        if (target.getAttribute('attachmentId') === diagramIntent.attachmentId) {
+          document.transact(() => {
+            for (const [key, value] of Object.entries(previousAttributes)) {
+              if (value === undefined) target.removeAttribute(key);
+              else target.setAttribute(key, value);
+            }
+          });
+        }
+        return;
+      }
       this.markDocumentDirty(data, backgroundRetry);
       return;
     }
 
     if (mcpIntent && mcpContentIntents.get(document) === mcpIntent) {
       mcpContentIntents.delete(document);
+    }
+    if (diagramIntent) {
+      diagramIntent.committed = true;
+      diagramVersionIntents.delete(document);
     }
     this.clearDocumentDirty(documentName);
     this.removeContributors(documentName, editingUserIds);
@@ -772,7 +803,8 @@ export class PersistenceExtension implements Extension {
     const code = (response as { code?: unknown }).code;
     return typeof code === 'string' &&
       (code.startsWith('page_template_managed_') ||
-        code === 'page_template_policy_denied')
+        code === 'page_template_policy_denied' ||
+        code === 'diagram_attachment_expired')
       ? code
       : null;
   }

@@ -353,6 +353,16 @@ export async function runMcpPublicationAcceptance({
     assert.deepEqual(Buffer.from(secondSvg.getAttribute('content')), secondModel);
     assert.deepEqual((await readFile(receipt.result.attachmentId)).bytes, file.bytes);
     assert.equal((await sql`select id from attachments where page_id=${pageId} and file_name='diagram.drawio.svg'`).length, 4);
+    const historyPath = `/pages/${pageId}/diagrams/${result.attrs.id}/versions`;
+    const history = await api(editor, historyPath);
+    assert.equal(history.currentId, receipt.result.attachmentId);
+    assert.deepEqual(history.versions.map(({ id }) => id), [receipt.result.attachmentId, active.id]);
+    const restored = await api(editor, `${historyPath}/restore`, 'POST', {
+      type: 'drawio', baseAttachmentId: history.currentId, versionId: active.id,
+    });
+    assert.notEqual(restored.attachmentId, active.id);
+    assert.deepEqual((await readFile(restored.attachmentId)).bytes, newer.bytes);
+    assert.deepEqual((await readFile(receipt.result.attachmentId)).bytes, file.bytes);
   });
 
   await test('MCP appends, inserts and replaces pipe tables with readable header cells and inline links', async () => {

@@ -44,6 +44,7 @@ const aiBrowserOnly = auditMode === 'ai-browser-only';
 const editorBrowserFull = auditMode === 'editor-browser-full';
 const editorBrowserOnly =
   auditMode === 'editor-browser-only' || editorBrowserFull;
+const diagramHistoryOnly = process.argv.includes('--diagram-history-only');
 if (auditMode && process.versions.node.split('.')[0] !== '22')
   throw new Error('Isolated release acceptance requires Node 22');
 if (auditMode && quality)
@@ -81,19 +82,21 @@ const report = {
           ? 'release'
           : spaceTrashOnly
             ? 'targeted-space-trash'
-            : process.argv.includes('--templates-only')
-            ? 'targeted-templates'
-            : process.argv.includes('--postgres-only')
-              ? 'postgres'
-              : spaceHomeOnly
-                ? 'targeted-space-home'
-              : process.argv.includes('--advanced-only')
-                ? 'targeted-database-values'
-                : process.argv.includes('--api-only')
-                  ? 'api'
-                  : process.argv.includes('--startup-only')
-                    ? 'startup'
-                    : 'full',
+            : spaceHomeOnly
+              ? 'targeted-space-home'
+              : diagramHistoryOnly
+                ? 'diagram-history'
+                : process.argv.includes('--templates-only')
+                  ? 'targeted-templates'
+                  : process.argv.includes('--postgres-only')
+                    ? 'postgres'
+                    : process.argv.includes('--advanced-only')
+                      ? 'targeted-database-values'
+                      : process.argv.includes('--api-only')
+                        ? 'api'
+                        : process.argv.includes('--startup-only')
+                          ? 'startup'
+                          : 'full',
   tests: [],
   cleanup: {},
 };
@@ -463,6 +466,7 @@ try {
   if (
     mcpWriteOnly || (!aiBrowserOnly &&
     !editorBrowserOnly &&
+    !diagramHistoryOnly &&
     !process.argv.includes('--startup-only') &&
     !process.argv.includes('--api-only') &&
     !process.argv.includes('--skip-postgres') &&

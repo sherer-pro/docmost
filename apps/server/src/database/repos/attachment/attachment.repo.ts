@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { dbOrTx } from '@docmost/db/utils';
+import { lockDiagramSource } from './diagram-versions.repo';
 import {
   Attachment,
   InsertableAttachment,
@@ -42,6 +43,7 @@ export class AttachmentRepo {
       .selectFrom('attachments')
       .select(this.baseFields)
       .where('id', '=', attachmentId)
+      .where('diagramState', 'is distinct from', 'staged')
       .executeTakeFirst();
   }
 
@@ -130,15 +132,21 @@ export class AttachmentRepo {
     attachmentId: string,
     expected?: Pick<Attachment, 'filePath' | 'pageId' | 'spaceId' | 'workspaceId'>,
   ): Promise<Attachment> {
-    return await this.db
+    const update = (db: KyselyDB | KyselyTransaction) => db
       .updateTable('attachments')
       .set(updatableAttachment)
       .where('id', '=', attachmentId)
+      .where('diagramState', 'is', null)
       .$if(Boolean(expected), q => q.where('filePath', '=', expected.filePath)
         .where('pageId', '=', expected.pageId).where('spaceId', '=', expected.spaceId)
         .where('workspaceId', '=', expected.workspaceId).where('deletedAt', 'is', null))
       .returning(this.baseFields)
       .executeTakeFirst();
+    if (!expected) return update(this.db);
+    return this.db.transaction().execute(async (trx) => {
+      await lockDiagramSource(trx, attachmentId);
+      return update(trx);
+    });
   }
 
   async deleteAttachmentById(attachmentId: string): Promise<void> {

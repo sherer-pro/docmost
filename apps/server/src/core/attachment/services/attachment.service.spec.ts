@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Readable } from 'stream';
 import { AttachmentType } from '../attachment.constants';
 import { AttachmentService } from './attachment.service';
@@ -269,13 +269,13 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
 
     expect(attachmentRepo.updateAttachment).toHaveBeenCalledWith(
       expect.objectContaining({
-        filePath: 'workspace-id/files/attachment-id/diagram.drawio',
+        filePath: expect.stringMatching(/^workspace-id\/files\/attachment-id\/[^/]+\/diagram\.drawio$/),
         fileName: 'diagram.drawio',
         mimeType: 'application/xml',
         fileExt: '.drawio',
       }),
       'attachment-id',
-      undefined,
+      expect.objectContaining({ filePath: 'workspace-id/files/attachment-id/old.drawio' }),
     );
     expect(storageService.delete).toHaveBeenCalledWith(
       'workspace-id/files/attachment-id/old.drawio',
@@ -321,9 +321,9 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
         spaceId: 'space-id',
         workspaceId: 'workspace-id',
       }),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow(ConflictException);
     expect(storageService.delete).toHaveBeenCalledWith(
-      'workspace-id/files/attachment-id/diagram.drawio',
+      expect.stringMatching(/^workspace-id\/files\/attachment-id\/[^/]+\/diagram\.drawio$/),
     );
     expect(searchQueue.add).not.toHaveBeenCalled();
   });
