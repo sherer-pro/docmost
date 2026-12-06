@@ -13,7 +13,7 @@ import {
 
 describe("AI administrator guide contract", () => {
   it("keeps stable anchors and context-sensitive routes", () => {
-    expect(AI_ADMIN_GUIDE_CONTRACT_VERSION).toBe(51);
+    expect(AI_ADMIN_GUIDE_CONTRACT_VERSION).toBe(54);
     expect(AI_ADMIN_GUIDE_CONTRACT_VERSION).toBe(guideContract.version);
     expect(AI_ADMIN_GUIDE_ANCHORS).toEqual(guideContract.anchors);
     expect(
@@ -32,7 +32,16 @@ describe("AI administrator guide contract", () => {
       "step10",
       "step11",
       "step12",
+      "step13",
     ]);
+    expect(
+      AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "rag-api")
+        ?.projectionNoteKey,
+    ).toBe("ai.adminGuide.scenario.ragApi.pageLists");
+    expect(
+      AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "rag-sync")
+        ?.stepKeys,
+    ).toEqual(["step1", "step2", "step3", "step4"]);
     expect(getAiAdminGuideAnchorFromHash("#rag-api")).toBe("rag-api");
     expect(getAiAdminGuideAnchorFromHash("#missing")).toBeNull();
     expect(getAiAdminGuidePanelFromHash("")).toBe("overview");
