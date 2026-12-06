@@ -27,6 +27,7 @@ import { TransclusionService } from '../page/transclusion/transclusion.service';
 import { resolveHeadingNumberingEnabled } from '../page/utils/heading-numbering-settings.utils';
 import { executeTx } from '@docmost/db/utils';
 import { PublicSharingPolicyService } from './public-sharing-policy.service';
+import { makePageListsStatic } from '@docmost/editor-ext/server';
 
 @Injectable()
 export class ShareService {
@@ -497,6 +498,6 @@ export class ShareService {
     });
 
     const removeCommentMarks = removeMarkTypeFromDoc(doc, 'comment');
-    return removeCommentMarks.toJSON();
+    return makePageListsStatic(removeCommentMarks.toJSON(), 'share');
   }
 }

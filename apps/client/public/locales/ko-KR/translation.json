@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "스페이스 시작 페이지",
+  "spaceHome.startPageDescription": "스페이스에 들어올 때 열리는 페이지를 선택하세요. 페이지를 열 수 없는 사용자는 개요를 보게 됩니다.",
+  "spaceHome.loadFailed": "페이지를 불러올 수 없습니다.",
+  "spaceHome.noCandidates": "일치하는 페이지가 없습니다.",
+  "spaceHome.byLabels": "라벨별 페이지",
+  "spaceHome.recent": "최근 업데이트된 페이지",
+  "spaceHome.byLabelsDescription": "선택한 라벨 중 하나라도 있는 페이지 표시",
+  "spaceHome.recentDescription": "스페이스에서 최근 업데이트된 페이지 표시",
+  "spaceHome.configure": "페이지 목록 설정",
+  "spaceHome.staticList": "이 목록은 스페이스 안에서 볼 수 있습니다.",
+  "spaceHome.listUnavailable": "페이지 목록을 불러올 수 없습니다.",
+  "spaceHome.selectLabels": "일치하는 페이지를 표시할 라벨을 선택하세요.",
+  "spaceHome.emptyList": "표시할 페이지가 없습니다.",
+  "spaceHome.matchAnyLabel": "이 라벨 중 하나라도 있는 페이지를 표시합니다.",
+  "spaceHome.unavailableLabel": "사용할 수 없는 라벨",
+  "spaceHome.noLabels": "일치하는 라벨이 없습니다.",
+  "spaceHome.maxPages": "최대 페이지 수",
   "history": {
     "changePosition": "{{total}}개 중 {{current}}개",
     "previousChange": "이전 변경",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost는 생성 전과 생성 중, 채팅 기록을 재사용할 때, 선택 영역 결과를 반환하기 전에 소스의 현재 상태, 제외 정책 및 ACL을 다시 확인합니다. 페이지 첨부 파일과 비공개 채팅 파일도 보호하며 선택한 텍스트는 신뢰할 수 없는 입력으로 취급합니다. 접근 권한이 바뀌면 부분 텍스트, 추론 및 인용을 지우고 메시지를 제한합니다. Open WebUI는 `vector`와 `hybrid_with_vector_fallback`을 지원합니다. `retrievalFollowUpRewriteEnabled`가 켜지면 안전한 사용자 기록과 현재 읽을 수 있는 인용 제목만으로 검색 쿼리를 다시 작성하며, 어시스턴트 본문이나 페이지·파일 내용은 포함하지 않습니다. rewrite 제한은 2000 ms이고 실패하면 원래 쿼리로 돌아가 생성은 계속됩니다. 근거는 현재 Docmost 콘텐츠에서 가져오며 전달된 조각만 인용할 수 있습니다. 시험 프로필 evidence-v1은 structured-knowledge-v3, 로컬 대체 검색, 10000 ms 준비 시간 제한을 사용합니다. 근거가 없으면 정보 부족과 검색 불가를 구분합니다.\n\n로컬 검색은 따옴표로 묶은 이름과 대화 문맥에 따른 재작성 등 최대 3개의 검색어 변형을 사용합니다. 페이지, 용어 및 지원되는 첨부 파일에 동일한 접근 검사가 적용됩니다. 검색 실패는 데이터 없음과 구분됩니다. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "동적 페이지 목록은 자리표시자로 표시됩니다. 목록의 설정과 결과는 RAG에 전달되지 않습니다.",
           "description": "읽기 전용 /api/rag/* API는 전체 및 증분 피드를 외부 인덱서로 내보내고 인증 후 보호된 첨부 파일 스트림을 반환할 수 있습니다.",
           "owner": "작업공간 관리자 및 인덱서 운영자",
           "prerequisite": "생성 시 복사된 공간 범위 RAG API 키",

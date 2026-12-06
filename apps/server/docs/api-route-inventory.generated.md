@@ -178,6 +178,7 @@
 | POST | `/pages/:pageId/actions/create-independent-copy` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/:pageId/actions/detach-template` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/:pageId/actions/referenced-users/resolve` | `apps/server/src/core/page/page.controller.ts` |
+| POST | `/pages/:pageId/actions/resolve-page-list` | `apps/server/src/core/space/space-home.controller.ts` |
 | POST | `/pages/:pageId/convert-to-database` | `apps/server/src/core/page/page.controller.ts` |
 | POST | `/pages/actions/copy-markdown-with-comments` | `apps/server/src/integrations/export/export.controller.ts` |
 | POST | `/pages/actions/create-from-template` | `apps/server/src/core/page/page-template.controller.ts` |
@@ -317,6 +318,9 @@
 | GET | `/spaces/:spaceId/ai/status` | `apps/server/src/core/ai/controllers/ai-config.controller.ts` |
 | GET | `/spaces/:spaceId/ai/tool-policy` | `apps/server/src/core/ai/controllers/ai-builtin-tool-policy.controller.ts` |
 | PUT | `/spaces/:spaceId/ai/tool-policy` | `apps/server/src/core/ai/controllers/ai-builtin-tool-policy.controller.ts` |
+| GET | `/spaces/:spaceId/home` | `apps/server/src/core/space/space-home.controller.ts` |
+| PATCH | `/spaces/:spaceId/home` | `apps/server/src/core/space/space-home.controller.ts` |
+| GET | `/spaces/:spaceId/home/candidates` | `apps/server/src/core/space/space-home.controller.ts` |
 | POST | `/spaces/actions/export` | `apps/server/src/integrations/export/export.controller.ts` |
 | GET | `/spaces/administration` | `apps/server/src/core/space/space.controller.ts` |
 | GET | `/spaces/member-users` | `apps/server/src/core/space/space.controller.ts` |

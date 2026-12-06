@@ -27,6 +27,8 @@ import {
   IconPageBreak,
   IconTag,
   IconNote,
+  IconClock,
+  IconTags,
 } from "@tabler/icons-react";
 import {
   CommandProps,
@@ -90,6 +92,20 @@ function createTagMenuItem(tag: TagDefinition): SlashMenuItemType {
 
 const CommandGroups: SlashMenuGroupedItemsType = {
   basic: [
+    ...([
+      { kind: "labels", title: "spaceHome.byLabels", icon: IconTags, searchTerms: ["label", "pages"] },
+      { kind: "recent", title: "spaceHome.recent", icon: IconClock, searchTerms: ["recent", "updated", "pages"] },
+    ] as const).map(({ kind, title, icon, searchTerms }) => ({
+      title,
+      icon,
+      searchTerms: [...searchTerms],
+      description: kind === "labels" ? "spaceHome.byLabelsDescription" : "spaceHome.recentDescription",
+      command: ({ editor, range }: CommandProps) =>
+        editor.chain().focus().deleteRange(range).insertContent({
+          type: "pageList",
+          attrs: { kind },
+        }).run(),
+    })),
     {
       title: "docBlocks.tabs",
       description: "docBlocks.tabsDescription",

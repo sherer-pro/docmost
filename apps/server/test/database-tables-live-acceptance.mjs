@@ -158,6 +158,12 @@ export async function runLiveAcceptance({
       spaceId: space.id,
       title: 'Acceptance parent',
     });
+    if (process.argv.includes('--space-home-only')) {
+      const { runSpaceHomeAcceptance } = await import('./space-home-live-acceptance.mjs');
+      await runSpaceHomeAcceptance({ api, fetchApi, actors, space, sql, test, baseURL, exactSecrets, output });
+      await writeFile(path.join(output, 'api-results.json'), JSON.stringify(report.tests, null, 2));
+      return;
+    }
     if (process.argv.includes('--mcp-read-only')) {
       await runMcpReadAcceptance({ api, actors, space, parent, workspaceId, sql, test, baseURL, output, exactSecrets });
       await writeFile(path.join(output, 'api-results.json'), JSON.stringify(report.tests, null, 2));

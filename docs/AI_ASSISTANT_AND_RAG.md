@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 52 -->
+<!-- ai-admin-guide-contract-version: 53 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -716,6 +716,11 @@ values. These fields enrich a source after the existing page/row text search
 has selected it and therefore do not change page ranking. Dictionary terms are
 not explicit conversation-context roots and are never appended wholesale to a
 prompt.
+
+Dynamic page lists in a document contribute a static placeholder to Markdown
+projections. Their selection rules and per-viewer results are excluded from
+external RAG feeds and built-in synchronization. They do not add linked pages
+as context sources.
 
 Chat files and page attachments retain separate limits of ten and twenty.
 Context updates include `expectedRevision`; conflicts return

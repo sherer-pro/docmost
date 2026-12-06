@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "空间起始页",
+  "spaceHome.startPageDescription": "选择进入空间时打开的页面。无法打开该页面的用户将看到概览。",
+  "spaceHome.loadFailed": "无法加载页面。",
+  "spaceHome.noCandidates": "没有匹配的页面。",
+  "spaceHome.byLabels": "按标签列出页面",
+  "spaceHome.recent": "最近更新的页面",
+  "spaceHome.byLabelsDescription": "显示带有任一所选标签的页面",
+  "spaceHome.recentDescription": "显示空间中的最近更新",
+  "spaceHome.configure": "配置页面列表",
+  "spaceHome.staticList": "此列表可在空间内查看。",
+  "spaceHome.listUnavailable": "无法加载页面列表。",
+  "spaceHome.selectLabels": "选择标签以显示匹配的页面。",
+  "spaceHome.emptyList": "没有可显示的页面。",
+  "spaceHome.matchAnyLabel": "显示带有任一这些标签的页面。",
+  "spaceHome.unavailableLabel": "标签不可用",
+  "spaceHome.noLabels": "没有匹配的标签。",
+  "spaceHome.maxPages": "最多显示的页面数",
   "history": {
     "changePosition": "第 {{current}} 项，共 {{total}} 项",
     "previousChange": "上一处更改",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost 会在生成前和生成过程中、复用聊天历史时以及返回选中文本的结果前，重新检查来源实时状态、排除策略和 ACL。页面附件和私聊文件也受同样保护，选中文本始终视为不可信输入。访问权限变化时，会清除部分文本、推理和引用，并将消息标记为受限。 Open WebUI 支持 `vector` 和 `hybrid_with_vector_fallback`。启用 `retrievalFollowUpRewriteEnabled` 时，仅根据安全的用户历史和仍可读取的引用标题重写检索查询，不包含助手正文或页面、文件内容。rewrite 上限为 2000 ms，失败时回退到原始查询且生成继续。 证据来自 Docmost 的当前内容，只有已传递的片段才能被引用。试点配置 evidence-v1 使用 structured-knowledge-v3、本地回退搜索和 10000 ms 的准备时间限制。没有证据时，回答会区分信息缺失与搜索不可用。\n\n本地搜索最多使用 3 个查询变体，包括引号中的名称和根据对话上下文改写的查询。页面、术语及受支持的附件仍执行相同的访问检查。搜索错误与没有数据会被区分。 localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "动态页面列表以占位符显示。RAG 不会收到列表的配置或结果。",
           "description": "只读 /api/rag/* API 将完整和增量源导出到外部索引器，并可以在授权后返回受保护的附件流。它不搜索或回答问题；每个 RAG 密钥的范围仅限于一个空格。",
           "owner": "工作区管理员和索引器操作员",
           "prerequisite": "创建时复制的空间范围的 RAG API 密钥",

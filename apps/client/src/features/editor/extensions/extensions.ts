@@ -58,6 +58,7 @@ import {
   SharedStorage,
   Indent,
   PageBreak,
+  PageList,
   Tag,
   builtInTagDefinitions,
   TransclusionSource,
@@ -65,6 +66,7 @@ import {
   TemplateField,
   TemplateManagedBlock,
 } from "@docmost/editor-ext";
+import PageListView from "../components/page-list/page-list-view";
 import type { BuiltInTagValue, TagDefinition } from "@docmost/editor-ext";
 import { getUserColor } from "@/features/editor/extensions/utils.ts";
 import { IUser } from "@/features/user/types/user.types.ts";
@@ -269,6 +271,11 @@ export const mainExtensions = [
   DetailsSummary,
   DetailsContent,
   PageBreak,
+  PageList.extend({
+    addNodeView() {
+      return ReactNodeViewRenderer(PageListView);
+    },
+  }),
   Tag.configure({
     view: ReactNodeViewRenderer(TagView),
   }),

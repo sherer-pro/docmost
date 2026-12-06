@@ -1,5 +1,5 @@
 {
-  "version": 52,
+  "version": 53,
   "anchors": [
     "assistant",
     "retrieval",
@@ -405,6 +405,7 @@
     "scenario.ragApi.steps.step3",
     "scenario.ragApi.success",
     "scenario.ragApi.technical",
+    "scenario.ragApi.pageLists",
     "scenario.ragSync.description",
     "scenario.ragSync.owner",
     "scenario.ragSync.prerequisite",

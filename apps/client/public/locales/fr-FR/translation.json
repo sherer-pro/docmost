@@ -1,4 +1,21 @@
 {
+  "spaceHome.startPage": "Page d’accueil de l’espace",
+  "spaceHome.startPageDescription": "Choisissez la page qui s’ouvre à l’entrée dans l’espace. Les personnes sans accès voient la vue d’ensemble.",
+  "spaceHome.loadFailed": "Impossible de charger les pages.",
+  "spaceHome.noCandidates": "Aucune page correspondante.",
+  "spaceHome.byLabels": "Pages par étiquette",
+  "spaceHome.recent": "Pages récemment mises à jour",
+  "spaceHome.byLabelsDescription": "Afficher les pages portant une des étiquettes sélectionnées",
+  "spaceHome.recentDescription": "Afficher les dernières mises à jour dans l’espace",
+  "spaceHome.configure": "Configurer la liste de pages",
+  "spaceHome.staticList": "Cette liste est disponible dans l’espace.",
+  "spaceHome.listUnavailable": "Impossible de charger la liste de pages.",
+  "spaceHome.selectLabels": "Choisissez des étiquettes pour afficher les pages correspondantes.",
+  "spaceHome.emptyList": "Aucune page à afficher.",
+  "spaceHome.matchAnyLabel": "Afficher les pages portant une de ces étiquettes.",
+  "spaceHome.unavailableLabel": "Étiquette indisponible",
+  "spaceHome.noLabels": "Aucune étiquette correspondante.",
+  "spaceHome.maxPages": "Nombre maximal de pages",
   "history": {
     "changePosition": "{{current}} sur {{total}}",
     "previousChange": "Modification précédente",
@@ -1684,6 +1701,7 @@
           "technical": "Docmost revérifie l’état réel de la source, les exclusions et l’ACL avant et pendant la génération, lors de la réutilisation de l’historique et avant de renvoyer un résultat sur une sélection. Les pièces jointes de page et les fichiers privés du chat sont également protégés ; le texte sélectionné reste une entrée non fiable. Si l’accès change, le texte partiel, le raisonnement et les citations sont effacés et le message devient restreint. Open WebUI prend en charge `vector` et `hybrid_with_vector_fallback`. Avec `retrievalFollowUpRewriteEnabled`, seule la requête de recherche est réécrite à partir de l’historique utilisateur sûr et des titres de citations encore lisibles ; les réponses de l’assistant et le contenu des pages ou fichiers sont exclus. Le rewrite est limité à 2000 ms et revient à la requête d’origine sans bloquer la génération. Les preuves proviennent du contenu actuel de Docmost ; seuls les fragments transmis peuvent être cités. Le pilote evidence-v1 utilise structured-knowledge-v3, un repli local et un budget de 10000 ms. Sans preuves, la réponse distingue données absentes et recherche indisponible.\n\nLa recherche locale utilise au plus 3 variantes, dont les noms entre guillemets et les reformulations contextuelles. Les pages, termes et pièces jointes pris en charge conservent les mêmes contrôles d’accès. Une erreur de recherche est distincte de l’absence de données. localRetrievalQueries; searchAttachments; 3.\n\nfollowUpQuotedName (RU/EN); 1200 UTF-8 bytes; 2000 ms."
         },
         "ragApi": {
+          "pageLists": "Les listes de pages dynamiques sont représentées par des espaces réservés. RAG ne reçoit ni leur configuration ni leurs résultats.",
           "description": "L'API /api/rag/* en lecture seule exporte des flux complets et incrémentiels vers un indexeur externe et peut renvoyer des flux de pièces jointes protégés après autorisation.",
           "owner": "Administrateur d'espace de travail et opérateur d'indexeur",
           "prerequisite": "Une clé API RAG à portée spatiale copiée lors de la création",

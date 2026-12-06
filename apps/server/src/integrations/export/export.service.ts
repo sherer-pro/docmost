@@ -55,6 +55,7 @@ import {
   type TransclusionPresentationStrings,
   htmlToMarkdown,
   detachTemplateContent,
+  makePageListsStatic,
   normalizeBuiltInTagValues,
   prepareFootnotesForExport,
   BLOCK_DIRECTION_EXPORT_STYLES,
@@ -2752,7 +2753,10 @@ export class ExportService {
         !pageIdSet.has(page.parentPageId)
           ? null
           : page.parentPageId,
-      content: detachTemplateContent(getProsemirrorContent(page.content)),
+      content: makePageListsStatic(
+        detachTemplateContent(getProsemirrorContent(page.content)),
+        'archive',
+      ),
       settings: normalizePageSettings(page.settings),
       templateKind:
         page.templateKind === 'regular' || page.templateKind === 'synced'
@@ -2784,7 +2788,7 @@ export class ExportService {
           referencePageId: page.id,
           sourcePageId: item.sourcePageId,
           transclusionId: item.transclusionId,
-          content: item.content,
+          content: makePageListsStatic(item.content, 'archive'),
         });
       }
     }
