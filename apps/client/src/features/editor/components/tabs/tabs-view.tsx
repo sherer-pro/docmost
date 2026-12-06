@@ -278,6 +278,7 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
           {entries.map((entry, tabIndex) => (
             <Button
               key={entry.id}
+              classNames={{ root: classes.tab, label: classes.tabLabel }}
               role="tab"
               id={`${scope}-tab-${tabIndex}`}
               aria-controls={`${scope}-panel`}
@@ -285,7 +286,6 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
               tabIndex={index === tabIndex ? 0 : -1}
               variant={index === tabIndex ? "light" : "subtle"}
               size="compact-md"
-              style={{ flexShrink: 0, minHeight: 32 }}
               onClick={() => setSelected(entry.id)}
             >
               {entry.title}

@@ -366,57 +366,116 @@ export async function renderDocx(params: {
         );
         if (columns > 64)
           throw new BadRequestException('DOCX table contains too many columns');
-        const cellWidth = Math.floor((options.width ?? BODY_WIDTH) / columns);
+        const tableWidth = Math.max(columns, options.width ?? BODY_WIDTH);
+        const preferredWidths = Array<number>(columns).fill(0);
         const active = new Map<number, { remaining: number; span: number }>();
-        const rowXml = rows
-          .map((row) => {
-            const cells = $(row).children('th,td').toArray();
-            let col = 0;
-            let content = '';
-            const continuation = () => {
-              const previous = active.get(col);
-              if (!previous) return false;
-              content += `<w:tc><w:tcPr><w:tcW w:w="${previous.span * cellWidth}" w:type="dxa"/>${previous.span > 1 ? `<w:gridSpan w:val="${previous.span}"/>` : ''}<w:vMerge/><w:vAlign w:val="center"/></w:tcPr><w:p/></w:tc>`;
+        const layout = rows.map((row) => {
+          const cells = $(row).children('th,td').toArray();
+          const placements: {
+            column: number;
+            span: number;
+            cell?: (typeof cells)[number];
+            merge?: 'start' | 'continue';
+          }[] = [];
+          let column = 0;
+          let cellIndex = 0;
+          while (column < columns) {
+            const previous = active.get(column);
+            if (previous) {
+              placements.push({
+                column,
+                span: previous.span,
+                merge: 'continue',
+              });
               previous.remaining--;
-              if (!previous.remaining) active.delete(col);
-              col += previous.span;
-              return true;
-            };
-            for (const cell of cells) {
-              while (continuation()) {
-                /* Preserve merged cells from preceding rows. */
-              }
-              const span = Math.min(
-                columns - col,
-                Math.max(1, Number($(cell).attr('colspan')) || 1),
-              );
-              if (span < 1)
-                throw new BadRequestException('DOCX table has an invalid span');
-              const rowSpan = Math.min(
-                rows.length,
-                Math.max(1, Number($(cell).attr('rowspan')) || 1),
-              );
-              if (rowSpan > 1)
-                active.set(col, { remaining: rowSpan - 1, span });
-              const body =
-                blocks(
-                  cell.children ?? [],
-                  {
-                    style: cell.name === 'th' ? 'TableHeading' : 'TableText',
-                    width: cellWidth * span - 216,
-                  },
-                  depth + 1,
-                ) || '<w:p/>';
-              content += `<w:tc><w:tcPr><w:tcW w:w="${cellWidth * span}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rowSpan > 1 ? '<w:vMerge w:val="restart"/>' : ''}${cell.name === 'th' ? '<w:shd w:fill="E9EEF4"/>' : ''}<w:vAlign w:val="center"/></w:tcPr>${body}${body.endsWith('</w:tbl>') ? '<w:p/>' : ''}</w:tc>`;
-              col += span;
+              if (!previous.remaining) active.delete(column);
+              column += previous.span;
+              continue;
             }
-            while (col < columns) {
-              if (!continuation()) {
-                content += '<w:tc><w:tcPr/><w:p/></w:tc>';
-                col++;
-              }
-            }
-            return `<w:tr>${cells.every((cell) => cell.name === 'th') ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${content}</w:tr>`;
+            const cell = cells[cellIndex++];
+            const span = Math.min(
+              columns - column,
+              Math.max(1, Math.floor(Number($(cell).attr('colspan'))) || 1),
+            );
+            const rowSpan = Math.min(
+              rows.length,
+              Math.max(1, Math.floor(Number($(cell).attr('rowspan'))) || 1),
+            );
+            const storedWidths =
+              $(cell).attr('colwidth')?.split(',', span) ?? [];
+            storedWidths.forEach((value, offset) => {
+              const width = Number(value);
+              if (
+                Number.isFinite(width) &&
+                width > 0 &&
+                !preferredWidths[column + offset]
+              )
+                preferredWidths[column + offset] = Math.min(width, 10_000);
+            });
+            if (rowSpan > 1)
+              active.set(column, { remaining: rowSpan - 1, span });
+            placements.push({
+              column,
+              span,
+              cell,
+              merge: rowSpan > 1 ? 'start' : undefined,
+            });
+            column += span;
+          }
+          if (cellIndex < cells.length)
+            throw new BadRequestException('DOCX table has an invalid span');
+          return {
+            header:
+              cells.length > 0 && cells.every((cell) => cell.name === 'th'),
+            placements,
+          };
+        });
+        const weights = preferredWidths.map((width) => width || 100);
+        const totalWeight = weights.reduce((sum, width) => sum + width, 0);
+        let weightSoFar = 0;
+        const boundaries = [
+          0,
+          ...weights.map((weight, index) => {
+            weightSoFar += weight;
+            return (
+              index +
+              1 +
+              Math.round(((tableWidth - columns) * weightSoFar) / totalWeight)
+            );
+          }),
+        ];
+        const columnWidths = weights.map(
+          (_, index) => boundaries[index + 1] - boundaries[index],
+        );
+        const horizontalMargin = Math.min(
+          108,
+          Math.floor((Math.min(...columnWidths) - 1) / 2),
+        );
+        const rowXml = layout
+          .map(({ header, placements }) => {
+            const content = placements
+              .map(({ column, span, cell, merge }) => {
+                const width = boundaries[column + span] - boundaries[column];
+                const mergeXml =
+                  merge === 'start'
+                    ? '<w:vMerge w:val="restart"/>'
+                    : merge === 'continue'
+                      ? '<w:vMerge/>'
+                      : '';
+                const body =
+                  cell &&
+                  blocks(
+                    cell.children ?? [],
+                    {
+                      style: cell.name === 'th' ? 'TableHeading' : 'TableText',
+                      width: width - 2 * horizontalMargin,
+                    },
+                    depth + 1,
+                  );
+                return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${mergeXml}${cell?.name === 'th' ? '<w:shd w:fill="E9EEF4"/>' : ''}<w:vAlign w:val="center"/></w:tcPr>${body || '<w:p/>'}</w:tc>`;
+              })
+              .join('');
+            return `<w:tr>${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${content}</w:tr>`;
           })
           .join('');
         const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
@@ -424,7 +483,7 @@ export async function renderDocx(params: {
             (side) => `<w:${side} w:val="single" w:sz="4" w:color="D9D9D9"/>`,
           )
           .join('');
-        output += `<w:tbl><w:tblPr><w:tblW w:w="${options.width ?? BODY_WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({ length: columns }, () => `<w:gridCol w:w="${cellWidth}"/>`).join('')}</w:tblGrid>${rowXml}</w:tbl><w:p/>`;
+        output += `<w:tbl><w:tblPr><w:tblW w:w="${tableWidth}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${borders}</w:tblBorders><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="${horizontalMargin}" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="${horizontalMargin}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${columnWidths.map((width) => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>${rowXml}</w:tbl><w:p/>`;
       } else
         output += blocks(
           node.children ?? [],

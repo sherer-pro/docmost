@@ -174,6 +174,12 @@ try {
         ),
         "Long slides must scroll",
       );
+      await page.keyboard.press("PageDown");
+      await expect(long).toBeVisible();
+      assert(await long.evaluate((element) => element.scrollTop > 0));
+      await page.keyboard.press("PageUp");
+      await expect(long).toBeVisible();
+      assert(await long.evaluate((element) => element.scrollTop === 0));
       await page.keyboard.press("End");
       await expect(
         presentation.getByRole("heading", { name: "Last slide", exact: true }),
@@ -188,6 +194,9 @@ try {
       await presentation
         .getByRole("button", { name: "Pointer", exact: true })
         .click();
+      await expect(
+        presentation.locator("[data-presentation-pointer]"),
+      ).toBeHidden();
       await page.mouse.move(160, 160);
       await expect(
         presentation.locator("[data-presentation-pointer]"),

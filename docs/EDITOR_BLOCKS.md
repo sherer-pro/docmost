@@ -129,6 +129,8 @@ current title against the editing baseline. Add, duplicate, move and confirmed
 delete use ordinary editor transactions and support undo and collaboration.
 Keyboard navigation uses unmodified arrows/Home/End; document shortcuts such as
 Ctrl+End retain their normal behavior.
+Long labels wrap inside the tab strip. The strip still scrolls horizontally
+when the tabs together need more space.
 
 All item bodies remain mounted for search. A matching hidden range or a section
 link reveals its item. The item title is a canonical level-3 section with the
@@ -145,9 +147,11 @@ into slides. Only the current slide is rendered, with ordinary read-only block
 readers. Comment marks are removed from the copy, preserving the source data.
 Long slides scroll instead of shrinking or clipping text.
 
-Arrow keys, PageUp/PageDown, Home/End and Space navigate. Tabs and media retain
-their own keyboard controls. The viewer offers a pointer and browser full-screen
-mode where supported. It uses no page-editor atoms and never attaches a write
+Arrow keys and Home/End change slides. PageUp, PageDown, and Space scroll the
+current slide before moving past its edge. Tabs and media retain their own
+keyboard controls. The pointer appears when the mouse or pen moves over the
+slide. Escape exits browser fullscreen first, then closes the viewer. The
+viewer uses no page-editor atoms and never attaches a write
 collaboration provider. Embedded database controls are forced read-only even
 when the user can edit the source database; source ACL checks remain independent.
 
