@@ -63,6 +63,14 @@ export async function deleteSpace(spaceId: string): Promise<void> {
   await api.delete<void>(`/spaces/${spaceId}`);
 }
 
+export async function manageSpaceTrash(
+  action: "restore" | "purge",
+  id: string,
+  deletedAt: string,
+): Promise<void> {
+  await api.post(`/spaces/${id}/actions/${action}`, { deletedAt });
+}
+
 export async function getSpaceMembers(
   spaceId: string,
   params?: QueryParams,

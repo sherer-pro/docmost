@@ -560,11 +560,11 @@ export function SpaceMaintenanceSettings({ space }: { space: ISpace }) {
       <Divider />
       <Alert
         color="red"
-        title={t("Delete space")}
+        title={t("spaceAdmin.trash.move")}
         styles={{ title: { color: "var(--mantine-color-text)" } }}
       >
         <Text size="sm" mb="md">
-          {t("Delete this space with all its pages and data.")}
+          {t("spaceAdmin.trash.retention")}
         </Text>
         <DeleteSpaceModal space={space} returnTo="/settings/spaces" />
       </Alert>

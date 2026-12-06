@@ -34,6 +34,7 @@ export class AiCanonicalEvidenceService {
       .selectFrom('spaces')
       .selectAll()
       .where('id', '=', spaceId)
+      .where('deletedAt', 'is', null)
       .where('workspaceId', '=', workspaceId)
       .executeTakeFirst();
     if (!space) return null;

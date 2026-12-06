@@ -14,6 +14,7 @@ import {
 } from '../casl/interfaces/space-ability.type';
 import { PageAccessService } from '../page-access/page-access.service';
 import { SpacePolicyService } from '../space-policy/space-policy.service';
+import { SpaceTrashService } from './services/space-trash.service';
 
 describe('SpaceController', () => {
   let controller: SpaceController;
@@ -44,6 +45,7 @@ describe('SpaceController', () => {
       providers: [
         { provide: SpaceAdministrationService, useValue: { list: jest.fn() } },
         { provide: SpaceService, useValue: mockSpaceService },
+        { provide: SpaceTrashService, useValue: {} },
         { provide: SpaceMemberService, useValue: {} },
         { provide: SpaceMemberRepo, useValue: mockSpaceMemberRepo },
         { provide: SpaceAbilityFactory, useValue: mockSpaceAbility },

@@ -411,6 +411,7 @@ export class RagSyncSourceService implements RagSyncQuantumProcessor {
         .selectFrom('spaces')
         .selectAll()
         .where('id', '=', binding.spaceId)
+        .where('deletedAt', 'is', null)
         .where('workspaceId', '=', binding.workspaceId)
         .executeTakeFirst(),
     ]);

@@ -155,6 +155,7 @@ export class AiDatabaseResultService {
     const source = await this.db
       .selectFrom('pages')
       .innerJoin('spaces', 'spaces.id', 'pages.spaceId')
+      .where('spaces.deletedAt', 'is', null)
       .select(['pages.slugId', 'spaces.slug'])
       .where('pages.id', '=', scoped.database.pageId)
       .where('pages.workspaceId', '=', owned.run.workspaceId)

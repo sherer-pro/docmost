@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "保存目标和 writer 凭据",
             "step2": "验证 writer：只读 preflight，然后上传、处理并删除测试标记",
-            "step3": "验证成功后启用同步"
+            "step3": "验证成功后启用同步",
+            "step4": "将空间移至回收站之前，请完成 RAG Sync 清理。空间在回收站中时，RAG 和 MCP 的访问权限将被暂停，恢复后会重新检查。"
           },
           "success": "最后的成功继续进行，并且不存在清理或目标不匹配状态",
           "rollback": "禁用绑定并完成清理；对于紧急回滚，禁用 RAG_SYNC_ENABLED 并重新启动",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "回收站",
+  "spaceAdmin.trash.empty": "空间回收站为空",
+  "spaceAdmin.trash.move": "移至回收站",
+  "spaceAdmin.trash.moveTitle": "将此空间移至回收站？",
+  "spaceAdmin.trash.retention": "空间及其内容可在 30 天内恢复。",
+  "spaceAdmin.trash.moved": "空间已移至回收站",
+  "spaceAdmin.trash.purgeAt": "计划删除时间",
+  "spaceAdmin.trash.purge": "永久删除",
+  "spaceAdmin.trash.purgeTitle": "永久删除此空间？",
+  "spaceAdmin.trash.restored": "空间已恢复",
+  "spaceAdmin.trash.purged": "空间已永久删除",
+  "spaceAdmin.trash.actionFailed": "无法更新空间回收站",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

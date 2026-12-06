@@ -4,6 +4,6 @@ import type { SpaceArchiveFilter } from '@docmost/api-contract';
 
 export class SpaceAdministrationDto extends PaginationOptions {
   @IsOptional()
-  @IsIn(['active', 'archived', 'all'])
+  @IsIn(['active', 'archived', 'all', 'trash'])
   status: SpaceArchiveFilter = 'active';
 }

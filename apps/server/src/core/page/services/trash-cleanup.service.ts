@@ -30,6 +30,14 @@ export class TrashCleanupService {
         .selectFrom('pages')
         .select(['id', 'spaceId', 'workspaceId'])
         .where('deletedAt', '<', retentionDate)
+        .where(({ exists, selectFrom }) =>
+          exists(
+            selectFrom('spaces')
+              .select('id')
+              .whereRef('spaces.id', '=', 'pages.spaceId')
+              .where('spaces.deletedAt', 'is', null),
+          ),
+        )
         .orderBy('id')
         .limit(100)
         .execute();
@@ -45,7 +53,7 @@ export class TrashCleanupService {
       let failedCount = 0;
       for (const page of oldDeletedPages) {
         try {
-          await this.cleanupPage(page.id);
+          await this.cleanupPage(page.id, page.spaceId, retentionDate);
         } catch (error) {
           failedCount += 1;
           this.logger.error(
@@ -68,8 +76,16 @@ export class TrashCleanupService {
     }
   }
 
-  private async cleanupPage(pageId: string) {
+  private async cleanupPage(pageId: string, spaceId: string, retentionDate: Date) {
     const cleanupEnqueued = await executeTx(this.db, async (trx) => {
+      const activeSpace = await trx
+        .selectFrom('spaces')
+        .select('id')
+        .where('id', '=', spaceId)
+        .where('deletedAt', 'is', null)
+        .forShare()
+        .executeTakeFirst();
+      if (!activeSpace) return false;
       const descendants = await trx
         .withRecursive('page_descendants', (db) =>
           db
@@ -98,6 +114,8 @@ export class TrashCleanupService {
         .selectFrom('pages')
         .select('workspaceId')
         .where('id', '=', pageId)
+        .where('spaceId', '=', spaceId)
+        .where('deletedAt', '<', retentionDate)
         .forUpdate()
         .executeTakeFirst();
       if (!root) return false;

@@ -9,6 +9,7 @@ import type {
   AuthenticationAssurance,
   AuthenticationAssuranceRequiredError,
   AuthenticationRequirement,
+  SpacePolicyValues,
 } from '@docmost/api-contract';
 import type { KyselyDB } from '@docmost/db/types/kysely.types';
 import type { UserSession, Workspace } from '@docmost/db/types/entity.types';
@@ -155,6 +156,15 @@ export class AuthenticationAssuranceService {
       ssoVerifiedAt: new Date(),
       ssoAuthProviderId: authProviderId,
     });
+  }
+
+  assertSpaceAuthentication(
+    spaceId: string,
+    policy: SpacePolicyValues,
+    session: UserSession,
+  ): void {
+    const evaluation = this.spacePolicy.evaluateAuthentication(policy, session);
+    this.throwIfMissing('space', spaceId, evaluation.missingRequirements);
   }
 
   async markMfaVerified(sessionId: string): Promise<void> {

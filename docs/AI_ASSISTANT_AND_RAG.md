@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 51 -->
+<!-- ai-admin-guide-contract-version: 52 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1265,6 +1265,7 @@ above remain authoritative for runtime rollout switches and recovery behavior.
 | [`20261101T000000-plain-text-attachment-search.ts`](../apps/server/src/database/migrations/20261101T000000-plain-text-attachment-search.ts) | Queues live `.md`/`.txt` attachments that have no indexing state or were skipped as unsupported. Existing claims and other terminal failures remain unchanged. | No-op preserving extracted text and active claims. The previous worker skips these formats; already indexed text remains searchable. |
 | [`20261118T000000-mcp-write-operations.ts`](../apps/server/src/database/migrations/20261118T000000-mcp-write-operations.ts) | Adds durable inbound MCP write receipts and page-mutation outbox delivery. Extends existing MCP keys with six write capabilities and two comment reads, preserving their previous capability lists. | Disable writes before rollback. Schema rollback removes receipts and MCP mutation deliveries, restores unedited key lists and strips write capabilities from edited and new lists. Page, comment and attachment writes remain. |
 | [`20261206T150000-skip-unchanged-page-search-vector.ts`](../apps/server/src/database/migrations/20261206T150000-skip-unchanged-page-search-vector.ts) | Limits page search vector refreshes to changes in the indexed inputs. | Rollback restores refreshes on every page update. Both directions keep existing vectors. |
+| [`20261206T160000-space-trash.ts`](../apps/server/src/database/migrations/20261206T160000-space-trash.ts) | Adds the cleanup index and gives legacy space tombstones a full retention window. | Down refuses to run with entries still in space trash. |
 
 Apply the ordered set with `pnpm --filter ./apps/server migration:latest` only
 after a database backup and normal deployment review. A schema `down` operation
@@ -1319,8 +1320,12 @@ until cleanup succeeds. After successful cleanup, the active claim remains
 attached while the target is configured; changing or clearing a clean target
 atomically releases that claim. Force disable is an emergency stop, not proof
 of remote deletion.
-Space and workspace deletion fail closed while an active or cleanup-required
-binding exists.
+Moving a space to trash, purging it, and deleting a workspace fail closed while
+an enabled, draining, or cleanup-required binding exists. Finish or explicitly
+abandon RAG Sync cleanup before moving the space to trash. RAG API keys and
+inbound MCP grants to that space cannot be used while it is in trash. Restoration
+checks the current key or grant, memberships, and page policy before serving
+content. Purging removes the space and its scoped records.
 
 The source exporter uses every live non-template page in the space except pages
 excluded by `AiContentPolicyService`. With `ragSearchDoneOnly`, the database

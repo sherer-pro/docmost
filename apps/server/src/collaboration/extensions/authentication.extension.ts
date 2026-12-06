@@ -57,15 +57,16 @@ export class AuthenticationExtension implements Extension {
     workspaceId: string;
     userId?: string;
     sessionId?: string;
+    spaceId?: string;
   }): Promise<void> {
-    if (!this.instance || !event.userId) return;
+    if (!this.instance || (!event.userId && !event.spaceId)) return;
 
     for (const document of this.instance.documents.values()) {
       for (const connection of document.getConnections()) {
         const context = connection.context as CollabAuthenticationContext;
         if (
           context?.workspaceId === event.workspaceId &&
-          context.userId === event.userId &&
+          (!event.userId || context.userId === event.userId) &&
           (!event.sessionId || context.sessionId === event.sessionId)
         ) {
           await this.refreshConnection(connection);

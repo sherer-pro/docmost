@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Salva destinazione e credenziale writer",
             "step2": "Verifica il writer: preflight in sola lettura, poi caricamento, elaborazione ed eliminazione del marcatore",
-            "step3": "Attiva la sincronizzazione dopo la verifica riuscita"
+            "step3": "Attiva la sincronizzazione dopo la verifica riuscita",
+            "step4": "Completa la pulizia di RAG Sync prima di spostare uno spazio nel cestino. L’accesso tramite RAG e MCP è sospeso nel cestino e viene verificato di nuovo dopo il ripristino."
           },
           "success": "L'ultimo successo avanza e non rimane alcuno stato di pulizia o mancata corrispondenza del target",
           "rollback": "Disabilitare l'associazione e completare la pulizia; per il rollback di emergenza disabilitare RAG_SYNC_ENABLED e riavviare",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Cestino",
+  "spaceAdmin.trash.empty": "Il cestino degli spazi è vuoto",
+  "spaceAdmin.trash.move": "Sposta nel cestino",
+  "spaceAdmin.trash.moveTitle": "Spostare questo spazio nel cestino?",
+  "spaceAdmin.trash.retention": "Lo spazio e i suoi contenuti possono essere ripristinati entro 30 giorni.",
+  "spaceAdmin.trash.moved": "Spazio spostato nel cestino",
+  "spaceAdmin.trash.purgeAt": "Eliminazione programmata",
+  "spaceAdmin.trash.purge": "Elimina definitivamente",
+  "spaceAdmin.trash.purgeTitle": "Eliminare definitivamente questo spazio?",
+  "spaceAdmin.trash.restored": "Spazio ripristinato",
+  "spaceAdmin.trash.purged": "Spazio eliminato definitivamente",
+  "spaceAdmin.trash.actionFailed": "Impossibile aggiornare il cestino degli spazi",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

@@ -299,6 +299,7 @@ export class McpWriteService {
         .selectFrom('spaces')
         .select(['id', 'workspaceId', 'archivedAt', 'updatedAt'])
         .where('id', '=', space.id)
+        .where('deletedAt', 'is', null)
         .executeTakeFirst();
       if (
         !currentSpace ||

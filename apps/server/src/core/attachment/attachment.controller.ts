@@ -50,6 +50,7 @@ import * as path from 'path';
 import { RemoveIconDto } from './dto/attachment.dto';
 import { AttachmentFileAccessService } from './services/attachment-file-access.service';
 import { AuthPolicyScope } from '../../common/decorators/auth-policy-scope.decorator';
+import { SpaceRepo } from '@docmost/db/repos/space/space.repo';
 
 @Controller('attachments')
 export class AttachmentController {
@@ -61,6 +62,7 @@ export class AttachmentController {
     private readonly storageService: StorageService,
     private readonly workspaceAbility: WorkspaceAbilityFactory,
     private readonly spaceAbility: SpaceAbilityFactory,
+    private readonly spaces: SpaceRepo,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -242,12 +244,16 @@ export class AttachmentController {
 
     const safeFileName = `${filenameWithoutExt}${fileExtension}`;
     const filePath = `${getAttachmentFolderPath(attachmentType, workspace.id)}/${safeFileName}`;
+    const isSpaceIcon = attachmentType === AttachmentType.SpaceIcon;
+    if (isSpaceIcon && !(await this.spaces.hasVisibleLogo(workspace.id, safeFileName))) {
+      throw new NotFoundException('File not found');
+    }
 
     try {
       const fileStream = await this.storageService.readStream(filePath);
       res.headers({
         'Content-Type': getMimeType(filePath),
-        'Cache-Control': 'private, max-age=86400',
+        'Cache-Control': isSpaceIcon ? 'private, no-store' : 'private, max-age=86400',
       });
       return res.send(fileStream);
     } catch (err) {

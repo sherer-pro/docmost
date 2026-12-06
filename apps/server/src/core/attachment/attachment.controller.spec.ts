@@ -14,6 +14,7 @@ describe('AttachmentController image path resolution', () => {
       { readStream } as any,
       {} as any,
       {} as any,
+      {} as any,
     );
 
     return { controller, readStream };

@@ -25,7 +25,7 @@ import { CollabPageUpdatePublisherService } from './services/collab-page-update-
 import { CollaborationHistoryModule } from './services/collaboration-history.module';
 import { QueueOutboxPersistenceModule } from '../database/persistence/queue-outbox-persistence.module';
 import { EmptyPageTemplatePersistenceService } from './services/empty-page-template-persistence.service';
-import { SsoGroupRevocationRelay } from '../integrations/redis/sso-group-revocation-relay';
+import { AuthorizationChangeRelayModule } from '../integrations/redis/authorization-change-relay';
 
 @Module({
   providers: [
@@ -38,10 +38,10 @@ import { SsoGroupRevocationRelay } from '../integrations/redis/sso-group-revocat
     CollaborationHandler,
     DrawioSourceService,
     CollabPageUpdatePublisherService,
-    SsoGroupRevocationRelay,
   ],
   exports: [CollaborationGateway],
   imports: [
+    AuthorizationChangeRelayModule,
     TokenModule,
     WatcherModule,
     TransclusionPersistenceModule,

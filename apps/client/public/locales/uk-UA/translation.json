@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Збережіть ціль і writer credentials",
             "step2": "Перевірте writer: read-only preflight, потім завантаження, обробка й видалення тестового маркера",
-            "step3": "Увімкніть синхронізацію після успішної перевірки"
+            "step3": "Увімкніть синхронізацію після успішної перевірки",
+            "step4": "Завершіть очищення RAG Sync перед переміщенням простору до кошика. Доступ через RAG і MCP призупиняється в кошику та перевіряється знову після відновлення."
           },
           "success": "Останній успіх продовжується, і стан очищення чи невідповідності цілей не залишається",
           "rollback": "Вимкніть прив'язку і завершіть очищення; для екстреного відкату вимкніть RAG_SYNC_ENABLED і перезапустіть",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "Кошик",
+  "spaceAdmin.trash.empty": "Кошик просторів порожній",
+  "spaceAdmin.trash.move": "Перемістити до кошика",
+  "spaceAdmin.trash.moveTitle": "Перемістити цей простір до кошика?",
+  "spaceAdmin.trash.retention": "Простір та його вміст можна відновити протягом 30 днів.",
+  "spaceAdmin.trash.moved": "Простір переміщено до кошика",
+  "spaceAdmin.trash.purgeAt": "Дата остаточного видалення",
+  "spaceAdmin.trash.purge": "Видалити остаточно",
+  "spaceAdmin.trash.purgeTitle": "Видалити цей простір остаточно?",
+  "spaceAdmin.trash.restored": "Простір відновлено",
+  "spaceAdmin.trash.purged": "Простір видалено остаточно",
+  "spaceAdmin.trash.actionFailed": "Не вдалося оновити кошик просторів",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",

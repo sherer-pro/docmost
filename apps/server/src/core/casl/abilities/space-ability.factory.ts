@@ -21,7 +21,7 @@ import {
 } from '../interfaces/space-ability.type';
 import { findHighestUserSpaceRole } from '@docmost/db/repos/space/utils';
 import { InjectKysely } from 'nestjs-kysely';
-import { KyselyDB } from '@docmost/db/types/kysely.types';
+import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 
 @Injectable()
 export default class SpaceAbilityFactory {
@@ -30,14 +30,15 @@ export default class SpaceAbilityFactory {
     @InjectKysely() private readonly db: KyselyDB,
   ) {}
 
-  async createForUser(user: User, spaceId: string) {
+  async createForUser(user: User, spaceId: string, trx?: KyselyTransaction) {
     const [userSpaceRoles, space] = await Promise.all([
-      this.spaceMemberRepo.getUserSpaceRoles(user.id, spaceId),
-      this.db
+      this.spaceMemberRepo.getUserSpaceRoles(user.id, spaceId, trx),
+      (trx ?? this.db)
         .selectFrom('spaces')
         .select(['archivedAt', 'workspaceId'])
         .where('id', '=', spaceId)
         .where('workspaceId', '=', user.workspaceId)
+      .where('deletedAt', 'is', null)
         .executeTakeFirst(),
     ]);
 
@@ -68,6 +69,7 @@ export default class SpaceAbilityFactory {
       .select('id')
       .where('id', '=', spaceId)
       .where('workspaceId', '=', user.workspaceId)
+      .where('deletedAt', 'is', null)
       .executeTakeFirst();
 
     if (!space) {

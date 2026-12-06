@@ -273,12 +273,20 @@ export class AttachmentService {
 
     try {
       await executeTx(this.db, async (trx) => {
+        const space =
+          type === AttachmentType.SpaceIcon && spaceId
+            ? await this.spaceRepo.findById(spaceId, workspaceId, { trx, withLock: true })
+            : null;
+        if (type === AttachmentType.SpaceIcon && !space) {
+          throw new NotFoundException('Space not found');
+        }
         attachment = await this.saveAttachment({
           preparedFile,
           filePath,
           type,
           userId,
           workspaceId,
+          spaceId: space?.id,
           trx,
         });
 
@@ -307,16 +315,13 @@ export class AttachmentService {
             workspaceId,
             trx,
           );
-        } else if (type === AttachmentType.SpaceIcon && spaceId) {
-          const space = await this.spaceRepo.findById(spaceId, workspaceId, {
-            trx,
-          });
+        } else if (space) {
 
           oldFileName = space.logo;
 
           await this.spaceRepo.updateSpace(
             { logo: preparedFile.fileName },
-            spaceId,
+            space.id,
             workspaceId,
             trx,
           );

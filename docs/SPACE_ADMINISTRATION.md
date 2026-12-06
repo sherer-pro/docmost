@@ -1,5 +1,42 @@
 # Space administration and template policies
 
+## Space trash
+
+`DELETE /api/spaces/:spaceId` moves the space to trash. The existing permission
+to manage space settings is required. The space keeps its slug, archive state,
+pages, files, history, sharing configuration, and page trash. Ordinary space and
+page routes and public links are suspended while the space is in trash.
+
+Workspace owners and administrators can list trash via
+`GET /api/spaces/administration?status=trash`. The response includes `deletedAt`
+and `purgeAt`. Other list filters omit trashed spaces. The owner or administrator
+must meet the space's current authentication requirements to call either
+`POST /api/spaces/:spaceId/actions/restore` or
+`POST /api/spaces/:spaceId/actions/purge`. Both accept the listed `deletedAt`
+timestamp in the request body so an action from an older trash entry cannot
+affect a newer entry.
+
+The restoration window is 30 elapsed days. The API process checks for expired
+entries once per minute and retries entries blocked by outstanding cleanup work.
+Restore and purge lock the same space row. Restoration preserves the archive
+state and uses current memberships and page permissions. Workspace owners retain
+the ability to manage members and settings if the space loses its last space
+administrator during retention.
+
+The migration gives existing space tombstones a new 30-day window. Before
+rolling back to an application version without space trash, restore or purge all
+remaining entries and verify that the trash is empty. The down migration refuses
+to proceed while entries remain. Purged content can only be recovered from a
+backup that still contains it.
+
+After building the monorepo, run
+`node apps/client/e2e/database/run-live.mjs --space-trash-only` for the
+isolated PostgreSQL, Redis, collaboration, and Chromium acceptance. Supply a
+free `--subnet=10.x.x.0/28` if Docker's default address pools are exhausted.
+The runner saves a receipt and screenshots under `artifacts/database/live`.
+
+## Space list and settings
+
 Space administration lives at `/settings/spaces`. Search matches names,
 descriptions, and addresses before pagination. The default view shows active
 spaces; archived and all-space views use the same stable, case-insensitive

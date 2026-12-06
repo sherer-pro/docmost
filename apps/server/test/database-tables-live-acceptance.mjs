@@ -16,6 +16,7 @@ import { runUpstreamRepairsAcceptance } from './upstream-repairs-live-acceptance
 import { runMarkdownExportAcceptance } from './markdown-export-live-acceptance.mjs';
 import { runEmptyTemplateAcceptance } from './empty-template-live-acceptance.mjs';
 import { runAdvancedDatabaseAcceptance } from './database-advanced-live-acceptance.mjs';
+import { runSpaceTrashAcceptance } from './space-trash-live-acceptance.mjs';
 import { request } from '../../client/e2e/database/api-context.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
@@ -131,6 +132,13 @@ export async function runLiveAcceptance({
         password: password(),
       });
       actor.id = (await api(actor, '/users/me')).user.id;
+    }
+    if (process.argv.includes('--space-trash-only')) {
+      await runSpaceTrashAcceptance({
+        api, fetchApi, actors, workspaceId, sql, test, baseURL, collabURL, output, exactSecrets,
+      });
+      await writeFile(path.join(output, 'api-results.json'), JSON.stringify(report.tests, null, 2));
+      return;
     }
     const space = await api(admin, '/spaces', 'POST', {
       name: 'Database acceptance',

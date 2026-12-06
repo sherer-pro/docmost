@@ -1,6 +1,9 @@
-import type { SpacePolicyValues } from "./space-policy";
+import type {
+  AuthenticationRequirement,
+  SpacePolicyValues,
+} from "./space-policy";
 
-export type SpaceArchiveFilter = "active" | "archived" | "all";
+export type SpaceArchiveFilter = "active" | "archived" | "all" | "trash";
 
 export interface SpaceAdministrationQuery {
   query?: string;
@@ -15,6 +18,9 @@ export interface SpaceAdministrationItem {
   slug: string;
   name: string;
   archivedAt: string | null;
+  deletedAt?: string;
+  purgeAt?: string;
+  missingRequirements?: AuthenticationRequirement[];
   requiresStepUp: boolean;
   canManage: boolean;
   description?: string | null;

@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "Сохраните целевую Knowledge Base и writer key.",
             "step2": "Проверьте writer: read-only preflight, затем загрузка, обработка и удаление тестового маркера.",
-            "step3": "Включите синхронизацию после успешной проверки текущей цели."
+            "step3": "Включите синхронизацию после успешной проверки текущей цели.",
+            "step4": "Завершите очистку RAG Sync перед перемещением пространства в корзину. Доступ через RAG и MCP приостанавливается в корзине и проверяется заново после восстановления."
           },
           "success": "Время последнего успешного цикла обновляется, а состояния cleanup required и target mismatch отсутствуют.",
           "rollback": "Отключите связь и завершите очистку; для аварийной остановки задайте RAG_SYNC_ENABLED=false и перезапустите Docmost.",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Статус",
   "spaceAdmin.filter.active": "Активные",
   "spaceAdmin.filter.archived": "Архивные",
+  "spaceAdmin.filter.trash": "Корзина",
+  "spaceAdmin.trash.empty": "Корзина пространств пуста",
+  "spaceAdmin.trash.move": "Переместить в корзину",
+  "spaceAdmin.trash.moveTitle": "Переместить это пространство в корзину?",
+  "spaceAdmin.trash.retention": "Пространство и его содержимое можно восстановить в течение 30 дней.",
+  "spaceAdmin.trash.moved": "Пространство перемещено в корзину",
+  "spaceAdmin.trash.purgeAt": "Дата окончательного удаления",
+  "spaceAdmin.trash.purge": "Удалить окончательно",
+  "spaceAdmin.trash.purgeTitle": "Удалить это пространство окончательно?",
+  "spaceAdmin.trash.restored": "Пространство восстановлено",
+  "spaceAdmin.trash.purged": "Пространство удалено окончательно",
+  "spaceAdmin.trash.actionFailed": "Не удалось обновить корзину пространств",
   "spaceAdmin.filter.all": "Все",
   "spaceAdmin.features": "Функции",
   "spaceAdmin.actions": "Действия",

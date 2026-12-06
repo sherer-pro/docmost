@@ -27,6 +27,7 @@ import {
   updateSpace,
   unarchiveSpace,
   deleteSpace,
+  manageSpaceTrash,
 } from "@/features/space/services/space-service.ts";
 import { notifications } from "@mantine/notifications";
 import { IPagination, QueryParams } from "@/lib/types.ts";
@@ -262,7 +263,7 @@ export function useDeleteSpaceMutation() {
   return useMutation({
     mutationFn: (data: Partial<ISpace>) => deleteSpace(data.id),
     onSuccess: (data, variables) => {
-      notifications.show({ message: t("Space deleted successfully") });
+      notifications.show({ message: t("spaceAdmin.trash.moved") });
 
       if (variables.slug) {
         queryClient.removeQueries({
@@ -305,6 +306,31 @@ export function useDeleteSpaceMutation() {
     onError: (error) => {
       const errorMessage = error["response"]?.data?.message;
       notifications.show({ message: errorMessage, color: "red" });
+    },
+  });
+}
+
+export function useSpaceTrashActionMutation(action: "restore" | "purge") {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: ({ id, deletedAt }: { id: string; deletedAt: string }) =>
+      manageSpaceTrash(action, id, deletedAt),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["spaces"] }),
+        queryClient.invalidateQueries({ queryKey: ["recent-changes"] }),
+      ]);
+      notifications.show({
+        message: t(action === "restore" ? "spaceAdmin.trash.restored" : "spaceAdmin.trash.purged"),
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        message: error["response"]?.data?.message ?? t("spaceAdmin.trash.actionFailed"),
+        color: "red",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["spaces", "administration"] });
     },
   });
 }

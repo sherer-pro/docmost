@@ -156,6 +156,7 @@ export const AI_ADMIN_GUIDE_SCENARIOS: readonly AiAdminGuideScenario[] = [
     anchor: "rag-sync",
     titleKey: "ai.ragSync.title",
     contentKey: "ai.adminGuide.scenario.ragSync",
+    stepKeys: ["step1", "step2", "step3", "step4"],
     settingsPath: "/settings/ai/spaces",
     diagram: "rag",
     showKnowledgeAccessPolicy: true,

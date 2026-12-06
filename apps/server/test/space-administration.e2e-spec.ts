@@ -497,7 +497,6 @@ suite('Space administration PostgreSQL acceptance', () => {
       new SpacePolicyService(db as any),
       {} as any,
       db as any,
-      {} as any,
       events as any,
     );
     const patch = {

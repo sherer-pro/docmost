@@ -39,6 +39,7 @@ export class SpaceRepo {
     opts?: {
       includeMemberCount?: boolean;
       withLock?: boolean;
+      trashOnly?: boolean;
       trx?: KyselyTransaction;
     },
   ): Promise<Space> {
@@ -48,7 +49,8 @@ export class SpaceRepo {
       .selectFrom('spaces')
       .selectAll('spaces')
       .$if(opts?.includeMemberCount, (qb) => qb.select(this.withMemberCount))
-      .where('workspaceId', '=', workspaceId);
+      .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', opts?.trashOnly ? 'is not' : 'is', null);
 
     /**
      * Backward compatibility for existing clients:
@@ -84,6 +86,7 @@ export class SpaceRepo {
       .$if(opts?.includeMemberCount, (qb) => qb.select(this.withMemberCount))
       .where(sql`LOWER(slug)`, '=', sql`LOWER(${slug})`)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .executeTakeFirst();
   }
 
@@ -134,6 +137,17 @@ export class SpaceRepo {
     return Boolean(uncompensatedArtifact);
   }
 
+  async hasVisibleLogo(workspaceId: string, logo: string): Promise<boolean> {
+    const space = await this.db
+      .selectFrom('spaces')
+      .select('id')
+      .where('workspaceId', '=', workspaceId)
+      .where('logo', '=', logo)
+      .where('deletedAt', 'is', null)
+      .executeTakeFirst();
+    return Boolean(space);
+  }
+
   async slugExists(
     slug: string,
     workspaceId: string,
@@ -162,6 +176,7 @@ export class SpaceRepo {
       .set({ ...updatableSpace, updatedAt: new Date() })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
   }
@@ -175,6 +190,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
     if (space) {
@@ -192,6 +208,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
     if (space) {
@@ -224,6 +241,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
   }
@@ -243,6 +261,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll();
 
     return query.executeTakeFirst();
@@ -263,6 +282,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll();
 
     return query.executeTakeFirst();
@@ -283,6 +303,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
   }
@@ -302,6 +323,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
   }
@@ -320,6 +342,7 @@ export class SpaceRepo {
       })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
   }
@@ -345,7 +368,8 @@ export class SpaceRepo {
       .selectFrom('spaces')
       .selectAll('spaces')
       .select((eb) => [this.withMemberCount(eb)])
-      .where('workspaceId', '=', workspaceId);
+      .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is', null);
 
     if (!shouldIncludeArchived(pagination)) {
       query = query.where('archivedAt', 'is', null);
@@ -410,19 +434,30 @@ export class SpaceRepo {
       .as('memberCount');
   }
 
-  async deleteSpace(
+  async setDeletedAt(
     spaceId: string,
     workspaceId: string,
-    trx?: KyselyTransaction,
+    deletedAt: Date | null,
+    trx: KyselyTransaction,
   ): Promise<void> {
-    await dbOrTx(this.db, trx)
-      .deleteFrom('spaces')
+    await trx
+      .updateTable('spaces')
+      .set({ deletedAt, updatedAt: new Date() })
       .where('id', '=', spaceId)
       .where('workspaceId', '=', workspaceId)
       .execute();
+  }
 
-    this.eventEmitter.emit(EventName.SPACE_DELETED, {
-      spaceId,
-    });
+  async purgeSpace(
+    spaceId: string,
+    workspaceId: string,
+    trx: KyselyTransaction,
+  ): Promise<void> {
+    await trx
+      .deleteFrom('spaces')
+      .where('id', '=', spaceId)
+      .where('workspaceId', '=', workspaceId)
+      .where('deletedAt', 'is not', null)
+      .execute();
   }
 }

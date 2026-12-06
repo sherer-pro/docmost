@@ -184,6 +184,7 @@ export class PersistenceExtension implements Extension {
         await executeTx(this.db, async (trx) => {
           const lockedPage = await this.pageRepo.findById(pageId, {
             withLock: true,
+            withSpaceReadLock: true,
             includeContent: true,
             trx,
           });

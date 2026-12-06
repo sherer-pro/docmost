@@ -70,7 +70,7 @@ import { AuthCookieService } from '../../common/security/auth-cookie.service';
 import { JwtPayload, JwtType } from '../auth/dto/jwt-payload';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../common/events/event.contants';
-import { SsoGroupRevocationRelay } from '../../integrations/redis/sso-group-revocation-relay';
+import { AuthorizationChangeRelay } from '../../integrations/redis/authorization-change-relay';
 
 const REDACTED_SECRET = '********';
 const SSO_STATE_TTL_MS = 10 * 60 * 1000;
@@ -137,7 +137,7 @@ export class SsoService {
     private readonly spacePolicy: SpacePolicyService,
     private readonly assuranceService: AuthenticationAssuranceService,
     private readonly tokenService: TokenService,
-    private readonly revocationRelay: SsoGroupRevocationRelay,
+    private readonly revocationRelay: AuthorizationChangeRelay,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 

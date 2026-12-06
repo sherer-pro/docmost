@@ -1705,7 +1705,8 @@
           "steps": {
             "step1": "ターゲットと writer 資格情報を保存",
             "step2": "writer を検証：読み取り専用 preflight の後、テストマーカーをアップロード、処理、削除",
-            "step3": "検証成功後に同期を有効化"
+            "step3": "検証成功後に同期を有効化",
+            "step4": "スペースをゴミ箱に移動する前に、RAG Sync のクリーンアップを完了してください。ゴミ箱にある間は RAG と MCP のアクセスが停止し、復元後にアクセス権を再確認します。"
           },
           "success": "最後の成功が進み、クリーンアップやターゲットの不一致状態は残りません。",
           "rollback": "バインドを無効にしてクリーンアップを終了します。緊急ロールバックのために RAG_SYNC_ENABLED を無効にして再起動します",
@@ -3079,6 +3080,18 @@
   "spaceAdmin.status": "Status",
   "spaceAdmin.filter.active": "Active",
   "spaceAdmin.filter.archived": "Archived",
+  "spaceAdmin.filter.trash": "ゴミ箱",
+  "spaceAdmin.trash.empty": "スペースのゴミ箱は空です",
+  "spaceAdmin.trash.move": "ゴミ箱に移動",
+  "spaceAdmin.trash.moveTitle": "このスペースをゴミ箱に移動しますか？",
+  "spaceAdmin.trash.retention": "スペースとその内容は30日間復元できます。",
+  "spaceAdmin.trash.moved": "スペースをゴミ箱に移動しました",
+  "spaceAdmin.trash.purgeAt": "削除予定日時",
+  "spaceAdmin.trash.purge": "完全に削除",
+  "spaceAdmin.trash.purgeTitle": "このスペースを完全に削除しますか？",
+  "spaceAdmin.trash.restored": "スペースを復元しました",
+  "spaceAdmin.trash.purged": "スペースを完全に削除しました",
+  "spaceAdmin.trash.actionFailed": "スペースのゴミ箱を更新できませんでした",
   "spaceAdmin.filter.all": "All",
   "spaceAdmin.features": "Features",
   "spaceAdmin.actions": "Actions",
