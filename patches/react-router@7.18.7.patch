@@ -1,0 +1,84 @@
+diff --git a/dist/development/chunk-6VUODQWR.js b/dist/development/chunk-6VUODQWR.js
+index b747884e24afec3a3e882a08f83d1b52b22548f3..725fac38cb35248f47258cbb86d670f0483f4ebc 100644
+--- a/dist/development/chunk-6VUODQWR.js
++++ b/dist/development/chunk-6VUODQWR.js
+@@ -421,6 +421,7 @@
+       prefetch,
+       rest
+     );
++    let mergedRef = React.useMemo(() => _chunkEYW3HBBIjs.mergeRefs.call(void 0, forwardedRef, prefetchRef), [forwardedRef, prefetchRef]);
+     let internalOnClick = useLinkClickHandler(to, {
+       replace,
+       mask,
+@@ -450,7 +451,7 @@
+           ...prefetchHandlers,
+           href: renderedHref,
+           onClick: isSpaLink ? handleClick : onClick,
+-          ref: _chunkEYW3HBBIjs.mergeRefs.call(void 0, forwardedRef, prefetchRef),
++          ref: mergedRef,
+           target,
+           "data-discover": !isAbsolute && discover === "render" ? "true" : void 0
+         }
+diff --git a/dist/development/chunk-Z7SQORRT.mjs b/dist/development/chunk-Z7SQORRT.mjs
+index ffaf541cd9e46ef3ff299622df00a5d9eeed5f62..086416ffb2410f8a1506f6c856d395f1dbe8f487 100644
+--- a/dist/development/chunk-Z7SQORRT.mjs
++++ b/dist/development/chunk-Z7SQORRT.mjs
+@@ -10713,6 +10713,7 @@
+       prefetch,
+       rest
+     );
++    let mergedRef = React10.useMemo(() => mergeRefs(forwardedRef, prefetchRef), [forwardedRef, prefetchRef]);
+     let internalOnClick = useLinkClickHandler(to, {
+       replace: replace2,
+       mask,
+@@ -10742,7 +10743,7 @@
+           ...prefetchHandlers,
+           href: renderedHref,
+           onClick: isSpaLink ? handleClick : onClick,
+-          ref: mergeRefs(forwardedRef, prefetchRef),
++          ref: mergedRef,
+           target,
+           "data-discover": !isAbsolute && discover === "render" ? "true" : void 0
+         }
+diff --git a/dist/production/chunk-6AFDAMLF.js b/dist/production/chunk-6AFDAMLF.js
+index 87acdd953ad1f830b70817b2342844759a0c23f0..12cacd519853f3ae926df8811204b7f2623e7ce5 100644
+--- a/dist/production/chunk-6AFDAMLF.js
++++ b/dist/production/chunk-6AFDAMLF.js
+@@ -421,6 +421,7 @@
+       prefetch,
+       rest
+     );
++    let mergedRef = React.useMemo(() => _chunkJAAIXHP6js.mergeRefs.call(void 0, forwardedRef, prefetchRef), [forwardedRef, prefetchRef]);
+     let internalOnClick = useLinkClickHandler(to, {
+       replace,
+       mask,
+@@ -450,7 +451,7 @@
+           ...prefetchHandlers,
+           href: renderedHref,
+           onClick: isSpaLink ? handleClick : onClick,
+-          ref: _chunkJAAIXHP6js.mergeRefs.call(void 0, forwardedRef, prefetchRef),
++          ref: mergedRef,
+           target,
+           "data-discover": !isAbsolute && discover === "render" ? "true" : void 0
+         }
+diff --git a/dist/production/chunk-OCNYVWSN.mjs b/dist/production/chunk-OCNYVWSN.mjs
+index 3675336812ed05debe0fc9bfdfb127c13ad10e5f..5710482b7f11e8dfe05020059617b1b3d30f7cd2 100644
+--- a/dist/production/chunk-OCNYVWSN.mjs
++++ b/dist/production/chunk-OCNYVWSN.mjs
+@@ -10713,6 +10713,7 @@
+       prefetch,
+       rest
+     );
++    let mergedRef = React10.useMemo(() => mergeRefs(forwardedRef, prefetchRef), [forwardedRef, prefetchRef]);
+     let internalOnClick = useLinkClickHandler(to, {
+       replace: replace2,
+       mask,
+@@ -10742,7 +10743,7 @@
+           ...prefetchHandlers,
+           href: renderedHref,
+           onClick: isSpaLink ? handleClick : onClick,
+-          ref: mergeRefs(forwardedRef, prefetchRef),
++          ref: mergedRef,
+           target,
+           "data-discover": !isAbsolute && discover === "render" ? "true" : void 0
+         }

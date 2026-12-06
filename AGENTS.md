@@ -326,7 +326,7 @@ Minimum:
   - `pnpm check:maintenance-audit` is the blocking counterpart: it rejects new or silently resolved Knip/jscpd fingerprints and an overdue `docs/maintenance-audit-baseline.json` review date.
 - Dependency patches: keep and maintain them in `patches/` and root `package.json` `pnpm.patchedDependencies`.
 - `@hocuspocus/server@3.4.4` has a focused `try/finally` patch that releases rejected save-queue entries. Preserve it until the same native recovery tests pass on a reviewed replacement. `apps/server/src/collaboration/hocuspocus-debounce.spec.ts` exercises the real dependency and a direct connection after a storage failure.
-- `react-router@7.18.2` memoizes the Link merged ref. Recreating it on URL changes detaches stateful Floating UI references and can trigger React update-depth failures. Preserve the native ref regression and the database browser cases starting record editors in both read and edit modes before removing the patch.
+- `react-router@7.18.7` memoizes the Link merged ref. Recreating it on URL changes detaches stateful Floating UI references and can trigger React update-depth failures. Preserve the native ref regression and the database browser cases starting record editors in both read and edit modes before removing the patch.
 - `@mantine/core@8.3.14` keeps SegmentedControl and ScrollArea root/scrollbar merged refs stable by passing their state setters directly. SegmentedControl also memoizes label callbacks by value and updates its reference map immutably. The native reference regressions are independent of the Router regression; all must pass together with the database browser matrix before removing either patch.
 
 ---

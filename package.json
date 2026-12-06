@@ -111,7 +111,7 @@
     "bytes": "^3.1.2",
     "cross-env": "^7.0.3",
     "date-fns": "^4.1.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "fractional-indexing-jittered": "^1.0.0",
     "highlight.js": "^11.11.1",
     "jszip": "^3.10.1",
@@ -182,8 +182,9 @@
       "body-parser": "2.4.0",
       "brace-expansion@>=5.0.0 <5.0.11": "5.0.11",
       "browserslist": "4.28.7",
-      "dompurify": "3.4.17",
-      "engine.io": "6.6.10",
+      "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+      "dompurify": "3.5.1",
+      "engine.io": "6.6.13",
       "fast-xml-parser": "5.8.0",
       "fast-uri": "3.1.7",
       "find-my-way": "9.7.0",
@@ -212,14 +213,14 @@
       "source-map-js": "1.2.2",
       "undici": "7.30.1",
       "uuid": "11.1.1",
-      "ws": "8.21.0",
+      "ws": "8.23.1",
       "zod": "4.6.6"
     },
     "patchedDependencies": {
       "@tiptap/extension-bubble-menu@3.17.1": "patches/@tiptap__extension-bubble-menu@3.17.1.patch",
       "@fastify/busboy@3.2.1": "patches/@fastify__busboy@3.2.1.patch",
       "@hocuspocus/server@3.4.4": "patches/@hocuspocus__server@3.4.4.patch",
-      "react-router@7.18.2": "patches/react-router@7.18.2.patch",
+      "react-router@7.18.7": "patches/react-router@7.18.7.patch",
       "@mantine/core@8.3.14": "patches/@mantine__core@8.3.14.patch",
       "@joplin/turndown-plugin-gfm@1.0.56": "patches/@joplin__turndown-plugin-gfm@1.0.56.patch"
     }

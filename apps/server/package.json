@@ -115,7 +115,7 @@
     "undici": "7.30.1",
     "validator": "13.15.23",
     "web-push": "^3.6.7",
-    "ws": "^8.20.1",
+    "ws": "^8.23.1",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
