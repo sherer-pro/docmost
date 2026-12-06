@@ -260,7 +260,7 @@ It copies the built API, collaboration and frontend into its own runtime before
 starting them. Later repository builds cannot replace assets served by an active
 acceptance run. Dependencies are linked from the installed workspace; no package
 installation or environment file is copied into the snapshot.
-- Required broad verification: `corepack pnpm verify:full`, route inventory, AI/fork documentation, and English comment checks.
+- Required broad verification: `corepack pnpm verify:full`, route inventory, AI documentation and release source contracts, and English comment checks.
 
 For the complete release gate, use Node 22 and an installed Corepack on `PATH`,
 build first, then run `node apps/client/e2e/database/run-live.mjs --release`.

@@ -14,7 +14,7 @@ const REQUIRED_JOB_COMMANDS = {
     "pnpm routes:inventory:check",
     "pnpm check:rag-docs",
     "pnpm check:ai-docs",
-    "pnpm check:fork-docs",
+    "pnpm check:release-source-contracts",
     "pnpm test:text-contracts",
     "pnpm check:env",
     "pnpm check:telemetry",
@@ -137,7 +137,7 @@ const REQUIRED_VERIFICATION_COMMANDS = {
     "run verify:full",
     "run routes:inventory:check",
     "run check:rag-docs",
-    "run check:fork-docs",
+    "run check:release-source-contracts",
     "run check:comments:en",
     "run check:audit-exceptions",
     "run test:text-contracts",
@@ -166,9 +166,9 @@ const REQUIRED_PACKAGE_SCRIPT_COMMANDS = {
     "select keyboard",
     "old cell response",
   ],
-  "check:fork-docs": [
-    "node --test scripts/check-fork-docs-contract.test.mjs",
-    "node scripts/check-fork-docs-contract.mjs",
+  "check:release-source-contracts": [
+    "node --test scripts/check-release-source-contracts.test.mjs",
+    "node scripts/check-release-source-contracts.mjs",
   ],
   "test:security": [
     "corepack pnpm run test:security:dependencies",

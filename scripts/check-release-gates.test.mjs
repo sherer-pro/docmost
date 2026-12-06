@@ -631,7 +631,11 @@ const workflowMutations = [
   ["route inventory", "ciSource", "pnpm routes:inventory:check"],
   ["RAG docs", "ciSource", "pnpm check:rag-docs"],
   ["AI docs", "ciSource", "pnpm check:ai-docs"],
-  ["bilingual fork docs", "ciSource", "pnpm check:fork-docs"],
+  [
+    "release source contracts",
+    "ciSource",
+    "pnpm check:release-source-contracts",
+  ],
   ["text contracts", "ciSource", "pnpm test:text-contracts"],
   ["environment", "ciSource", "pnpm check:env"],
   ["product telemetry removal", "ciSource", "pnpm check:telemetry"],
@@ -947,20 +951,19 @@ for (const fixture of [
   });
 }
 
-test("rejects a fork documentation gate without its contract tests", () => {
+test("rejects a release source gate without its contract tests", () => {
   const mutatedPackage = structuredClone(packageJson);
-  mutatedPackage.scripts["check:fork-docs"] = mutatedPackage.scripts[
-    "check:fork-docs"
-  ].replace(
-    "node --test scripts/check-fork-docs-contract.test.mjs",
-    "removed-fork-doc-contract-tests",
-  );
+  mutatedPackage.scripts["check:release-source-contracts"] =
+    mutatedPackage.scripts["check:release-source-contracts"].replace(
+      "node --test scripts/check-release-source-contracts.test.mjs",
+      "removed-release-source-contract-tests",
+    );
   const errors = validateReleaseGateContract(
     inputs({ packageJson: mutatedPackage }),
   );
   assert.ok(
     errors.includes(
-      "check:fork-docs must include node --test scripts/check-fork-docs-contract.test.mjs",
+      "check:release-source-contracts must include node --test scripts/check-release-source-contracts.test.mjs",
     ),
   );
 });
@@ -975,7 +978,7 @@ for (const [scriptName, command] of [
   ["verify:full", "run build"],
   ["verify:full", "run check:client-bundle"],
   ["verify:release", "run routes:inventory:check"],
-  ["verify:release", "run check:fork-docs"],
+  ["verify:release", "run check:release-source-contracts"],
   ["verify:release", "run test:pwa:e2e"],
   ["verify:release", "run test:database-focus:e2e"],
   ["verify:release", "run test:ai:e2e"],

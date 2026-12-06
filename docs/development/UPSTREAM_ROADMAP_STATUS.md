@@ -448,7 +448,7 @@ model settings, prompts and scoring are unchanged. The subsequent complete
 capture is described below.
 
 The harness repair passes Node 22 syntax validation, all ten quality-selection
-and benchmark contract tests, the AI/fork documentation contracts and the
+and benchmark contract tests, the AI documentation contract and the
 English-comment check. It changes no application source or inference settings.
 
 The full corrected-harness database capture completed all 80 cases in
@@ -494,8 +494,8 @@ faithfulness nor false abstention is accepted and `measured/accepted` remain
 false. Inference was not repeated for this metadata correction.
 
 All 18 focused observation/transmission/selection/evaluator tests pass, including
-negative cases and offline replay/overwrite guards. Syntax, AI/fork documentation
-contracts and the English-comment check pass. The full 160-case projected
+negative cases and offline replay/overwrite guards. Syntax, the AI documentation
+contract and the English-comment check pass. The full 160-case projected
 review packet loads and navigates in headless Chromium with zero page errors
 and zero human annotations; its screenshot was inspected. This UI smoke created
 no review annotation or export.
@@ -645,9 +645,9 @@ compatible, and tool schemas and inference settings were not tuned.
 The targeted server run passed 47 tests, including five access-change cases.
 `legacy-ai-cursor-full-postgres.log` passed all 32 cases across database tables,
 plain-text attachment indexing and the RAG evidence migration. The canonical
-document, structured guide, contract v42, all 12 locales and both approved fork
-overviews describe the same boundary. Static AI/fork documentation contracts and
-the English-comment check pass. The strict guide diff from `8ce20d3b` to
+document, structured guide, contract v42 and all 12 locales describe the same
+boundary. The static AI documentation contract and the English-comment check
+pass. The strict guide diff from `8ce20d3b` to
 `a0f360fe` passes, and the 21 client guide tests pass.
 
 `roadmap-verify-release-a0f360fe.log` completed the unchanged `verify:release`
@@ -836,8 +836,8 @@ tool sets. All 105 release-gate contract tests passed.
 The first isolated `verify:release` attempt on `a1ce3276` passed all 27 PostgreSQL
 cases and the complete `verify:full`: 291 backend suites / 2524 tests, 195 frontend
 files / 942 tests, 86 backend-security suites / 1037 tests and the frontend security
-suite. The extended route, RAG, fork-documentation, comment, text, editor-package,
-RAG Sync, inbound-MCP and production dependency-audit checks also passed. It then
+suite. The extended route, RAG, comment, text, editor-package, RAG Sync,
+inbound-MCP and production dependency-audit checks also passed. It then
 stopped before AI browser acceptance: the MockServer fixture expected the retired
 named-function choice instead of the current single-tool `required` choice.
 The fixture now matches the production probe. A real HTTP negative/positive check
@@ -1164,7 +1164,7 @@ Local, ignored receipts are under `artifacts/`:
 - `attachments-live-complete.log`: the earlier run passed the four gallery cases but failed while a second browser loaded assets from a concurrently rebuilt client directory.
 - `attachments-isolated-acceptance.log`: the immutable runtime snapshot passed all five gallery/reader cases, PostgreSQL and HTTP checks, including physical storage cleanup.
 - `attachments-isolated-full.log`: all 28 browser cases passed with 20 PostgreSQL tests and the complete HTTP/export/import checks; cleanup completed successfully.
-- `attachments-doc-contracts-final.log`: bilingual fork documentation, comment language and text normalization checks.
+- `attachments-doc-contracts-final.log`: comment language and text normalization checks.
 - `attachments-graph-update.log`: successful local Graphify update.
 - `attachments-graph-import.log`: AgentMemory import could not run because the shared service at `http://127.0.0.1:3111` is stopped. Its configuration was not changed and the service was not started.
 - `footnote-live-final.log`: all three browser cases passed (Chromium, Firefox,
