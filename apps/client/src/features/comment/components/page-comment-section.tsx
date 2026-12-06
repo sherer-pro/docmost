@@ -17,11 +17,6 @@ import { IComment } from "@/features/comment/types/comment.types.ts";
 import { useTranslation } from "react-i18next";
 import { useQueryEmit } from "@/features/websocket/use-query-emit";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts";
-import { useSpaceAbility } from "@/features/space/permissions/use-space-ability.ts";
-import {
-  SpaceCaslAction,
-  SpaceCaslSubject,
-} from "@/features/space/permissions/permissions.type.ts";
 import { useDatabasePageContext } from "@/features/database/hooks/use-database-page-context.ts";
 import { isPageLevelComment } from "@/features/comment/utils/comment-type-filter";
 import classes from "./page-comment-section.module.css";
@@ -62,15 +57,8 @@ function LoadedPageCommentSection({
   const { ref: rootComposerFocusRef, focused: rootComposerFocused } =
     useFocusWithin();
 
-  const spaceRules = space?.membership?.permissions;
-  const spaceAbility = useSpaceAbility(spaceRules);
-
-  const canComment: boolean =
-    !readOnly &&
-    spaceAbility.can(SpaceCaslAction.Create, SpaceCaslSubject.Page);
-
-  const canResolveComments: boolean =
-    !readOnly && spaceAbility.can(SpaceCaslAction.Edit, SpaceCaslSubject.Page);
+  const canWrite =
+    !readOnly && pageByRoute?.access?.capabilities?.canWrite === true;
 
   const { activeComments, resolvedComments } = useMemo(() => {
     if (!comments?.items) {
@@ -180,7 +168,7 @@ function LoadedPageCommentSection({
         {t("Comments")}
       </Text>
 
-      {canComment && (
+      {canWrite && (
         <Paper
           shadow="sm"
           radius="md"
@@ -225,8 +213,8 @@ function LoadedPageCommentSection({
           comments={comments}
           rootComments={activeComments}
           pageId={pageId}
-          canComment={canComment}
-          canResolve={canResolveComments}
+          canComment={canWrite}
+          canResolve={canWrite}
           userSpaceRole={space?.membership?.role}
           activeCommentId={activeCommentId}
           isReplyLoading={isReplyLoading}
@@ -264,8 +252,8 @@ function LoadedPageCommentSection({
                 comments={comments}
                 rootComments={resolvedComments}
                 pageId={pageId}
-                canComment={canComment}
-                canResolve={canResolveComments}
+                canComment={canWrite}
+                canResolve={canWrite}
                 userSpaceRole={space?.membership?.role}
                 activeCommentId={activeCommentId}
                 isReplyLoading={isReplyLoading}

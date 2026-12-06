@@ -15,11 +15,6 @@ import { IComment } from "@/features/comment/types/comment.types.ts";
 import { useTranslation } from "react-i18next";
 import { useQueryEmit } from "@/features/websocket/use-query-emit";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts";
-import { useSpaceAbility } from "@/features/space/permissions/use-space-ability.ts";
-import {
-  SpaceCaslAction,
-  SpaceCaslSubject,
-} from "@/features/space/permissions/permissions.type.ts";
 import { useDatabasePageContext } from "@/features/database/hooks/use-database-page-context.ts";
 import { isInlineOrLegacyComment } from "@/features/comment/utils/comment-type-filter";
 import { useAtomValue } from "jotai";
@@ -51,20 +46,7 @@ function CommentListWithTabs() {
   const emit = useQueryEmit();
   const { data: space } = useGetSpaceBySlugQuery(pageByRoute?.space?.slug);
 
-  const spaceRules = space?.membership?.permissions;
-  const spaceAbility = useSpaceAbility(spaceRules);
-
-  const canComment: boolean = spaceAbility.can(
-    SpaceCaslAction.Create,
-    SpaceCaslSubject.Page,
-  );
-
-  // Resolve/re-open actions are validated on the server via Edit Page permission.
-  // Mirror that behavior on the client to avoid showing unavailable actions.
-  const canResolveComments: boolean = spaceAbility.can(
-    SpaceCaslAction.Edit,
-    SpaceCaslSubject.Page,
-  );
+  const canWrite = pageByRoute?.access?.capabilities?.canWrite === true;
 
   /**
    * Split only root comments into active and resolved buckets.
@@ -184,8 +166,8 @@ function CommentListWithTabs() {
               comments={comments}
               rootComments={activeComments}
               pageId={commentsPageId}
-              canComment={canComment}
-              canResolve={canResolveComments}
+              canComment={canWrite}
+              canResolve={canWrite}
               userSpaceRole={space?.membership?.role}
               activeCommentId={activeCommentId}
               isReplyLoading={isLoading}
@@ -226,8 +208,8 @@ function CommentListWithTabs() {
                   comments={comments}
                   rootComments={resolvedComments}
                   pageId={commentsPageId}
-                  canComment={canComment}
-                  canResolve={canResolveComments}
+                  canComment={canWrite}
+                  canResolve={canWrite}
                   userSpaceRole={space?.membership?.role}
                   activeCommentId={activeCommentId}
                   isReplyLoading={isLoading}
