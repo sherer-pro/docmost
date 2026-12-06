@@ -7,6 +7,13 @@ import { GroupUserService } from './group-user.service';
 import { WatcherRepo } from '@docmost/db/repos/watcher/watcher.repo';
 import { EventName } from '../../../common/events/event.contants';
 
+jest.mock('@docmost/db/membership-invariant', () => ({
+  executeMembershipTx: (db, _workspaceId, mutate) =>
+    db.transaction().execute(mutate),
+  getAffectedAdminSpaceIds: jest.fn().mockResolvedValue([]),
+  assertSpaceAdminsRemain: jest.fn(),
+}));
+
 describe('GroupService', () => {
   let service: GroupService;
 

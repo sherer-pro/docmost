@@ -184,20 +184,6 @@ export class UserRepo {
       .executeTakeFirst();
   }
 
-  async roleCountByWorkspaceId(
-    role: string,
-    workspaceId: string,
-  ): Promise<number> {
-    const { count } = await this.db
-      .selectFrom('users')
-      .select((eb) => eb.fn.count('role').as('count'))
-      .where('role', '=', role)
-      .where('workspaceId', '=', workspaceId)
-      .executeTakeFirst();
-
-    return count as number;
-  }
-
   /**
    * Returns the number of active users with a specific role in a workspace.
    *
@@ -206,8 +192,9 @@ export class UserRepo {
   async activeRoleCountByWorkspaceId(
     role: string,
     workspaceId: string,
+    trx?: KyselyTransaction,
   ): Promise<number> {
-    const { count } = await this.db
+    const { count } = await dbOrTx(this.db, trx)
       .selectFrom('users')
       .select((eb) => eb.fn.count('role').as('count'))
       .where('role', '=', role)
@@ -216,9 +203,8 @@ export class UserRepo {
       .where('deactivatedAt', 'is', null)
       .executeTakeFirst();
 
-    return count as number;
+    return Number(count);
   }
-
 
   /**
    * Checks whether a member can access the members directory.
@@ -475,7 +461,6 @@ export class UserRepo {
     return usersQuery.limit(limit).execute();
   }
 
-
   async updatePreference(
     userId: string,
     workspaceId: string,
@@ -490,6 +475,7 @@ export class UserRepo {
       .updateTable('users')
       .set({
         settings: sql`COALESCE(settings, '{}'::jsonb)
+
                 || jsonb_build_object('preferences', COALESCE(settings->'preferences', '{}'::jsonb) 
                 || jsonb_build_object(
                   ${prefKey}::text,

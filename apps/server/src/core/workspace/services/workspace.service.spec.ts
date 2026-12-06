@@ -6,6 +6,12 @@ jest.mock('../../space/services/space.service', () => ({
   SpaceService: class SpaceService {},
 }));
 
+jest.mock('@docmost/db/membership-invariant', () => ({
+  executeMembershipTx: (db, _workspaceId, mutate) => mutate(db),
+  getAffectedAdminSpaceIds: jest.fn().mockResolvedValue([]),
+  assertSpaceAdminsRemain: jest.fn(),
+}));
+
 import { WorkspaceService } from './workspace.service';
 
 describe('WorkspaceService', () => {
@@ -249,6 +255,7 @@ describe('WorkspaceService', () => {
       { deactivatedAt: expect.any(Date) },
       'member-id',
       workspaceId,
+      expect.anything(),
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith(
       EventName.WORKSPACE_MEMBER_DEACTIVATED,
@@ -279,6 +286,7 @@ describe('WorkspaceService', () => {
       { deactivatedAt: null },
       'member-id',
       workspaceId,
+      expect.anything(),
     );
     expect(eventEmitter.emit).not.toHaveBeenCalled();
   });

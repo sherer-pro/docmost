@@ -47,6 +47,35 @@ Workspace general settings contain workspace identity and page-history
 retention. Their scope is explained next to the controls. Template management
 belongs to each space.
 
+## Active owners and space administrators
+
+A workspace keeps at least one active owner. A space, including an archived
+space, keeps at least one active user with the space Admin role through a direct
+assignment or a group in the same workspace. Only explicit space Admin
+assignments to active users, directly or through active groups, satisfy
+the space check.
+
+Membership and account operations that could remove the last grant acquire one
+transaction-scoped advisory lock per workspace before reading memberships or
+locking rows. The transaction uses PostgreSQL READ COMMITTED, so a waiter checks
+the previous holder's committed state. The guard preserves healthy spaces and
+allows grants that repair existing gaps. Direct database writes can bypass it.
+Account activity here means local account state. Login availability, MFA and
+SSO access are governed separately.
+
+Before upgrading, check each existing workspace for an active owner and each
+existing space for a direct or inherited active Admin. Repair any gaps and
+assign an independent space Admin wherever the last grant depends on an SSO
+mapping. An SSO update that would remove the last active Admin rolls back,
+including the group changes in that transaction. A blocked login stops
+before session issuance. Existing sessions and persisted group access stay
+in place until a successful revocation. To complete offboarding, grant the
+replacement access before retrying the change.
+
+The change requires no schema migration. Drain old API instances and in-flight
+membership writes before re-enabling those operations on the new version. All
+writers must follow the lock protocol. Apply the same drain during rollback.
+
 ## Template policy transition
 
 The template decision chain is `PAGE_TEMPLATES_ENABLED` on the server, local
@@ -103,3 +132,10 @@ local database whose name ends in `_test`. Set
 It creates and removes its own uniquely named schema. It covers filters,
 pagination, role projections, MFA/SSO, atomic rollback, migration combinations,
 content preservation, and refusal of unsafe rollback.
+
+The membership invariant suite applies the current migrations to its own
+schema in a disposable local PostgreSQL database ending in `_test`. Set
+`MEMBERSHIP_INVARIANT_TEST_DATABASE_URL`, build `@docmost/api-contract`, and run
+`corepack pnpm --filter ./apps/server test:e2e --runInBand membership-invariant.e2e-spec.ts`.
+It verifies ownership and space Admin transfers, SSO rollback, and competing
+membership operations on separate database connections.

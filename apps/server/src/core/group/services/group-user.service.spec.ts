@@ -1,6 +1,13 @@
 import { GroupUserService } from './group-user.service';
 import { EventName } from '../../../common/events/event.contants';
 
+jest.mock('@docmost/db/membership-invariant', () => ({
+  executeMembershipTx: (db, _workspaceId, mutate) =>
+    db.transaction().execute(mutate),
+  getAffectedAdminSpaceIds: jest.fn().mockResolvedValue([]),
+  assertSpaceAdminsRemain: jest.fn(),
+}));
+
 describe('GroupUserService', () => {
   it('removes inaccessible watchers in the membership transaction', async () => {
     const trx = { kind: 'transaction' };
@@ -52,6 +59,7 @@ describe('GroupUserService', () => {
     expect(groupRepo.findByIdOrThrow).toHaveBeenCalledWith(
       'group-id',
       'workspace-id',
+      { trx },
     );
     expect(groupUserRepo.delete).toHaveBeenCalledWith('user-id', 'group-id', {
       trx,

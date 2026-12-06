@@ -41,8 +41,9 @@ export class SpaceMemberRepo {
     updatableSpaceMember: UpdatableSpaceMember,
     spaceMemberId: string,
     spaceId: string,
+    trx?: KyselyTransaction,
   ): Promise<void> {
-    await this.db
+    await dbOrTx(this.db, trx)
       .updateTable('spaceMembers')
       .set(updatableSpaceMember)
       .where('id', '=', spaceMemberId)
@@ -85,17 +86,6 @@ export class SpaceMemberRepo {
       .where('id', '=', memberId)
       .where('spaceId', '=', spaceId)
       .execute();
-  }
-
-  async roleCountBySpaceId(role: string, spaceId: string): Promise<number> {
-    const { count } = await this.db
-      .selectFrom('spaceMembers')
-      .select((eb) => eb.fn.count('role').as('count'))
-      .where('role', '=', role)
-      .where('spaceId', '=', spaceId)
-      .executeTakeFirst();
-
-    return count as number;
   }
 
   async getSpaceMembersPaginated(
@@ -313,8 +303,11 @@ export class SpaceMemberRepo {
     return new Set(rows.map((r) => r.userId));
   }
 
-  async getSpaceIdsByGroupId(groupId: string): Promise<string[]> {
-    const rows = await this.db
+  async getSpaceIdsByGroupId(
+    groupId: string,
+    trx?: KyselyTransaction,
+  ): Promise<string[]> {
+    const rows = await dbOrTx(this.db, trx)
       .selectFrom('spaceMembers')
       .select('spaceId')
       .where('groupId', '=', groupId)

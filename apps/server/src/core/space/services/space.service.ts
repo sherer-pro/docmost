@@ -14,6 +14,10 @@ import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { Space, User } from '@docmost/db/types/entity.types';
 import { UpdateSpaceDto } from '../dto/update-space.dto';
 import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+} from '@docmost/db/membership-invariant';
 import { InjectKysely } from 'nestjs-kysely';
 import { SpaceMemberService } from './space-member.service';
 import { SpaceRole } from '../../../common/helpers/types/permission';
@@ -53,14 +57,12 @@ export class SpaceService {
     authUser: User,
     workspaceId: string,
     createSpaceDto: CreateSpaceDto,
-    trx?: KyselyTransaction,
-  ): Promise<Space> {
-    let space = null;
-
-    await executeTx(
+  ): Promise<Space & { memberCount: number }> {
+    const space = await executeMembershipTx(
       this.db,
+      workspaceId,
       async (trx) => {
-        space = await this.create(
+        const created = await this.create(
           authUser.id,
           workspaceId,
           createSpaceDto,
@@ -69,13 +71,14 @@ export class SpaceService {
 
         await this.spaceMemberService.addUserToSpace(
           authUser.id,
-          space.id,
+          created.id,
           SpaceRole.ADMIN,
           workspaceId,
           trx,
         );
+        await assertSpaceAdminsRemain(trx, workspaceId, [created.id]);
+        return created;
       },
-      trx,
     );
 
     return { ...space, memberCount: 1 };
