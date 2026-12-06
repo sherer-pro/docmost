@@ -8,6 +8,8 @@ import {
   Stack,
   Menu,
   ThemeIcon,
+  UnstyledButton,
+  Button,
 } from "@mantine/core";
 import {
   IconInfoCircle,
@@ -43,11 +45,12 @@ export default function Trash() {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const { cursor, goNext, goPrev } = useCursorPaginate();
-  const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
-  const { data: deletedPages, isLoading } = useDeletedPagesQuery(space?.id, {
+  const spaceQuery = useGetSpaceBySlugQuery(spaceSlug);
+  const trashQuery = useDeletedPagesQuery(spaceQuery.data?.id, {
     cursor,
     limit: 50,
   });
+  const deletedPages = trashQuery.data;
   const restorePageMutation = useRestorePageMutation();
   const deletePageMutation = useDeletePageMutation();
 
@@ -118,8 +121,27 @@ export default function Trash() {
           </Text>
         </Alert>
 
-        {isLoading || !deletedPages ? (
-          <></>
+        {spaceQuery.isError || (trashQuery.isError && !deletedPages) ? (
+          <Group>
+            <Text size="sm" role="alert">
+              {t("Error fetching page data.")}
+            </Text>
+            <Button
+              size="compact-sm"
+              variant="light"
+              onClick={() =>
+                void (spaceQuery.isError
+                  ? spaceQuery.refetch()
+                  : trashQuery.refetch())
+              }
+            >
+              {t("Try again")}
+            </Button>
+          </Group>
+        ) : !deletedPages ? (
+          <Text size="sm" c="dimmed" role="status">
+            {t("Loading...")}
+          </Text>
         ) : hasPages ? (
           <Table.ScrollContainer
             minWidth={500}
@@ -146,26 +168,31 @@ export default function Trash() {
                 {deletedPages.items.map((page) => (
                   <Table.Tr key={page.id}>
                     <Table.Td {...getResponsivePrimaryCellProps(t("Page"))}>
-                      <Group
-                        wrap="nowrap"
-                        style={{ cursor: "pointer" }}
+                      <UnstyledButton
+                        type="button"
+                        aria-haspopup="dialog"
+                        w="100%"
+                        styles={{ root: { outlineOffset: -2 } }}
                         onClick={() => handlePageClick(page)}
                       >
-                        {page.icon || (
-                          <ThemeIcon
-                            variant="transparent"
-                            color="gray"
-                            size={18}
-                          >
-                            <IconFileDescription size={18} />
-                          </ThemeIcon>
-                        )}
-                        <div>
-                          <Text fw={500} size="sm" lineClamp={1}>
+                        <Group component="span" wrap="nowrap">
+                          <span aria-hidden="true">
+                            {page.icon || (
+                              <ThemeIcon
+                                component="span"
+                                variant="transparent"
+                                color="gray"
+                                size={18}
+                              >
+                                <IconFileDescription size={18} />
+                              </ThemeIcon>
+                            )}
+                          </span>
+                          <Text component="span" fw={500} size="sm" lineClamp={1}>
                             {page.title || t("Untitled")}
                           </Text>
-                        </div>
-                      </Group>
+                        </Group>
+                      </UnstyledButton>
                     </Table.Td>
                     <Table.Td {...getResponsiveMetaCellProps(t("Deleted by"))}>
                       <UserInfo user={page.deletedBy} size="sm" />
@@ -229,14 +256,12 @@ export default function Trash() {
         )}
       </Stack>
 
-      {selectedPage && (
-        <TrashPageContentModal
-          opened={modalOpened}
-          onClose={() => setModalOpened(false)}
-          pageTitle={selectedPage.title}
-          pageContent={selectedPage.content}
-        />
-      )}
+      <TrashPageContentModal
+        opened={modalOpened}
+        onClose={() => setModalOpened(false)}
+        pageTitle={selectedPage?.title ?? ""}
+        pageContent={selectedPage?.content}
+      />
     </PageFrame>
   );
 }
