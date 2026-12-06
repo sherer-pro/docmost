@@ -11,6 +11,7 @@ import {
 } from "../support/api";
 import { pageUrl } from "../support/complex-document";
 import { expect, mainEditor, test } from "../support/audit-test";
+import { mockDrawioEditor, saveMockDrawio } from "../support/drawio";
 
 test("saving a copied Draw.io diagram creates a separate attachment", async ({
   page,
@@ -19,6 +20,7 @@ test("saving a copied Draw.io diagram creates a separate attachment", async ({
   const state = await loadAuditState();
   const current = await apiGet<any>(api, "/api/users/me");
   const original = current.user.settings?.preferences ?? {};
+  await mockDrawioEditor(page);
   const auditPage = await createPage(
     api,
     state.spaceId,
@@ -79,20 +81,7 @@ test("saving a copied Draw.io diagram creates a separate attachment", async ({
     });
     await expect(page.locator("iframe.diagrams-iframe")).toBeVisible();
 
-    await page.evaluate(() => {
-      const svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#228be6"/></svg>';
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "https://embed.diagrams.net",
-          data: JSON.stringify({
-            event: "export",
-            data: `data:image/svg+xml;base64,${btoa(svg)}`,
-            message: { parentEvent: "save" },
-          }),
-        }),
-      );
-    });
+    await saveMockDrawio(page);
     await expect(page.locator("iframe.diagrams-iframe")).toHaveCount(0);
 
     let attachmentIds: string[] = [];

@@ -12,6 +12,7 @@ import {
   uploadFixture,
 } from "../support/api";
 import { pageUrl } from "../support/complex-document";
+import { mockDrawioEditor, saveMockDrawio } from "../support/drawio";
 import {
   captureStep,
   expect,
@@ -394,22 +395,10 @@ test("supports keyboard indent, page breaks, tables, slash commands, paste and u
       document.activeElement?.dispatchEvent(pasteEvent);
     }, copiedDrawio);
     await expect(drawioImages).toHaveCount(2);
+    await mockDrawioEditor(page);
     await drawioImages.nth(1).dblclick();
     await expect(page.locator("iframe.diagrams-iframe")).toBeVisible();
-    await page.evaluate(() => {
-      const svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#228be6"/></svg>';
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "https://embed.diagrams.net",
-          data: JSON.stringify({
-            event: "export",
-            data: `data:image/svg+xml;base64,${btoa(svg)}`,
-            message: { parentEvent: "save" },
-          }),
-        }),
-      );
-    });
+    await saveMockDrawio(page);
     await expect(page.locator("iframe.diagrams-iframe")).toHaveCount(0);
     let drawioAttachmentIds: string[] = [];
     await expect

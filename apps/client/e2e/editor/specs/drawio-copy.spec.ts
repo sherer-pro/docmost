@@ -13,6 +13,7 @@ import {
 } from "../support/api";
 import { pageUrl } from "../support/complex-document";
 import { captureStep, expect, mainEditor, test } from "../support/audit-test";
+import { mockDrawioEditor, saveMockDrawio } from "../support/drawio";
 
 test("Draw.io copies detach within and across pages without changing source bytes", async ({
   page,
@@ -21,6 +22,7 @@ test("Draw.io copies detach within and across pages without changing source byte
   const state = await loadAuditState();
   const current = await apiGet<any>(api, "/api/users/me");
   const original = current.user.settings?.preferences ?? {};
+  await mockDrawioEditor(page);
   const pages: any[] = [];
   const nodeIds = async (pageId: string) => {
     const saved = await apiGet<any>(
@@ -41,19 +43,7 @@ test("Draw.io copies detach within and across pages without changing source byte
       .nth(index)
       .dblclick();
     await expect(page.locator("iframe.diagrams-iframe")).toBeVisible();
-    await page.evaluate((value) => {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"><text x="8" y="40">${value}</text></svg>`;
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "https://embed.diagrams.net",
-          data: JSON.stringify({
-            event: "export",
-            data: `data:image/svg+xml;base64,${btoa(svg)}`,
-            message: { parentEvent: "save" },
-          }),
-        }),
-      );
-    }, label);
+    await saveMockDrawio(page, label);
     await expect(page.locator("iframe.diagrams-iframe")).toHaveCount(0);
   };
   try {

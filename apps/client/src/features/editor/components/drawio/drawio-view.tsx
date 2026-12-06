@@ -12,15 +12,9 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { uploadFile } from "@/features/page/services/page-service.ts";
 import { useDisclosure } from "@mantine/hooks";
-import { getDrawioUrl, getFileUrl } from "@/lib/config.ts";
-import {
-  DrawIoEmbed,
-  DrawIoEmbedRef,
-  EventExit,
-  EventSave,
-} from "react-drawio";
+import { getFileUrl } from "@/lib/config.ts";
 import { IAttachment } from "@/features/attachments/types/attachment.types";
-import { decodeBase64ToSvgString, svgStringToFile } from "@/lib/utils";
+import { svgStringToFile } from "@/lib/utils";
 import clsx from "clsx";
 import { IconEdit } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
@@ -34,6 +28,12 @@ import {
 import { ImagePreviewModal } from "@/features/editor/components/common/image-preview-modal";
 import { normalizeBlockWidthMode } from "@docmost/editor-ext";
 import { isDrawioRasterPreview } from "./drawio-raster-preview";
+import { DrawioEditor } from "./drawio-editor";
+import {
+  newDrawioSource,
+  prepareDrawioSvg,
+  readDrawioSource,
+} from "./drawio-file";
 import classes from "./drawio-view.module.css";
 
 export default function DrawioView(props: NodeViewProps) {
@@ -41,8 +41,8 @@ export default function DrawioView(props: NodeViewProps) {
   const { node, updateAttributes, editor, selected } = props;
   const { src, title, width, attachmentId } = node.attrs;
   const widthMode = normalizeBlockWidthMode(node.attrs.widthMode);
-  const drawioRef = useRef<DrawIoEmbedRef>(null);
-  const [initialXML, setInitialXML] = useState<string>("");
+  const opening = useRef(false);
+  const [source, setSource] = useState(newDrawioSource);
   const [opened, { open, close }] = useDisclosure(false);
   const [isPreviewOpened, setIsPreviewOpened] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -61,41 +61,40 @@ export default function DrawioView(props: NodeViewProps) {
   const previewClass = rasterPreview.data ? classes.rasterPreview : undefined;
 
   const handleOpen = async () => {
-    if (!editor.isEditable) {
+    if (!editor.isEditable || opening.current) {
       return;
     }
 
+    opening.current = true;
     try {
+      let diagram = newDrawioSource;
       if (src) {
-        const url = getFileUrl(src);
-        const request = await fetch(url, {
+        const request = await fetch(getFileUrl(src), {
           credentials: "include",
           cache: "no-store",
         });
-        const blob = await request.blob();
-
-        const reader = new FileReader();
-        reader.readAsDataURL(blob);
-        reader.onloadend = () => {
-          const base64data = (reader.result || "") as string;
-          setInitialXML(base64data);
-        };
+        if (!request.ok)
+          throw new Error("Draw.io attachment could not be loaded");
+        diagram = await readDrawioSource(await request.blob());
       }
+      setSource(diagram);
+      open();
     } catch (err) {
       console.error(err);
+      notifications.show({ color: "red", message: t("Failed to update data") });
     } finally {
-      open();
+      opening.current = false;
     }
   };
 
-  const handleSave = async (data: EventSave) => {
+  const handleSave = async (data: string, border: number) => {
     if (isSaving) {
       return;
     }
 
     setIsSaving(true);
     try {
-      const svgString = decodeBase64ToSvgString(data.xml);
+      const svgString = prepareDrawioSvg(data, border);
 
       const fileName = "diagram.drawio.svg";
       const drawioSVGFile = await svgStringToFile(svgString, fileName);
@@ -156,32 +155,14 @@ export default function DrawioView(props: NodeViewProps) {
           <LoadingOverlay visible={isSaving} zIndex={1000} />
           <Modal.Body>
             <div style={{ height: "100vh" }}>
-              <DrawIoEmbed
-                ref={drawioRef}
-                xml={initialXML}
-                baseUrl={getDrawioUrl()}
-                urlParameters={{
-                  ui: computedColorScheme === "light" ? "kennedy" : "dark",
-                  spin: true,
-                  libraries: true,
-                  saveAndExit: true,
-                  noSaveBtn: true,
-                }}
-                onSave={(data: EventSave) => {
-                  // If the save is triggered by another event, then do nothing
-                  if (data.parentEvent !== "save") {
-                    return;
-                  }
-                  void handleSave(data);
-                }}
-                onClose={(data: EventExit) => {
-                  // If the exit is triggered by another event, then do nothing
-                  if (data.parentEvent || isSaving) {
-                    return;
-                  }
-                  close();
-                }}
-              />
+              {opened && (
+                <DrawioEditor
+                  source={source}
+                  dark={computedColorScheme === "dark"}
+                  onSave={handleSave}
+                  onClose={close}
+                />
+              )}
             </div>
           </Modal.Body>
         </Modal.Content>
