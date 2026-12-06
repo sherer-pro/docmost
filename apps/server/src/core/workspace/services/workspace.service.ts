@@ -13,6 +13,11 @@ import { SpaceMemberService } from '../../space/services/space-member.service';
 import { WorkspaceRepo } from '@docmost/db/repos/workspace/workspace.repo';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+  getAffectedAdminSpaceIds,
+} from '@docmost/db/membership-invariant';
 import { InjectKysely } from 'nestjs-kysely';
 import { AuthProvider, User } from '@docmost/db/types/entity.types';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
@@ -477,44 +482,62 @@ export class WorkspaceService {
     userRoleDto: UpdateWorkspaceUserRoleDto,
     workspaceId: string,
   ) {
-    const user = await this.userRepo.findById(userRoleDto.userId, workspaceId);
+    return executeMembershipTx(this.db, workspaceId, async (trx) => {
+      const user = await this.requireWorkspaceMember(
+        userRoleDto.userId,
+        workspaceId,
+        trx,
+      );
+      const newRole = userRoleDto.role.toLowerCase();
 
-    const newRole = userRoleDto.role.toLowerCase();
+      // Only an owner may manage the owner role.
+      if (
+        authUser.role === UserRole.ADMIN &&
+        (newRole === UserRole.OWNER || user.role === UserRole.OWNER)
+      ) {
+        throw new ForbiddenException();
+      }
+      if (user.role === newRole) return user;
 
-    if (!user) {
+      await this.assertOwnerCanBeRemoved(user, workspaceId, trx);
+      await this.userRepo.updateUser(
+        { role: newRole },
+        user.id,
+        workspaceId,
+        trx,
+      );
+    });
+  }
+
+  private async requireWorkspaceMember(
+    userId: string,
+    workspaceId: string,
+    trx: KyselyTransaction,
+  ): Promise<User> {
+    const user = await this.userRepo.findById(userId, workspaceId, { trx });
+    if (!user || user.deletedAt) {
       throw new BadRequestException('Workspace member not found');
     }
+    return user;
+  }
 
-    // prevent ADMIN from managing OWNER role
-    if (
-      (authUser.role === UserRole.ADMIN && newRole === UserRole.OWNER) ||
-      (authUser.role === UserRole.ADMIN && user.role === UserRole.OWNER)
-    ) {
-      throw new ForbiddenException();
-    }
+  private async assertOwnerCanBeRemoved(
+    user: User,
+    workspaceId: string,
+    trx: KyselyTransaction,
+  ): Promise<void> {
+    if (user.role !== UserRole.OWNER || user.deactivatedAt) return;
 
-    if (user.role === newRole) {
-      return user;
-    }
-
-    const workspaceOwnerCount = await this.userRepo.roleCountByWorkspaceId(
+    const ownerCount = await this.userRepo.activeRoleCountByWorkspaceId(
       UserRole.OWNER,
       workspaceId,
+      trx,
     );
-
-    if (user.role === UserRole.OWNER && workspaceOwnerCount === 1) {
+    if (ownerCount <= 1) {
       throw new BadRequestException(
         'There must be at least one workspace owner',
       );
     }
-
-    await this.userRepo.updateUser(
-      {
-        role: newRole,
-      },
-      user.id,
-      workspaceId,
-    );
   }
 
   async generateHostname(
@@ -576,63 +599,54 @@ export class WorkspaceService {
     userId: string,
     workspaceId: string,
   ): Promise<{ success: true }> {
-    const user = await this.userRepo.findById(userId, workspaceId);
+    const deactivated = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const user = await this.requireWorkspaceMember(
+          userId,
+          workspaceId,
+          trx,
+        );
+        if (authUser.id === userId) {
+          throw new BadRequestException('You cannot deactivate yourself');
+        }
+        if (authUser.role === UserRole.ADMIN && user.role === UserRole.OWNER) {
+          throw new BadRequestException(
+            'You cannot deactivate a user with owner role',
+          );
+        }
+        if (user.deactivatedAt) {
+          await this.userRepo.updateUser(
+            { deactivatedAt: null },
+            userId,
+            workspaceId,
+            trx,
+          );
+          return false;
+        }
 
-    if (!user || user.deletedAt) {
-      throw new BadRequestException('Workspace member not found');
-    }
-
-    if (authUser.id === userId) {
-      throw new BadRequestException('You cannot deactivate yourself');
-    }
-
-    if (authUser.role === UserRole.ADMIN && user.role === UserRole.OWNER) {
-      throw new BadRequestException(
-        'You cannot deactivate a user with owner role',
-      );
-    }
-
-    const activeWorkspaceOwnerCount =
-      await this.userRepo.activeRoleCountByWorkspaceId(
-        UserRole.OWNER,
-        workspaceId,
-      );
-
-    if (
-      user.role === UserRole.OWNER &&
-      !user.deactivatedAt &&
-      activeWorkspaceOwnerCount === 1
-    ) {
-      throw new BadRequestException(
-        'There must be at least one workspace owner',
-      );
-    }
-
-    if (user.deactivatedAt) {
-      await this.userRepo.updateUser(
-        {
-          deactivatedAt: null,
-        },
-        userId,
-        workspaceId,
-      );
-
-      return { success: true };
-    }
-
-    await this.userRepo.updateUser(
-      {
-        deactivatedAt: new Date(),
+        await this.assertOwnerCanBeRemoved(user, workspaceId, trx);
+        const spaceIds = await getAffectedAdminSpaceIds(trx, workspaceId, {
+          userId,
+        });
+        await this.userRepo.updateUser(
+          { deactivatedAt: new Date() },
+          userId,
+          workspaceId,
+          trx,
+        );
+        await assertSpaceAdminsRemain(trx, workspaceId, spaceIds);
+        return true;
       },
-      userId,
-      workspaceId,
     );
-
-    this.eventEmitter.emit(EventName.WORKSPACE_MEMBER_DEACTIVATED, {
-      workspaceId,
-      userId,
-      actorId: authUser.id,
-    });
+    if (deactivated) {
+      this.eventEmitter.emit(EventName.WORKSPACE_MEMBER_DEACTIVATED, {
+        workspaceId,
+        userId,
+        actorId: authUser.id,
+      });
+    }
 
     return { success: true };
   }
@@ -642,69 +656,68 @@ export class WorkspaceService {
     userId: string,
     workspaceId: string,
   ): Promise<void> {
-    const user = await this.userRepo.findById(userId, workspaceId);
-
-    if (!user || user.deletedAt) {
-      throw new BadRequestException('Workspace member not found');
-    }
-
-    const workspaceOwnerCount = await this.userRepo.roleCountByWorkspaceId(
-      UserRole.OWNER,
+    const cleanupEnqueued = await executeMembershipTx(
+      this.db,
       workspaceId,
-    );
-
-    if (user.role === UserRole.OWNER && workspaceOwnerCount === 1) {
-      throw new BadRequestException(
-        'There must be at least one workspace owner',
-      );
-    }
-
-    if (authUser.id === userId) {
-      throw new BadRequestException('You cannot delete yourself');
-    }
-
-    if (authUser.role === UserRole.ADMIN && user.role === UserRole.OWNER) {
-      throw new BadRequestException('You cannot delete a user with owner role');
-    }
-
-    if (!this.queueOutboxService) {
-      throw new Error('queue_outbox_unavailable');
-    }
-    const cleanupEnqueued = await executeTx(this.db, async (trx) => {
-      const enqueued =
-        await this.queueOutboxService!.enqueueUserAvatarCleanup(
+      async (trx) => {
+        const user = await this.requireWorkspaceMember(
           userId,
           workspaceId,
           trx,
         );
-      await this.userRepo.updateUser(
-        {
-          name: 'Deleted user',
-          email: v4() + '@deleted.docmost.com',
-          avatarUrl: null,
-          settings: null,
-          deletedAt: new Date(),
-        },
-        userId,
-        workspaceId,
-        trx,
-      );
+        if (authUser.id === userId) {
+          throw new BadRequestException('You cannot delete yourself');
+        }
+        if (authUser.role === UserRole.ADMIN && user.role === UserRole.OWNER) {
+          throw new BadRequestException(
+            'You cannot delete a user with owner role',
+          );
+        }
+        await this.assertOwnerCanBeRemoved(user, workspaceId, trx);
+        const spaceIds = await getAffectedAdminSpaceIds(trx, workspaceId, {
+          userId,
+        });
+        if (!this.queueOutboxService) {
+          throw new Error('queue_outbox_unavailable');
+        }
+        const enqueued = await this.queueOutboxService.enqueueUserAvatarCleanup(
+          userId,
+          workspaceId,
+          trx,
+        );
+        await this.userRepo.updateUser(
+          {
+            name: 'Deleted user',
+            email: v4() + '@deleted.docmost.com',
+            avatarUrl: null,
+            settings: null,
+            deletedAt: new Date(),
+          },
+          userId,
+          workspaceId,
+          trx,
+        );
+        await assertSpaceAdminsRemain(trx, workspaceId, spaceIds);
 
-      await trx.deleteFrom('groupUsers').where('userId', '=', userId).execute();
-      await trx
-        .deleteFrom('spaceMembers')
-        .where('userId', '=', userId)
-        .execute();
-      await trx
-        .deleteFrom('authAccounts')
-        .where('userId', '=', userId)
-        .execute();
+        await trx
+          .deleteFrom('groupUsers')
+          .where('userId', '=', userId)
+          .execute();
+        await trx
+          .deleteFrom('spaceMembers')
+          .where('userId', '=', userId)
+          .execute();
+        await trx
+          .deleteFrom('authAccounts')
+          .where('userId', '=', userId)
+          .execute();
 
-      await this.watcherRepo.deleteByUserAndWorkspace(userId, workspaceId, {
-        trx,
-      });
-      return enqueued;
-    });
+        await this.watcherRepo.deleteByUserAndWorkspace(userId, workspaceId, {
+          trx,
+        });
+        return enqueued;
+      },
+    );
 
     await this.eventEmitter.emitAsync(EventName.AUTHORIZATION_CHANGED, {
       workspaceId,

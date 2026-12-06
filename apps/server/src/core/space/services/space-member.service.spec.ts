@@ -1,10 +1,11 @@
 import { SpaceMemberService } from './space-member.service';
 import { SpaceRole } from '../../../common/helpers/types/permission';
-import { executeTx } from '@docmost/db/utils';
+import { executeMembershipTx } from '@docmost/db/membership-invariant';
 import { EventName } from '../../../common/events/event.contants';
 
-jest.mock('@docmost/db/utils', () => ({
-  executeTx: jest.fn(),
+jest.mock('@docmost/db/membership-invariant', () => ({
+  executeMembershipTx: jest.fn(),
+  assertSpaceAdminsRemain: jest.fn(),
 }));
 
 describe('SpaceMemberService', () => {
@@ -15,6 +16,8 @@ describe('SpaceMemberService', () => {
     const spaceMemberRepo = {
       getSpaceMemberByTypeId: jest.fn().mockResolvedValue({
         id: 'member-id',
+        spaceId: 'space-id',
+        userId: 'user-id',
         role: SpaceRole.WRITER,
       }),
       removeSpaceMemberById: jest.fn().mockResolvedValue(undefined),
@@ -42,8 +45,8 @@ describe('SpaceMemberService', () => {
       eventEmitter as any,
     );
 
-    (executeTx as jest.Mock).mockImplementation(async (_db, handler) =>
-      handler(fakeTrx),
+    (executeMembershipTx as jest.Mock).mockImplementation(
+      async (_db, _workspaceId, handler) => handler(fakeTrx),
     );
 
     await service.removeMemberFromSpace(
@@ -54,7 +57,11 @@ describe('SpaceMemberService', () => {
       'workspace-id',
     );
 
-    expect(executeTx).toHaveBeenCalledWith(fakeDb, expect.any(Function));
+    expect(executeMembershipTx).toHaveBeenCalledWith(
+      fakeDb,
+      'workspace-id',
+      expect.any(Function),
+    );
 
     expect(spaceMemberRepo.removeSpaceMemberById).toHaveBeenCalledWith(
       'member-id',

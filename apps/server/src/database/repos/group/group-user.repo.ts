@@ -151,8 +151,11 @@ export class GroupUserRepo {
     );
   }
 
-  async getUserIdsByGroupId(groupId: string): Promise<string[]> {
-    const rows = await this.db
+  async getUserIdsByGroupId(
+    groupId: string,
+    trx?: KyselyTransaction,
+  ): Promise<string[]> {
+    const rows = await dbOrTx(this.db, trx)
       .selectFrom('groupUsers')
       .select('userId')
       .where('groupId', '=', groupId)

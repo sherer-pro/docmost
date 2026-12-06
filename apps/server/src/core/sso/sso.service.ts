@@ -42,6 +42,11 @@ import { DOMParser } from '@xmldom/xmldom';
 import { Client as LdapClient, Entry as LdapEntry } from 'ldapts';
 import { FastifyRequest } from 'fastify';
 import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+  getAffectedAdminSpaceIds,
+} from '@docmost/db/membership-invariant';
 import { sql } from 'kysely';
 import { isEmail } from 'class-validator';
 import {
@@ -65,6 +70,7 @@ import { AuthCookieService } from '../../common/security/auth-cookie.service';
 import { JwtPayload, JwtType } from '../auth/dto/jwt-payload';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../common/events/event.contants';
+import { SsoGroupRevocationRelay } from '../../integrations/redis/sso-group-revocation-relay';
 
 const REDACTED_SECRET = '********';
 const SSO_STATE_TTL_MS = 10 * 60 * 1000;
@@ -131,6 +137,7 @@ export class SsoService {
     private readonly spacePolicy: SpacePolicyService,
     private readonly assuranceService: AuthenticationAssuranceService,
     private readonly tokenService: TokenService,
+    private readonly revocationRelay: SsoGroupRevocationRelay,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -179,78 +186,86 @@ export class SsoService {
   }
 
   async updateProvider(dto: UpdateSsoProviderDto, workspaceId: string) {
-    const result = await executeTx(this.db, async (trx) => {
-      const current = await this.requireProvider(
-        dto.providerId,
-        workspaceId,
-        trx,
-      );
-      const { providerId: _, ...input } = dto;
-      const updates: Record<string, unknown> = {
-        ...input,
-        updatedAt: new Date(),
-      };
+    const result = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const current = await this.requireProvider(
+          dto.providerId,
+          workspaceId,
+          trx,
+        );
+        const { providerId: _, ...input } = dto;
+        const updates: Record<string, unknown> = {
+          ...input,
+          updatedAt: new Date(),
+        };
 
-      if (
-        input.oidcClientSecret === REDACTED_SECRET ||
-        input.oidcClientSecret === ''
-      ) {
-        delete updates.oidcClientSecret;
-      } else if (input.oidcClientSecret) {
-        updates.oidcClientSecret = this.encryptSecret(input.oidcClientSecret);
-      }
+        if (
+          input.oidcClientSecret === REDACTED_SECRET ||
+          input.oidcClientSecret === ''
+        ) {
+          delete updates.oidcClientSecret;
+        } else if (input.oidcClientSecret) {
+          updates.oidcClientSecret = this.encryptSecret(input.oidcClientSecret);
+        }
 
-      if (
-        input.ldapBindPassword === REDACTED_SECRET ||
-        input.ldapBindPassword === ''
-      ) {
-        delete updates.ldapBindPassword;
-      } else if (input.ldapBindPassword) {
-        updates.ldapBindPassword = this.encryptSecret(input.ldapBindPassword);
-      }
+        if (
+          input.ldapBindPassword === REDACTED_SECRET ||
+          input.ldapBindPassword === ''
+        ) {
+          delete updates.ldapBindPassword;
+        } else if (input.ldapBindPassword) {
+          updates.ldapBindPassword = this.encryptSecret(input.ldapBindPassword);
+        }
 
-      const candidate = { ...current, ...updates } as AuthProvider;
-      if (candidate.isEnabled) {
-        this.validateProviderConfiguration(candidate);
-        await this.validateProviderEndpoints(candidate);
-      }
+        const candidate = { ...current, ...updates } as AuthProvider;
+        if (candidate.isEnabled) {
+          this.validateProviderConfiguration(candidate);
+          await this.validateProviderEndpoints(candidate);
+        }
 
-      // Any change to how the provider talks to the identity provider makes an
-      // earlier verification meaningless, so it has to be tested again.
-      const invalidatesVerification = SECURITY_CRITICAL_PROVIDER_FIELDS.some(
-        (field) =>
-          field in updates &&
-          String(JSON.stringify(updates[field] ?? null)) !==
-            String(JSON.stringify(current[field] ?? null)),
-      );
+        // Any change to how the provider talks to the identity provider makes an
+        // earlier verification meaningless, so it has to be tested again.
+        const invalidatesVerification = SECURITY_CRITICAL_PROVIDER_FIELDS.some(
+          (field) =>
+            field in updates &&
+            String(JSON.stringify(updates[field] ?? null)) !==
+              String(JSON.stringify(current[field] ?? null)),
+        );
 
-      if (invalidatesVerification) {
-        updates.verifiedAt = null;
-        updates.lastSuccessfulLoginAt = null;
-        updates.lastErrorCode = null;
-      }
+        if (invalidatesVerification) {
+          updates.verifiedAt = null;
+          updates.lastSuccessfulLoginAt = null;
+          updates.lastErrorCode = null;
+        }
 
-      if (
-        current.isEnabled &&
-        (input.isEnabled === false || invalidatesVerification)
-      ) {
-        await this.assertSsoWillRemainAvailable(workspaceId, current.id, trx);
-      }
+        if (
+          current.isEnabled &&
+          (input.isEnabled === false || invalidatesVerification)
+        ) {
+          await this.assertSsoWillRemainAvailable(workspaceId, current.id, trx);
+        }
 
-      const provider = await trx
-        .updateTable('authProviders')
-        .set(updates)
-        .where('id', '=', current.id)
-        .where('workspaceId', '=', workspaceId)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+        const provider = await trx
+          .updateTable('authProviders')
+          .set(updates)
+          .where('id', '=', current.id)
+          .where('workspaceId', '=', workspaceId)
+          .returningAll()
+          .executeTakeFirstOrThrow();
 
-      if (input.isEnabled === false || input.groupSync === false) {
-        await this.removeProviderGroupMemberships(provider.id, trx);
-      }
+        if (input.isEnabled === false || input.groupSync === false) {
+          await this.removeProviderGroupMemberships(
+            provider.id,
+            workspaceId,
+            trx,
+          );
+        }
 
-      return this.sanitizeProvider(provider);
-    });
+        return this.sanitizeProvider(provider);
+      },
+    );
     if (dto.isEnabled === false || dto.groupSync === false) {
       await this.emitAuthorizationChanged(workspaceId);
     }
@@ -258,7 +273,7 @@ export class SsoService {
   }
 
   async deleteProvider(providerId: string, workspaceId: string) {
-    await executeTx(this.db, async (trx) => {
+    await executeMembershipTx(this.db, workspaceId, async (trx) => {
       const provider = await this.requireProvider(providerId, workspaceId, trx);
       if (provider.isEnabled) {
         await this.assertSsoWillRemainAvailable(workspaceId, provider.id, trx);
@@ -275,7 +290,7 @@ export class SsoService {
         .where('workspaceId', '=', workspaceId)
         .execute();
 
-      await this.removeProviderGroupMemberships(provider.id, trx);
+      await this.removeProviderGroupMemberships(provider.id, workspaceId, trx);
     });
     await this.emitAuthorizationChanged(workspaceId);
   }
@@ -330,73 +345,77 @@ export class SsoService {
   }
 
   async updateGroupMapping(dto: UpdateSsoGroupMappingDto, workspaceId: string) {
-    const result = await executeTx(this.db, async (trx) => {
-      const mapping = await this.requireGroupMapping(
-        dto.mappingId,
-        workspaceId,
-        trx,
-      );
+    const result = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const mapping = await this.requireGroupMapping(
+          dto.mappingId,
+          workspaceId,
+          trx,
+        );
 
-      if (
-        dto.externalGroupId &&
-        dto.externalGroupId !== mapping.externalGroupId
-      ) {
-        const duplicate = await trx
-          .selectFrom('authProviderGroupMappings')
-          .select('id')
-          .where('authProviderId', '=', mapping.authProviderId)
-          .where('externalGroupId', '=', dto.externalGroupId)
-          .where('id', '!=', mapping.id)
-          .executeTakeFirst();
-        if (duplicate) {
-          throw new BadRequestException(
-            'This external group is already mapped for the provider',
-          );
+        if (
+          dto.externalGroupId &&
+          dto.externalGroupId !== mapping.externalGroupId
+        ) {
+          const duplicate = await trx
+            .selectFrom('authProviderGroupMappings')
+            .select('id')
+            .where('authProviderId', '=', mapping.authProviderId)
+            .where('externalGroupId', '=', dto.externalGroupId)
+            .where('id', '!=', mapping.id)
+            .executeTakeFirst();
+          if (duplicate) {
+            throw new BadRequestException(
+              'This external group is already mapped for the provider',
+            );
+          }
         }
-      }
 
-      const changesMappingSource = Boolean(
-        (dto.externalGroupId &&
-          dto.externalGroupId !== mapping.externalGroupId) ||
-          (dto.groupId && dto.groupId !== mapping.groupId),
-      );
+        const changesMappingSource = Boolean(
+          (dto.externalGroupId &&
+            dto.externalGroupId !== mapping.externalGroupId) ||
+            (dto.groupId && dto.groupId !== mapping.groupId),
+        );
 
-      if (dto.groupId && dto.groupId !== mapping.groupId) {
-        await this.requireWorkspaceGroup(dto.groupId, workspaceId, trx);
-      }
-      if (changesMappingSource) {
-        // The previous mapping is no longer authoritative. Revoke its owned
-        // memberships immediately; the next successful login applies the new
-        // mapping.
-        await this.releaseMappedGroupMemberships(mapping, trx);
-      }
+        if (dto.groupId && dto.groupId !== mapping.groupId) {
+          await this.requireWorkspaceGroup(dto.groupId, workspaceId, trx);
+        }
+        if (changesMappingSource) {
+          // The previous mapping is no longer authoritative. Revoke its owned
+          // memberships immediately; the next successful login applies the new
+          // mapping.
+          await this.releaseMappedGroupMemberships(mapping, workspaceId, trx);
+        }
 
-      return trx
-        .updateTable('authProviderGroupMappings')
-        .set({
-          ...(dto.externalGroupId
-            ? { externalGroupId: dto.externalGroupId }
-            : {}),
-          ...(dto.groupId ? { groupId: dto.groupId } : {}),
-          updatedAt: new Date(),
-        })
-        .where('id', '=', mapping.id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
-    });
+        return trx
+          .updateTable('authProviderGroupMappings')
+          .set({
+            ...(dto.externalGroupId
+              ? { externalGroupId: dto.externalGroupId }
+              : {}),
+            ...(dto.groupId ? { groupId: dto.groupId } : {}),
+            updatedAt: new Date(),
+          })
+          .where('id', '=', mapping.id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      },
+    );
     await this.emitAuthorizationChanged(workspaceId);
     return result;
   }
 
   async deleteGroupMapping(mappingId: string, workspaceId: string) {
-    await executeTx(this.db, async (trx) => {
+    await executeMembershipTx(this.db, workspaceId, async (trx) => {
       const mapping = await this.requireGroupMapping(
         mappingId,
         workspaceId,
         trx,
       );
 
-      await this.releaseMappedGroupMemberships(mapping, trx);
+      await this.releaseMappedGroupMemberships(mapping, workspaceId, trx);
       await trx
         .deleteFrom('authProviderGroupMappings')
         .where('id', '=', mapping.id)
@@ -462,6 +481,7 @@ export class SsoService {
 
   private async releaseMappedGroupMemberships(
     mapping: { authProviderId: string; groupId: string },
+    workspaceId: string,
     trx: KyselyTransaction,
   ) {
     const memberships = await trx
@@ -473,7 +493,7 @@ export class SsoService {
       .execute();
 
     for (const membership of memberships) {
-      await this.releaseProviderGroupMembership(membership, trx);
+      await this.releaseProviderGroupMembership(membership, trx, workspaceId);
     }
   }
 
@@ -750,6 +770,9 @@ export class SsoService {
     context: Pick<SsoLoginContext, 'spaceId' | 'returnTo'> = {},
   ): Promise<SsoAuthenticationResult> {
     const user = await this.resolveIdentity(provider, workspace, identity);
+    if (provider.groupSync && identity.groupsProvided) {
+      await this.syncGroups(provider, user, identity.groups);
+    }
 
     let enforceMfa = Boolean(workspace.enforceMfa);
     if (context.spaceId) {
@@ -765,10 +788,6 @@ export class SsoService {
     }
 
     await this.recordSuccessfulLogin(provider);
-
-    if (provider.groupSync && identity.groupsProvided) {
-      await this.syncGroups(provider, user, identity.groups);
-    }
 
     const loginToken = await this.mfaService.issueLoginTokenForUser(
       user,
@@ -810,6 +829,9 @@ export class SsoService {
       identity,
       loginState.userId,
     );
+    if (provider.groupSync && identity.groupsProvided) {
+      await this.syncGroups(provider, user, identity.groups);
+    }
 
     if (loginState.spaceId) {
       const target = await this.spacePolicy.resolveAccessibleSpace(
@@ -823,10 +845,6 @@ export class SsoService {
     }
 
     await this.recordSuccessfulLogin(provider);
-
-    if (provider.groupSync && identity.groupsProvided) {
-      await this.syncGroups(provider, user, identity.groups);
-    }
 
     await this.assuranceService.markSsoVerified(
       loginState.sessionId,
@@ -1329,13 +1347,16 @@ export class SsoService {
   ) {
     const { groups, completeSnapshot } =
       this.prepareGroupSyncSnapshot(externalGroups);
+    const { workspaceId } = provider;
 
-    await executeTx(this.db, async (trx) => {
+    const sync = executeMembershipTx(this.db, workspaceId, async (trx) => {
       const currentProvider = await trx
         .selectFrom('authProviders')
         .select(['isEnabled', 'groupSync', 'deletedAt'])
         .where('id', '=', provider.id)
-        .where('workspaceId', '=', provider.workspaceId)
+        .where('workspaceId', '=', workspaceId)
+        .where('updatedAt', '=', provider.updatedAt)
+        .where('verifiedAt', 'is not', null)
         .forShare()
         .executeTakeFirst();
       if (
@@ -1343,14 +1364,8 @@ export class SsoService {
         !currentProvider.groupSync ||
         currentProvider.deletedAt
       ) {
-        return;
+        return false;
       }
-
-      await sql`
-        select pg_advisory_xact_lock(
-          hashtextextended(${`sso-groups:${user.id}`}, 0)
-        )
-      `.execute(trx);
 
       const mappings = await trx
         .selectFrom('authProviderGroupMappings')
@@ -1414,23 +1429,35 @@ export class SsoService {
         .where('userId', '=', user.id)
         .execute();
       if (!completeSnapshot) {
-        return;
+        return false;
       }
       const staleMemberships = trackedMemberships.filter(
         (membership) => !activeGroupIds.has(membership.groupId),
       );
 
+      let revoked = false;
       for (const staleMembership of staleMemberships) {
-        await this.releaseProviderGroupMembership(
+        // A complete IdP snapshot revokes provider-owned access. Workspace
+        // owners can appoint a new space admin through regular membership APIs.
+        const removed = await this.releaseProviderGroupMembership(
           {
             ...staleMembership,
             userId: user.id,
           },
           trx,
         );
+        revoked ||= removed;
       }
+      return revoked;
     });
-    await this.emitAuthorizationChanged(provider.workspaceId);
+    if (await sync) {
+      await this.revocationRelay.notify({
+        workspaceId,
+        userId: user.id,
+      });
+    } else {
+      await this.emitAuthorizationChanged(workspaceId);
+    }
   }
 
   private async emitAuthorizationChanged(workspaceId: string): Promise<void> {
@@ -1441,34 +1468,19 @@ export class SsoService {
 
   private async removeProviderGroupMemberships(
     providerId: string,
+    workspaceId: string,
     trx: KyselyTransaction,
   ) {
-    const userRows = await trx
+    const memberships = await trx
       .selectFrom('authProviderGroupMemberships')
-      .select('userId')
-      .distinct()
+      .select(['id', 'userId', 'groupId', 'ownsGroupMembership'])
       .where('authProviderId', '=', providerId)
       .orderBy('userId', 'asc')
+      .orderBy('groupId', 'asc')
       .execute();
 
-    for (const { userId } of userRows) {
-      await sql`
-        select pg_advisory_xact_lock(
-          hashtextextended(${`sso-groups:${userId}`}, 0)
-        )
-      `.execute(trx);
-
-      const memberships = await trx
-        .selectFrom('authProviderGroupMemberships')
-        .select(['id', 'userId', 'groupId', 'ownsGroupMembership'])
-        .where('authProviderId', '=', providerId)
-        .where('userId', '=', userId)
-        .orderBy('groupId', 'asc')
-        .execute();
-
-      for (const membership of memberships) {
-        await this.releaseProviderGroupMembership(membership, trx);
-      }
+    for (const membership of memberships) {
+      await this.releaseProviderGroupMembership(membership, trx, workspaceId);
     }
   }
 
@@ -1480,14 +1492,15 @@ export class SsoService {
       ownsGroupMembership: boolean;
     },
     trx: KyselyTransaction,
-  ) {
+    protectLastAdminInWorkspace?: string,
+  ): Promise<boolean> {
     await trx
       .deleteFrom('authProviderGroupMemberships')
       .where('id', '=', membership.id)
       .execute();
 
     if (!membership.ownsGroupMembership) {
-      return;
+      return false;
     }
 
     const successor = await trx
@@ -1512,33 +1525,40 @@ export class SsoService {
         .set({ ownsGroupMembership: true, updatedAt: new Date() })
         .where('id', '=', successor.id)
         .execute();
-      return;
+      return false;
     }
 
-    await trx
+    const spaceIds = protectLastAdminInWorkspace
+      ? await getAffectedAdminSpaceIds(trx, protectLastAdminInWorkspace, {
+          userId: membership.userId,
+          groupId: membership.groupId,
+        })
+      : [];
+    const removed = await trx
       .deleteFrom('groupUsers')
       .where('userId', '=', membership.userId)
       .where('groupId', '=', membership.groupId)
-      .execute();
+      .returning('id')
+      .executeTakeFirst();
+    if (spaceIds.length) {
+      await assertSpaceAdminsRemain(trx, protectLastAdminInWorkspace, spaceIds);
+    }
+    return Boolean(removed);
   }
 
   private prepareGroupSyncSnapshot(
     externalGroups: Array<{ id: string; name: string }>,
   ) {
-    const normalizedGroups = externalGroups
-      .map((group) => ({
-        id: group.id.trim(),
-        name: group.name.trim().slice(0, 100),
-      }))
-      .filter((group) => group.id && group.name);
     const uniqueGroups = new Map<string, { id: string; name: string }>();
     let completeSnapshot = true;
-    for (const group of normalizedGroups) {
-      if (group.id.length > MAX_EXTERNAL_IDENTIFIER_LENGTH) {
+    for (const group of externalGroups) {
+      const id = group.id.trim();
+      const name = group.name.trim().slice(0, 100);
+      if (!id || !name || id.length > MAX_EXTERNAL_IDENTIFIER_LENGTH) {
         completeSnapshot = false;
         continue;
       }
-      uniqueGroups.set(group.id, group);
+      uniqueGroups.set(id, { id, name });
     }
     const sortedGroups = [...uniqueGroups.values()].sort((left, right) =>
       left.id.localeCompare(right.id),
@@ -1761,6 +1781,11 @@ export class SsoService {
     }
 
     const groupValues = this.ldapValues(entry[attributes.groups]);
+    const hasRangedGroups = Object.keys(entry).some((attribute) =>
+      attribute
+        .toLowerCase()
+        .startsWith(`${attributes.groups.toLowerCase()};range=`),
+    );
     return {
       providerUserId,
       email: normalizedEmail,
@@ -1768,7 +1793,7 @@ export class SsoService {
       name:
         this.ldapValue(entry[attributes.name])?.trim().slice(0, 50) ||
         undefined,
-      groupsProvided: true,
+      groupsProvided: !hasRangedGroups,
       groups: groupValues.map((group) => ({
         id: group,
         name: this.ldapGroupName(group),
@@ -2331,24 +2356,29 @@ export class SsoService {
     const claimName = claimNames.find((name) =>
       Object.prototype.hasOwnProperty.call(identity, name),
     );
-    if (!claimName) {
+    const raw = claimName ? identity[claimName] : undefined;
+    const values = (Array.isArray(raw) ? raw : [raw]).map((value) =>
+      this.valueAsString(value)?.trim(),
+    );
+    if (
+      !claimName ||
+      identity.hasgroups === true ||
+      identity.hasgroups === 'true' ||
+      claimNames.some((name) =>
+        Object.prototype.hasOwnProperty.call(identity._claim_names ?? {}, name),
+      ) ||
+      values.some((value) => !value)
+    ) {
       return { provided: false, groups: [] };
     }
 
     return {
       provided: true,
-      groups: this.valuesAsStrings(identity[claimName]).map((group) => ({
+      groups: values.map((group) => ({
         id: group,
         name: group,
       })),
     };
-  }
-
-  private valuesAsStrings(value: unknown): string[] {
-    const values = Array.isArray(value) ? value : value ? [value] : [];
-    return values
-      .map((item) => this.valueAsString(item)?.trim())
-      .filter((item): item is string => Boolean(item));
   }
 
   private valueAsString(value: unknown): string | null {

@@ -10,7 +10,11 @@ import { InjectKysely } from 'nestjs-kysely';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
 import { SpaceMemberRepo } from '@docmost/db/repos/space/space-member.repo';
 import { UserRepo } from '@docmost/db/repos/user/user.repo';
-import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+  getAffectedAdminSpaceIds,
+} from '@docmost/db/membership-invariant';
 import { WatcherRepo } from '@docmost/db/repos/watcher/watcher.repo';
 import { User } from '@docmost/db/types/entity.types';
 import { UserRole } from '../../../common/helpers/types/permission';
@@ -106,37 +110,38 @@ export class GroupUserService {
     groupId: string,
     workspaceId: string,
   ): Promise<void> {
-    const group = await this.groupRepo.findByIdOrThrow(
-      groupId,
-      workspaceId,
-    );
-
-    const user = await this.userRepo.findById(userId, workspaceId);
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    if (group.isDefault) {
-      throw new BadRequestException(
-        'You cannot remove users from a default group',
+    await executeMembershipTx(this.db, workspaceId, async (trx) => {
+      const group = await this.groupRepo.findByIdOrThrow(groupId, workspaceId, {
+        trx,
+      });
+      const user = await this.userRepo.findById(userId, workspaceId, { trx });
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+      if (group.isDefault) {
+        throw new BadRequestException(
+          'You cannot remove users from a default group',
+        );
+      }
+      const groupUser = await this.groupUserRepo.getGroupUserById(
+        userId,
+        groupId,
+        trx,
       );
-    }
+      if (!groupUser) {
+        throw new BadRequestException('Group member not found');
+      }
 
-    const groupUser = await this.groupUserRepo.getGroupUserById(
-      userId,
-      groupId,
-    );
-
-    if (!groupUser) {
-      throw new BadRequestException('Group member not found');
-    }
-
-    const spaceIds = await this.spaceMemberRepo.getSpaceIdsByGroupId(groupId);
-
-    // TODO: use queue instead
-    await executeTx(this.db, async (trx) => {
+      const spaceIds = await this.spaceMemberRepo.getSpaceIdsByGroupId(
+        groupId,
+        trx,
+      );
+      const adminSpaceIds = await getAffectedAdminSpaceIds(trx, workspaceId, {
+        groupId,
+        userId,
+      });
       await this.groupUserRepo.delete(userId, groupId, { trx });
+      await assertSpaceAdminsRemain(trx, workspaceId, adminSpaceIds);
 
       await this.watcherRepo.deleteByUsersWithoutSpacesAccess(
         [userId],

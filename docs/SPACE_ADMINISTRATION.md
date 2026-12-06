@@ -47,6 +47,48 @@ Workspace general settings contain workspace identity and page-history
 retention. Their scope is explained next to the controls. Template management
 belongs to each space.
 
+## Active owners and space administrators
+
+A workspace keeps at least one active owner. Manual membership and account
+changes preserve the last active space Admin in each affected space, including
+archived spaces. Only direct assignments and assignments through active groups
+in the same workspace satisfy that check.
+
+Membership and account operations that could remove the last grant acquire one
+transaction-scoped advisory lock per workspace before reading memberships or
+locking rows. The transaction uses PostgreSQL READ COMMITTED, so a waiter checks
+the previous holder's committed state. The guard preserves healthy spaces and
+allows grants that repair existing gaps. Direct database writes can bypass it.
+Account activity here means local account state. Login availability, MFA and
+SSO access are governed separately.
+
+A complete group snapshot from the current verified identity provider revokes
+its own stale memberships, even if a space loses its last explicit Admin.
+Independent grants retain their effect. The workspace owner can appoint an
+active replacement from the space Members settings using existing management
+permissions. Normal MFA and SSO policies still apply. Changes to group
+mappings or provider configuration made by an administrator still require
+appointing a replacement first if the change would remove the last Admin.
+
+The revocation takes effect in PostgreSQL before the target-space access check
+for login or step-up. Existing account sessions can still use their remaining
+permissions. API requests resolve current access and the revocation notification
+refreshes live API sockets and collaboration connections through Redis. A
+collaboration connection closes if it loses read access, or becomes read-only
+if it loses write access. Delivery to open sockets depends on Redis. The next
+collaboration message or connection also rechecks persisted access.
+
+Before upgrading, check that each workspace has an active owner who can sign
+in and manage its spaces. Repair existing gaps in owner and space Admin
+assignments. An independent space Admin lets space-level administration
+continue through IdP membership changes.
+
+The change requires no schema migration. Drain old API instances and in-flight
+membership writes before re-enabling those operations on the new version. Run
+the updated collaboration process alongside the updated API and ensure Redis
+pub/sub permissions include `docmost:auth:sso-group-revoked:v1`. All writers
+must follow the lock protocol. Apply the same drain during rollback.
+
 ## Template policy transition
 
 The template decision chain is `PAGE_TEMPLATES_ENABLED` on the server, local
@@ -103,3 +145,13 @@ local database whose name ends in `_test`. Set
 It creates and removes its own uniquely named schema. It covers filters,
 pagination, role projections, MFA/SSO, atomic rollback, migration combinations,
 content preservation, and refusal of unsafe rollback.
+
+The membership invariant suite applies the current migrations to its own
+schema in a disposable local PostgreSQL database ending in `_test`. Set
+`MEMBERSHIP_INVARIANT_TEST_DATABASE_URL`, build `@docmost/api-contract`, and run
+`corepack pnpm --filter ./apps/server test:e2e --runInBand membership-invariant.e2e-spec.ts`.
+It verifies ownership and space Admin transfers, rollback of manual SSO
+changes, and competing membership operations on separate database connections.
+Set `MEMBERSHIP_INVARIANT_TEST_REDIS_URL` to an isolated loopback Redis to also
+exercise authoritative SSO revocation with existing login sessions and live
+collaboration connections.

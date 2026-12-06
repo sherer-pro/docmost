@@ -16,7 +16,11 @@ import { Group, InsertableGroup, User } from '@docmost/db/types/entity.types';
 import { CursorPaginationResult } from '@docmost/db/pagination/cursor-pagination';
 import { GroupUserService } from './group-user.service';
 import { WatcherRepo } from '@docmost/db/repos/watcher/watcher.repo';
-import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+  getAffectedAdminSpaceIds,
+} from '@docmost/db/membership-invariant';
 import { InjectKysely } from 'nestjs-kysely';
 import { UserRole } from '../../../common/helpers/types/permission';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -162,26 +166,42 @@ export class GroupService {
   }
 
   async deleteGroup(groupId: string, workspaceId: string): Promise<void> {
-    const group = await this.groupRepo.findByIdOrThrow(groupId, workspaceId);
-    if (group.isDefault) {
-      throw new BadRequestException('You cannot delete a default group');
-    }
+    const userIds = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const group = await this.groupRepo.findByIdOrThrow(
+          groupId,
+          workspaceId,
+          {
+            trx,
+          },
+        );
+        if (group.isDefault) {
+          throw new BadRequestException('You cannot delete a default group');
+        }
 
-    const [userIds, spaceIds] = await Promise.all([
-      this.groupUserRepo.getUserIdsByGroupId(groupId),
-      this.spaceMemberRepo.getSpaceIdsByGroupId(groupId),
-    ]);
-
-    // TODO: use queue instead
-    await executeTx(this.db, async (trx) => {
-      await this.groupRepo.delete(groupId, workspaceId, { trx });
-
-      await this.watcherRepo.deleteByUsersWithoutSpacesAccess(
-        userIds,
-        spaceIds,
-        { trx },
-      );
-    });
+        const userIds = await this.groupUserRepo.getUserIdsByGroupId(
+          groupId,
+          trx,
+        );
+        const spaceIds = await this.spaceMemberRepo.getSpaceIdsByGroupId(
+          groupId,
+          trx,
+        );
+        const adminSpaceIds = await getAffectedAdminSpaceIds(trx, workspaceId, {
+          groupId,
+        });
+        await this.groupRepo.delete(groupId, workspaceId, { trx });
+        await assertSpaceAdminsRemain(trx, workspaceId, adminSpaceIds);
+        await this.watcherRepo.deleteByUsersWithoutSpacesAccess(
+          userIds,
+          spaceIds,
+          { trx },
+        );
+        return userIds;
+      },
+    );
     await this.emitAccessChanged(workspaceId, userIds);
   }
 

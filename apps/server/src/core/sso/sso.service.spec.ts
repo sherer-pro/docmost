@@ -7,6 +7,13 @@ import {
 import { SsoService } from './sso.service';
 import { isEnforcementReadyProvider } from './sso-provider.util';
 
+jest.mock('@docmost/db/membership-invariant', () => ({
+  executeMembershipTx: (db, _workspaceId, mutate) =>
+    db.transaction().execute(mutate),
+  getAffectedAdminSpaceIds: jest.fn().mockResolvedValue([]),
+  assertSpaceAdminsRemain: jest.fn(),
+}));
+
 describe('SsoService security helpers', () => {
   const appSecret = 'very-strong-app-secret-for-sso-tests';
 
@@ -34,7 +41,31 @@ describe('SsoService security helpers', () => {
       {} as any,
       (overrides.assuranceService ?? {}) as any,
       (overrides.tokenService ?? {}) as any,
+      { notify: jest.fn() } as any,
     );
+
+  it.each([
+    {},
+    { groups: null },
+    { groups: ['admins', {}] },
+    { groups: [], hasgroups: true },
+    { groups: [], _claim_names: { groups: 'src1' } },
+  ])(
+    'does not use missing or partial group claims as a revocation snapshot',
+    (claim) => {
+      expect(createService()['extractGroups'](claim)).toEqual({
+        provided: false,
+        groups: [],
+      });
+    },
+  );
+
+  it('accepts an explicit empty group snapshot', () => {
+    expect(createService()['extractGroups']({ groups: [] })).toEqual({
+      provided: true,
+      groups: [],
+    });
+  });
 
   it('requires an endpoint-policy-approved alternative provider for enforced SSO', async () => {
     const provider = {
@@ -818,6 +849,7 @@ describe('SsoService security helpers', () => {
         ownsGroupMembership: true,
       },
       trx,
+      'workspace-id',
     );
 
     expect(deletedTables).toEqual(['authProviderGroupMemberships']);
@@ -853,6 +885,7 @@ describe('SsoService security helpers', () => {
         ownsGroupMembership: false,
       },
       trx,
+      'workspace-id',
     );
 
     expect(deletedTables).toEqual(['authProviderGroupMemberships']);
@@ -861,12 +894,6 @@ describe('SsoService security helpers', () => {
   it('never maps an external group that no administrator configured', async () => {
     const groupUserInserts: unknown[] = [];
     const trx: any = {
-      // Minimal executor so the advisory-lock raw query can run against the mock.
-      getExecutor: () => ({
-        transformQuery: (node: unknown) => node,
-        compileQuery: () => ({ sql: '', parameters: [] }),
-        executeQuery: async () => ({ rows: [] }),
-      }),
       selectFrom: jest.fn((table: string) => {
         const query: any = {
           select: jest.fn(() => query),
@@ -977,7 +1004,7 @@ describe('SsoService security helpers', () => {
       'workspace-id',
     );
 
-    expect(release).toHaveBeenCalledWith(mapping, trx);
+    expect(release).toHaveBeenCalledWith(mapping, 'workspace-id', trx);
   });
 
   it('rejects a duplicate external group during mapping update', async () => {

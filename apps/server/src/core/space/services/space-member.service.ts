@@ -23,7 +23,11 @@ import { UpdateSpaceMemberRoleDto } from '../dto/update-space-member-role.dto';
 import { SpaceRole } from '../../../common/helpers/types/permission';
 import { CursorPaginationResult } from '@docmost/db/pagination/cursor-pagination';
 import { WatcherRepo } from '@docmost/db/repos/watcher/watcher.repo';
-import { executeTx } from '@docmost/db/utils';
+import {
+  assertSpaceAdminsRemain,
+  executeMembershipTx,
+  getAffectedAdminSpaceIds,
+} from '@docmost/db/membership-invariant';
 import { SpacePolicyService } from '../../space-policy/space-policy.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../../common/events/event.contants';
@@ -209,63 +213,34 @@ export class SpaceMemberService {
     dto: RemoveSpaceMemberDto,
     workspaceId: string,
   ): Promise<void> {
-    const space = await this.spaceRepo.findById(dto.spaceId, workspaceId);
-    if (!space) {
-      throw new NotFoundException('Space not found');
-    }
+    const affectedUserIds = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const member = await this.requireMembership(dto, workspaceId, trx);
+        const spaceIds = await this.getAffectedAdminSpaces(
+          member,
+          workspaceId,
+          trx,
+        );
+        const userIds = await this.getMemberUserIds(member, trx);
 
-    let spaceMember: SpaceMember = null;
-
-    if (dto.userId) {
-      spaceMember = await this.spaceMemberRepo.getSpaceMemberByTypeId(
-        dto.spaceId,
-        {
-          userId: dto.userId,
-        },
-      );
-    } else if (dto.groupId) {
-      spaceMember = await this.spaceMemberRepo.getSpaceMemberByTypeId(
-        dto.spaceId,
-        {
-          groupId: dto.groupId,
-        },
-      );
-    } else {
-      throw new BadRequestException(
-        'Please provide a valid userId or groupId to remove',
-      );
-    }
-
-    if (!spaceMember) {
-      throw new NotFoundException('Space membership not found');
-    }
-
-    if (spaceMember.role === SpaceRole.ADMIN) {
-      await this.validateLastAdmin(dto.spaceId);
-    }
-
-    let affectedUserIds: string[] = [];
-    if (dto.userId) {
-      affectedUserIds = [dto.userId];
-    } else if (dto.groupId) {
-      affectedUserIds = await this.groupUserRepo.getUserIdsByGroupId(
-        dto.groupId,
-      );
-    }
-
-    await executeTx(this.db, async (trx) => {
-      await this.spaceMemberRepo.removeSpaceMemberById(
-        spaceMember.id,
-        dto.spaceId,
-        { trx },
-      );
-
-      await this.watcherRepo.deleteByUsersWithoutSpaceAccess(
-        affectedUserIds,
-        dto.spaceId,
-        { trx },
-      );
-    });
+        await this.spaceMemberRepo.removeSpaceMemberById(
+          member.id,
+          member.spaceId,
+          {
+            trx,
+          },
+        );
+        await assertSpaceAdminsRemain(trx, workspaceId, spaceIds);
+        await this.watcherRepo.deleteByUsersWithoutSpaceAccess(
+          userIds,
+          member.spaceId,
+          { trx },
+        );
+        return userIds;
+      },
+    );
     await this.emitAccessChanged(workspaceId, affectedUserIds);
   }
 
@@ -273,55 +248,72 @@ export class SpaceMemberService {
     dto: UpdateSpaceMemberRoleDto,
     workspaceId: string,
   ): Promise<void> {
-    const space = await this.spaceRepo.findById(dto.spaceId, workspaceId);
+    const affectedUserIds = await executeMembershipTx(
+      this.db,
+      workspaceId,
+      async (trx) => {
+        const member = await this.requireMembership(dto, workspaceId, trx);
+        if (member.role === dto.role) return [];
+
+        const spaceIds = await this.getAffectedAdminSpaces(
+          member,
+          workspaceId,
+          trx,
+        );
+        await this.spaceMemberRepo.updateSpaceMember(
+          { role: dto.role },
+          member.id,
+          member.spaceId,
+          trx,
+        );
+        await assertSpaceAdminsRemain(trx, workspaceId, spaceIds);
+        return this.getMemberUserIds(member, trx);
+      },
+    );
+    await this.emitAccessChanged(workspaceId, affectedUserIds);
+  }
+
+  private async requireMembership(
+    dto: RemoveSpaceMemberDto | UpdateSpaceMemberRoleDto,
+    workspaceId: string,
+    trx: KyselyTransaction,
+  ): Promise<SpaceMember> {
+    const space = await this.spaceRepo.findById(dto.spaceId, workspaceId, {
+      trx,
+    });
     if (!space) {
       throw new NotFoundException('Space not found');
     }
-
-    let spaceMember: SpaceMember = null;
-
-    if (dto.userId) {
-      spaceMember = await this.spaceMemberRepo.getSpaceMemberByTypeId(
-        dto.spaceId,
-        {
-          userId: dto.userId,
-        },
-      );
-    } else if (dto.groupId) {
-      spaceMember = await this.spaceMemberRepo.getSpaceMemberByTypeId(
-        dto.spaceId,
-        {
-          groupId: dto.groupId,
-        },
-      );
-    } else {
+    if (!dto.userId && !dto.groupId) {
       throw new BadRequestException(
         'Please provide a valid userId or groupId to remove',
       );
     }
-
-    if (!spaceMember) {
+    const member = await this.spaceMemberRepo.getSpaceMemberByTypeId(
+      space.id,
+      dto,
+      trx,
+    );
+    if (!member) {
       throw new NotFoundException('Space membership not found');
     }
+    return member;
+  }
 
-    if (spaceMember.role === dto.role) {
-      return;
-    }
+  private getMemberUserIds(member: SpaceMember, trx: KyselyTransaction) {
+    return member.userId
+      ? [member.userId]
+      : this.groupUserRepo.getUserIdsByGroupId(member.groupId, trx);
+  }
 
-    if (spaceMember.role === SpaceRole.ADMIN) {
-      await this.validateLastAdmin(dto.spaceId);
-    }
-
-    const affectedUserIds = dto.userId
-      ? [dto.userId]
-      : await this.groupUserRepo.getUserIdsByGroupId(dto.groupId);
-
-    await this.spaceMemberRepo.updateSpaceMember(
-      { role: dto.role },
-      spaceMember.id,
-      dto.spaceId,
-    );
-    await this.emitAccessChanged(workspaceId, affectedUserIds);
+  private getAffectedAdminSpaces(
+    member: SpaceMember,
+    workspaceId: string,
+    trx: KyselyTransaction,
+  ) {
+    return member.role === SpaceRole.ADMIN
+      ? getAffectedAdminSpaceIds(trx, workspaceId, { membershipId: member.id })
+      : [];
   }
 
   private async emitAccessChanged(
@@ -337,18 +329,6 @@ export class SpaceMemberService {
         }),
       ),
     );
-  }
-
-  async validateLastAdmin(spaceId: string): Promise<void> {
-    const spaceOwnerCount = await this.spaceMemberRepo.roleCountBySpaceId(
-      SpaceRole.ADMIN,
-      spaceId,
-    );
-    if (spaceOwnerCount === 1) {
-      throw new BadRequestException(
-        'There must be at least one space admin with full access',
-      );
-    }
   }
 
   async getUserSpaces(
