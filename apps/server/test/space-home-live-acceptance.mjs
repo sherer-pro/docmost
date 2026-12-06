@@ -376,6 +376,7 @@ export async function runSpaceHomeAcceptance({
 
   await runSpaceHomeBrowser({
     api,
+    fetchApi,
     actors,
     baseURL,
     close,
@@ -397,6 +398,7 @@ export async function runSpaceHomeAcceptance({
 
 async function runSpaceHomeBrowser({
   api,
+  fetchApi,
   actors,
   baseURL,
   close,
@@ -421,14 +423,19 @@ async function runSpaceHomeBrowser({
   const startLabel = 'Space start page';
   const byLabels = 'Pages by label';
   const recentlyUpdated = 'Recently updated pages';
-  const open = async (actor, theme, mobile) => {
+  const open = async (
+    actor,
+    theme,
+    mobile,
+    { locale = 'en-US', desktopHeight = 1000 } = {},
+  ) => {
     const context = await browser.newContext({
       baseURL,
-      locale: 'en-US',
+      locale,
       colorScheme: theme,
       viewport: mobile
         ? { width: 390, height: 844 }
-        : { width: 1440, height: 1000 },
+        : { width: 1440, height: desktopHeight },
       isMobile: mobile,
       hasTouch: mobile,
       ...(actor ? { storageState: await actor.api.storageState() } : {}),
@@ -439,14 +446,14 @@ async function runSpaceHomeBrowser({
     );
     return context;
   };
-  const shot = (page, kind, theme, mobile) =>
+  const shot = (page, kind, theme, mobile, fullPage = true) =>
     page.screenshot({
       path: path.join(
         output,
         `space-home-${kind}-${theme}-${mobile ? 'mobile' : 'desktop'}.png`,
       ),
       animations: 'disabled',
-      fullPage: true,
+      fullPage,
     });
   try {
     await test('A keyboard user selects and saves the start page in the real settings UI', async () => {
@@ -557,6 +564,111 @@ async function runSpaceHomeBrowser({
         await shot(page, 'public', 'light', false);
       } finally {
         await context.close();
+      }
+    });
+
+    await test('Russian start-page settings and populated lists fit both themes and viewports after keyboard selection', async () => {
+      const options = { locale: 'ru-RU', desktopHeight: 900 };
+      const startLabelRu = 'Стартовая страница пространства';
+      const blockNames = ['Страницы по меткам', 'Недавно обновлённые страницы'];
+      const expectFits = async (component) => {
+        await expect
+          .poll(() =>
+            component.evaluate((element) => {
+              const viewport = window.innerWidth;
+              const main = element.closest('#docmost-main-content');
+              const bounds = element.getBoundingClientRect();
+              return (
+                document.documentElement.scrollWidth <= viewport + 1 &&
+                (!main || main.scrollWidth <= main.clientWidth + 1) &&
+                element.scrollWidth <= element.clientWidth + 1 &&
+                bounds.left >= -1 &&
+                bounds.right <= viewport + 1
+              );
+            }),
+          )
+          .toBe(true);
+      };
+
+      const viewers = [actors.admin, actors.reader];
+      const previousLocales = await Promise.all(
+        viewers.map(async (actor) => (await api(actor, '/users/me')).user.locale),
+      );
+      try {
+        await Promise.all(viewers.map((actor) =>
+          api(actor, '/users/update', 'POST', { locale: options.locale }),
+        ));
+        for (const theme of ['light', 'dark']) {
+          for (const mobile of [false, true]) {
+            await set(null);
+            const settings = await open(actors.admin, theme, mobile, options);
+            const viewing = await open(actors.reader, theme, mobile, options);
+            try {
+              const settingsPage = await settings.newPage();
+              await settingsPage.goto(settingsPath);
+              await expect(settingsPage.locator('html')).toHaveAttribute(
+                'lang',
+                'ru-RU',
+              );
+              await expect(settingsPage.locator('html')).toHaveAttribute(
+                'data-mantine-color-scheme',
+                theme,
+              );
+              const form = settingsPage.getByRole('form', { name: startLabelRu });
+              const input = form.getByRole('textbox', { name: startLabelRu });
+              await expect(input).toHaveValue('Обзор');
+              await input.focus();
+              await expect(input).toHaveValue('');
+              await input.pressSequentially(source.title);
+              await expect(
+                settingsPage.getByRole('option', {
+                  name: source.title,
+                  exact: true,
+                }),
+              ).toBeVisible();
+              await input.press('ArrowDown');
+              await input.press('Enter');
+              await expect(input).toHaveValue(source.title);
+              const save = form.getByRole('button', {
+                name: 'Сохранить',
+                exact: true,
+              });
+              await save.press('Enter');
+              await expect(save).toHaveCount(0);
+              await expect
+                .poll(async () => (await get(actors.reader)).page?.id)
+                .toBe(source.id);
+              await form.scrollIntoViewIfNeeded();
+              await expectFits(form);
+              await shot(settingsPage, 'ru-RU-settings', theme, mobile, false);
+
+              const page = await viewing.newPage();
+              await page.goto(spacePath);
+              await expect(page).toHaveURL(
+                new RegExp(`/p/[^/]*${source.slugId}$`),
+              );
+              await expect(page.locator('html')).toHaveAttribute('lang', 'ru-RU');
+              await expect(page.locator('html')).toHaveAttribute(
+                'data-mantine-color-scheme',
+                theme,
+              );
+              for (const name of blockNames) {
+                const block = page.getByRole('region', { name, exact: true });
+                await expect(
+                  block.getByRole('link', { name: visible.title, exact: true }),
+                ).toBeVisible();
+                await expectFits(block);
+              }
+              await shot(page, 'ru-RU-blocks', theme, mobile, false);
+            } finally {
+              await Promise.all([settings.close(), viewing.close()]);
+            }
+          }
+        }
+      } finally {
+        await Promise.all(viewers.map((actor, index) =>
+          api(actor, '/users/update', 'POST', { locale: previousLocales[index] }),
+        ));
       }
     });
 
@@ -702,6 +814,142 @@ async function runSpaceHomeBrowser({
         }
       }
       await set(null);
+    });
+
+    await test('Space trash hides the configured start page and both lists, and restore uses current group membership', async () => {
+      const { admin, editor: remaining, reader: removed } = actors;
+      const target = await api(admin, '/spaces', 'POST', {
+        name: 'Space home and trash acceptance',
+        slug: `hometrash${randomUUID().replaceAll('-', '').slice(0, 10)}`,
+      });
+      const group = await api(admin, '/groups/actions/create', 'POST', {
+        name: 'Space home trash fixture readers',
+        userIds: [remaining.id, removed.id],
+      });
+      await api(admin, '/spaces/members/add', 'POST', {
+        spaceId: target.id,
+        groupIds: [group.id],
+        userIds: [],
+        role: 'reader',
+      });
+      const linked = await api(admin, '/pages', 'POST', {
+        spaceId: target.id,
+        title: 'Retained list result',
+      });
+      const [trashLabel] = await api(admin, '/pages/labels/add', 'POST', {
+        pageId: linked.id,
+        names: ['retained-list-result'],
+      });
+      const lists = [
+        { kind: 'labels', labelIds: [trashLabel.id], limit: 1 },
+        { kind: 'recent', labelIds: [], limit: 1 },
+      ];
+      const start = await api(admin, '/pages', 'POST', {
+        spaceId: target.id,
+        title: 'Retained start page',
+        format: 'json',
+        content: {
+          type: 'doc',
+          content: lists.map((attrs) => ({ type: 'pageList', attrs })),
+        },
+      });
+      const homeUrl = `/spaces/${target.id}/home`;
+      const listUrl = `/pages/${start.id}/actions/resolve-page-list`;
+      const spaceUrl = `/s/${target.slug}`;
+      await api(admin, homeUrl, 'PATCH', { pageId: start.id });
+
+      const assertAvailable = async (viewer) => {
+        assert.equal((await api(viewer, homeUrl)).page.id, start.id);
+        for (const list of lists) {
+          const result = await api(viewer, listUrl, 'POST', list);
+          assert.deepEqual(
+            result.pages.map((item) => item.id),
+            [linked.id],
+          );
+        }
+      };
+      const assertDenied = (response) => {
+        assert(
+          [403, 404].includes(response.status()),
+          `Unexpected access status ${response.status()}`,
+        );
+      };
+      const assertUnavailable = async (viewer) => {
+        assertDenied(await fetchApi(viewer, `/spaces/${target.slug}`));
+        assertDenied(await fetchApi(viewer, homeUrl));
+        assertDenied(
+          await fetchApi(viewer, `/pages/info?pageId=${start.slugId}`),
+        );
+        for (const list of lists) {
+          assertDenied(await fetchApi(viewer, listUrl, 'POST', list));
+        }
+      };
+
+      await assertAvailable(remaining);
+      await assertAvailable(removed);
+      const context = await open(remaining, 'light', false);
+      try {
+        const page = await context.newPage();
+        const expectStartWithLists = async () => {
+          await page.goto(spaceUrl);
+          await expect(page).toHaveURL(new RegExp(`/p/[^/]*${start.slugId}$`));
+          for (const name of [byLabels, recentlyUpdated]) {
+            const block = page.getByRole('region', { name, exact: true });
+            await expect(
+              block.getByRole('link', { name: linked.title, exact: true }),
+            ).toBeVisible();
+          }
+        };
+        await expectStartWithLists();
+        const oldPagePath = new URL(page.url()).pathname;
+
+        await api(admin, `/spaces/${target.id}`, 'DELETE');
+        const trash = await api(admin, '/spaces/administration?status=trash');
+        const entry = trash.items.find((item) => item.id === target.id);
+        assert(entry?.deletedAt, 'Space is missing from trash');
+        await assertUnavailable(admin);
+        await assertUnavailable(remaining);
+        await assertUnavailable(removed);
+
+        const oldSpaceResponse = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === `/api/spaces/${target.slug}`,
+        );
+        await page.goto(spaceUrl);
+        assertDenied(await oldSpaceResponse);
+        await expect(
+          page.getByRole('heading', { name: 'Overview', exact: true }),
+        ).toBeVisible();
+        await page.goto(oldPagePath);
+        await expect(
+          page.getByText('Page not found', { exact: true }),
+        ).toBeVisible();
+        for (const name of [byLabels, recentlyUpdated]) {
+          await expect(
+            page.getByRole('region', { name, exact: true }),
+          ).toHaveCount(0);
+        }
+
+        await api(admin, '/groups/members/remove', 'POST', {
+          groupId: group.id,
+          userId: removed.id,
+        });
+        const restored = await fetchApi(
+          admin,
+          `/spaces/${target.id}/actions/restore`,
+          'POST',
+          {
+            deletedAt: entry.deletedAt,
+          },
+        );
+        assert.equal(restored.status(), 200);
+        await assertUnavailable(removed);
+        await assertAvailable(remaining);
+        await expectStartWithLists();
+        assert.equal(new URL(page.url()).pathname, oldPagePath);
+      } finally {
+        await context.close();
+      }
     });
   } finally {
     await browser.close();

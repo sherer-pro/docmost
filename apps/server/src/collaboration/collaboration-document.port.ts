@@ -2,7 +2,7 @@ import type { User } from '@docmost/db/types/entity.types';
 import type { AiPageOperation } from '../common/helpers/prosemirror/ai-page-operation';
 import type { McpContentEdit } from '../common/helpers/prosemirror/mcp-content-edit';
 import type { DrawioSource } from './services/drawio-source.service';
-import type { DiagramType } from './diagram-version-intent';
+import type { DiagramType } from '../common/helpers/prosemirror/diagram-node';
 
 export const COLLABORATION_DOCUMENT_PORT = Symbol(
   'COLLABORATION_DOCUMENT_PORT',

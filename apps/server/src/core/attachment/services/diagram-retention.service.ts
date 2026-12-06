@@ -83,7 +83,9 @@ export class DiagramRetentionService
         spaceId: string;
       }>`
         select file.id, file.page_id, file.workspace_id, file.space_id
-        from attachments file join workspaces workspace on workspace.id = file.workspace_id
+        from attachments file
+        join workspaces workspace on workspace.id = file.workspace_id
+        join spaces space on space.id = file.space_id and space.deleted_at is null
         where file.diagram_state is not null and ${expiredDiagram} and not ${diagramStillReferenced}
         order by file.created_at, file.id limit 100
       `.execute(this.db);

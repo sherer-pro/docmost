@@ -2,6 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import type { ProseMirrorJson } from './ai-page-operation';
 import { validate as isUuid } from 'uuid';
 
+export const diagramTypes = ['drawio', 'excalidraw'] as const;
+export type DiagramType = (typeof diagramTypes)[number];
+
 export function findDiagramNode(
   document: unknown,
   attribute: 'id' | 'attachmentId',

@@ -1,9 +1,9 @@
 import type { Document } from '@hocuspocus/server';
 import type { XmlElement } from 'yjs';
 import type { DiagramVersionCommand } from './collaboration-document.port';
+import type { DiagramType } from '../common/helpers/prosemirror/diagram-node';
 
-export const diagramTypes = ['drawio', 'excalidraw'] as const;
-export type DiagramType = (typeof diagramTypes)[number];
+export { diagramTypes, type DiagramType } from '../common/helpers/prosemirror/diagram-node';
 
 export const diagramFileName = (type: DiagramType) => `diagram.${type}.svg`;
 export const diagramOriginalExtensions = [
