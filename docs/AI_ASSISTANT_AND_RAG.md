@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 50 -->
+<!-- ai-admin-guide-contract-version: 51 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -729,8 +729,11 @@ from valid files rather than failing their entire context batch.
 Context-source search normalizes quotes, parentheses, guillemets, hyphens, and
 Unicode without passing punctuation as PostgreSQL `tsquery` structure. Page and
 attachment search vectors replace guillemet delimiters before `f_unaccent`, so
-words enclosed in `«…»` remain indexed. Pagination advances by consumed raw
-rows and deduplicates canonical `sourceType:sourceId` identities.
+words enclosed in `«…»` remain indexed. PostgreSQL builds the page vector on
+insert and refreshes it when the title or the first 1,000,000 characters of
+page text change. Saved changes to those inputs are searchable immediately with
+the database search driver. Pagination advances by consumed raw rows and
+deduplicates canonical `sourceType:sourceId` identities.
 
 The chat composer uses a bounded TipTap schema but keeps Markdown as its public
 draft/send format. Supported headings, lists and task lists, blockquotes, code,
@@ -1261,6 +1264,7 @@ above remain authoritative for runtime rollout switches and recovery behavior.
 | [`20261031T150000-integration-link-previews.ts`](../apps/server/src/database/migrations/20261031T150000-integration-link-previews.ts) | Adds disabled-by-default preview settings and personal encrypted connections. Preview nodes supply only URLs to AI/RAG. | Refuses while any connection remains. Disable previews to preserve credentials and existing nodes. |
 | [`20261101T000000-plain-text-attachment-search.ts`](../apps/server/src/database/migrations/20261101T000000-plain-text-attachment-search.ts) | Queues live `.md`/`.txt` attachments that have no indexing state or were skipped as unsupported. Existing claims and other terminal failures remain unchanged. | No-op preserving extracted text and active claims. The previous worker skips these formats; already indexed text remains searchable. |
 | [`20261118T000000-mcp-write-operations.ts`](../apps/server/src/database/migrations/20261118T000000-mcp-write-operations.ts) | Adds durable inbound MCP write receipts and page-mutation outbox delivery. Extends existing MCP keys with six write capabilities and two comment reads, preserving their previous capability lists. | Disable writes before rollback. Schema rollback removes receipts and MCP mutation deliveries, restores unedited key lists and strips write capabilities from edited and new lists. Page, comment and attachment writes remain. |
+| [`20261206T150000-skip-unchanged-page-search-vector.ts`](../apps/server/src/database/migrations/20261206T150000-skip-unchanged-page-search-vector.ts) | Limits page search vector refreshes to changes in the indexed inputs. | Rollback restores refreshes on every page update. Both directions keep existing vectors. |
 
 Apply the ordered set with `pnpm --filter ./apps/server migration:latest` only
 after a database backup and normal deployment review. A schema `down` operation

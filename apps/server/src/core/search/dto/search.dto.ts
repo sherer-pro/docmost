@@ -7,15 +7,15 @@ import {
   IsBoolean,
   IsArray,
   IsIn,
+  IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   ValidateIf,
 } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
+import { Transform, type TransformFnParams } from 'class-transformer';
 import {
   builtInTagValues,
   type BuiltInTagValue,
@@ -30,6 +30,12 @@ function parseOptionalBoolean(value: unknown): unknown {
   }
 
   return value;
+}
+
+function parsePaginationNumber({ value }: TransformFnParams): unknown {
+  return typeof value === 'string' && value.trim() !== ''
+    ? Number(value)
+    : value;
 }
 
 export const BUILT_IN_SEARCH_TAGS = builtInTagValues;
@@ -108,15 +114,15 @@ export class SearchDTO {
   tags?: BuiltInSearchTag[];
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parsePaginationNumber)
+  @IsInt()
   @Min(1)
   @Max(100)
   limit?: number;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parsePaginationNumber)
+  @IsInt()
   @Min(0)
   @Max(10_000)
   offset?: number;
@@ -144,15 +150,15 @@ export class DictionarySearchDTO {
   spaceId?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parsePaginationNumber)
+  @IsInt()
   @Min(1)
   @Max(100)
   limit?: number;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parsePaginationNumber)
+  @IsInt()
   @Min(0)
   @Max(10_000)
   offset?: number;
@@ -190,8 +196,8 @@ export class SearchSuggestionDTO {
   spaceId?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parsePaginationNumber)
+  @IsInt()
   @Min(1)
   @Max(50)
   limit?: number;

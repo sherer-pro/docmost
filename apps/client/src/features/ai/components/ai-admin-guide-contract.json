@@ -1,5 +1,5 @@
 {
-  "version": 50,
+  "version": 51,
   "anchors": [
     "assistant",
     "retrieval",
@@ -504,6 +504,7 @@
     "scenario.assistant.steps.step13",
     "scenario.retrieval.steps.step6",
     "scenario.retrieval.steps.step7",
+    "scenario.retrieval.steps.step8",
     "scenario.assistant.steps.step14",
     "scenario.assistant.steps.step15",
     "scenario.assistant.steps.step16",
