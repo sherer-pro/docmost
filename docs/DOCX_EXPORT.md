@@ -11,6 +11,10 @@ paragraphs, headings, lists, editable tables, hyperlinks, page breaks, block tex
 direction and Word footnotes. PNG, JPEG and GIF images supplied by authorized
 attachment preparation are embedded in the package. Unsupported or unavailable
 images retain their alternative text instead of a remote image relationship.
+Tables fit the available page width using the saved column proportions, with
+default weights for columns without a saved width. Merged cells use the sum of
+their grid columns. Cell padding is retained and reduced horizontally only
+when needed to leave room for content in narrow columns.
 
 The renderer does not fetch URLs, use HTML `altChunk`, embed macros or execute
 content. Ordinary HTTP(S), mail and telephone links remain clickable. Script,

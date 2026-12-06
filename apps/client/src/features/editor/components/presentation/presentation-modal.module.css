@@ -58,5 +58,10 @@
   border: 2px solid #fff;
   box-shadow: 0 0 6px #fa5252;
   pointer-events: none;
+  visibility: hidden;
   z-index: 10000;
+}
+
+.pointer[data-visible] {
+  visibility: visible;
 }

@@ -37,42 +37,76 @@ export default function PresentationModal({
   );
   const [index, setIndex] = useState(0);
   const [pointer, setPointer] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const laser = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const extensions = useMemo(() => createReadOnlyExtensions({}), []);
-  const close = () => {
+  const leaveFullscreen = () => {
     if (document.fullscreenElement === root.current)
       void document.exitFullscreen().catch(() => {});
+  };
+  const close = () => {
+    leaveFullscreen();
     onClose();
   };
+  useEffect(() => {
+    const updateFullscreen = () =>
+      setFullscreen(document.fullscreenElement === root.current);
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        (event.target as Element)?.closest('[role="tablist"]')
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
       )
         return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (document.fullscreenElement === root.current)
+          void document.exitFullscreen().catch(() => {});
+        else onClose();
+        return;
+      }
       if (
-        (event.target as Element)?.closest(
-          'input,textarea,select,video,audio,[contenteditable="true"]',
+        target?.closest(
+          '[role="tablist"],input,textarea,select,video,audio,[contenteditable="true"]',
         )
       )
         return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (document.fullscreenElement)
-          void document.exitFullscreen().catch(() => {});
-        else onClose();
-      } else if (
-        event.key === "ArrowRight" ||
+      const forward =
         event.key === "PageDown" ||
         (event.key === " " &&
-          !(event.target as Element)?.closest('button,a,[role="tab"]'))
-      ) {
+          !target?.closest('button,a,summary,[role="button"]'));
+      const backward = event.key === "PageUp";
+      if (forward || backward) {
+        event.preventDefault();
+        const slide = viewport.current;
+        if (
+          slide &&
+          (forward
+            ? slide.scrollHeight - slide.clientHeight - slide.scrollTop > 1
+            : slide.scrollTop > 1)
+        ) {
+          const distance = Math.max(1, slide.clientHeight - 48);
+          slide.scrollBy(0, forward ? distance : -distance);
+          return;
+        }
+        setIndex((value) =>
+          forward
+            ? Math.min(slides.length - 1, value + 1)
+            : Math.max(0, value - 1),
+        );
+      } else if (event.key === "ArrowRight") {
         event.preventDefault();
         setIndex((value) => Math.min(slides.length - 1, value + 1));
-      } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
+      } else if (event.key === "ArrowLeft") {
         event.preventDefault();
         setIndex((value) => Math.max(0, value - 1));
       } else if (event.key === "Home" || event.key === "End") {
@@ -96,18 +130,20 @@ export default function PresentationModal({
       withCloseButton={false}
       padding="md"
     >
-      <div
-        ref={root}
-        className={classes.root}
-        onPointerMove={(event) => {
-          if (pointer && laser.current)
-            laser.current.style.transform = `translate(${event.clientX - 9}px, ${event.clientY - 9}px)`;
-        }}
-      >
+      <div ref={root} className={classes.root}>
         <div
           ref={viewport}
           className={classes.slide}
           role="region"
+          tabIndex={0}
+          data-autofocus
+          onPointerMove={(event) => {
+            if (!pointer || !laser.current || event.pointerType === "touch")
+              return;
+            laser.current.style.transform = `translate(${event.clientX}px, ${event.clientY}px) translate(-50%, -50%)`;
+            laser.current.dataset.visible = "true";
+          }}
+          onPointerLeave={() => laser.current?.removeAttribute("data-visible")}
           aria-label={t("docBlocks.slideNumber", {
             number: index + 1,
             total: slides.length,
@@ -165,10 +201,10 @@ export default function PresentationModal({
             </AccessibleActionIcon>
             <AccessibleActionIcon
               label={t("docBlocks.fullscreen")}
+              aria-pressed={fullscreen}
               disabled={!document.fullscreenEnabled}
               onClick={() => {
-                if (document.fullscreenElement)
-                  void document.exitFullscreen().catch(() => {});
+                if (fullscreen) leaveFullscreen();
                 else void root.current?.requestFullscreen().catch(() => {});
               }}
               variant="subtle"

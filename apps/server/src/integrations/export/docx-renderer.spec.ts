@@ -71,6 +71,32 @@ describe('DOCX native document export', () => {
     expect(document).toContain('<w:rFonts w:ascii="Consolas"');
   });
 
+  it('uses the saved widths for the table grid and both halves of merged cells', async () => {
+    const archive = await JSZip.loadAsync(
+      await create(
+        '<table><tr><th rowspan="2" colspan="2" colwidth="125,375">Merged</th><th>Other</th></tr><tr><td colwidth="250">Second row</td></tr></table>',
+      ),
+    );
+    const document = await archive.file('word/document.xml')!.async('string');
+    const tableWidth = Number(document.match(/<w:tblW w:w="(\d+)"/u)?.[1]);
+    const gridWidths = Array.from(
+      document.matchAll(/<w:gridCol w:w="(\d+)"/gu),
+      ([, width]) => Number(width),
+    );
+    expect(gridWidths).toHaveLength(3);
+    expect(gridWidths.reduce((sum, width) => sum + width)).toBe(tableWidth);
+    expect(gridWidths[1] / gridWidths[0]).toBeCloseTo(3, 1);
+    expect(gridWidths[2] / gridWidths[0]).toBeCloseTo(2, 1);
+    const mergedWidth = gridWidths[0] + gridWidths[1];
+    expect(document).toContain(
+      `<w:tcW w:w="${mergedWidth}" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>`,
+    );
+    expect(document).toContain(
+      `<w:tcW w:w="${mergedWidth}" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge/>`,
+    );
+    expect(document).toContain('<w:left w:w="108" w:type="dxa"/>');
+  });
+
   it('never creates active content or remote image relationships and handles malformed image metadata', async () => {
     const buffer = await create(
       '<p><script>PRIVATE_SCRIPT</script><iframe src="https://private.test">PRIVATE_IFRAME</iframe><a href="javascript:alert(1)">Safe text</a><a href="file:///private.txt">File text</a><img src="http://127.0.0.1:1/private.png" alt="Remote omitted"><img src="data:image/jpeg;base64,/9j/////" alt="Invalid image"></p>',
@@ -99,7 +125,11 @@ describe('DOCX native document export', () => {
   });
   it('removes XML-invalid code points while retaining supplementary Unicode text', async () => {
     const invalid = String.fromCharCode(1, 0xd800, 0xfffe);
-    const archive = await JSZip.loadAsync(await create(`<p>Before ${invalid} after ${String.fromCodePoint(0x1f600)}</p>`));
+    const archive = await JSZip.loadAsync(
+      await create(
+        `<p>Before ${invalid} after ${String.fromCodePoint(0x1f600)}</p>`,
+      ),
+    );
     const document = await archive.file('word/document.xml')!.async('string');
     expect(document).not.toContain(String.fromCharCode(1));
     expect(document).not.toContain(String.fromCharCode(0xd800));
