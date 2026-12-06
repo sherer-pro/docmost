@@ -41,7 +41,31 @@ describe('SsoService security helpers', () => {
       {} as any,
       (overrides.assuranceService ?? {}) as any,
       (overrides.tokenService ?? {}) as any,
+      { notify: jest.fn() } as any,
     );
+
+  it.each([
+    {},
+    { groups: null },
+    { groups: ['admins', {}] },
+    { groups: [], hasgroups: true },
+    { groups: [], _claim_names: { groups: 'src1' } },
+  ])(
+    'does not use missing or partial group claims as a revocation snapshot',
+    (claim) => {
+      expect(createService()['extractGroups'](claim)).toEqual({
+        provided: false,
+        groups: [],
+      });
+    },
+  );
+
+  it('accepts an explicit empty group snapshot', () => {
+    expect(createService()['extractGroups']({ groups: [] })).toEqual({
+      provided: true,
+      groups: [],
+    });
+  });
 
   it('requires an endpoint-policy-approved alternative provider for enforced SSO', async () => {
     const provider = {
@@ -824,8 +848,8 @@ describe('SsoService security helpers', () => {
         groupId: 'group-id',
         ownsGroupMembership: true,
       },
-      'workspace-id',
       trx,
+      'workspace-id',
     );
 
     expect(deletedTables).toEqual(['authProviderGroupMemberships']);
@@ -860,8 +884,8 @@ describe('SsoService security helpers', () => {
         groupId: 'group-id',
         ownsGroupMembership: false,
       },
-      'workspace-id',
       trx,
+      'workspace-id',
     );
 
     expect(deletedTables).toEqual(['authProviderGroupMemberships']);

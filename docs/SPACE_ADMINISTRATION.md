@@ -49,11 +49,10 @@ belongs to each space.
 
 ## Active owners and space administrators
 
-A workspace keeps at least one active owner. A space, including an archived
-space, keeps at least one active user with the space Admin role through a direct
-assignment or a group in the same workspace. Only explicit space Admin
-assignments to active users, directly or through active groups, satisfy
-the space check.
+A workspace keeps at least one active owner. Manual membership and account
+changes preserve the last active space Admin in each affected space, including
+archived spaces. Only direct assignments and assignments through active groups
+in the same workspace satisfy that check.
 
 Membership and account operations that could remove the last grant acquire one
 transaction-scoped advisory lock per workspace before reading memberships or
@@ -63,18 +62,32 @@ allows grants that repair existing gaps. Direct database writes can bypass it.
 Account activity here means local account state. Login availability, MFA and
 SSO access are governed separately.
 
-Before upgrading, check each existing workspace for an active owner and each
-existing space for a direct or inherited active Admin. Repair any gaps and
-assign an independent space Admin wherever the last grant depends on an SSO
-mapping. An SSO update that would remove the last active Admin rolls back,
-including the group changes in that transaction. A blocked login stops
-before session issuance. Existing sessions and persisted group access stay
-in place until a successful revocation. To complete offboarding, grant the
-replacement access before retrying the change.
+A complete group snapshot from the current verified identity provider revokes
+its own stale memberships, even if a space loses its last explicit Admin.
+Independent grants retain their effect. The workspace owner can appoint an
+active replacement from the space Members settings using existing management
+permissions. Normal MFA and SSO policies still apply. Changes to group
+mappings or provider configuration made by an administrator still require
+appointing a replacement first if the change would remove the last Admin.
+
+The revocation takes effect in PostgreSQL before the target-space access check
+for login or step-up. Existing account sessions can still use their remaining
+permissions. API requests resolve current access and the revocation notification
+refreshes live API sockets and collaboration connections through Redis. A
+collaboration connection closes if it loses read access, or becomes read-only
+if it loses write access. Delivery to open sockets depends on Redis. The next
+collaboration message or connection also rechecks persisted access.
+
+Before upgrading, check that each workspace has an active owner who can sign
+in and manage its spaces. Repair existing gaps in owner and space Admin
+assignments. An independent space Admin lets space-level administration
+continue through IdP membership changes.
 
 The change requires no schema migration. Drain old API instances and in-flight
-membership writes before re-enabling those operations on the new version. All
-writers must follow the lock protocol. Apply the same drain during rollback.
+membership writes before re-enabling those operations on the new version. Run
+the updated collaboration process alongside the updated API and ensure Redis
+pub/sub permissions include `docmost:auth:sso-group-revoked:v1`. All writers
+must follow the lock protocol. Apply the same drain during rollback.
 
 ## Template policy transition
 
@@ -137,5 +150,8 @@ The membership invariant suite applies the current migrations to its own
 schema in a disposable local PostgreSQL database ending in `_test`. Set
 `MEMBERSHIP_INVARIANT_TEST_DATABASE_URL`, build `@docmost/api-contract`, and run
 `corepack pnpm --filter ./apps/server test:e2e --runInBand membership-invariant.e2e-spec.ts`.
-It verifies ownership and space Admin transfers, SSO rollback, and competing
-membership operations on separate database connections.
+It verifies ownership and space Admin transfers, rollback of manual SSO
+changes, and competing membership operations on separate database connections.
+Set `MEMBERSHIP_INVARIANT_TEST_REDIS_URL` to an isolated loopback Redis to also
+exercise authoritative SSO revocation with existing login sessions and live
+collaboration connections.

@@ -70,6 +70,7 @@ import { AuthCookieService } from '../../common/security/auth-cookie.service';
 import { JwtPayload, JwtType } from '../auth/dto/jwt-payload';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../common/events/event.contants';
+import { SsoGroupRevocationRelay } from '../../integrations/redis/sso-group-revocation-relay';
 
 const REDACTED_SECRET = '********';
 const SSO_STATE_TTL_MS = 10 * 60 * 1000;
@@ -136,6 +137,7 @@ export class SsoService {
     private readonly spacePolicy: SpacePolicyService,
     private readonly assuranceService: AuthenticationAssuranceService,
     private readonly tokenService: TokenService,
+    private readonly revocationRelay: SsoGroupRevocationRelay,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -491,7 +493,7 @@ export class SsoService {
       .execute();
 
     for (const membership of memberships) {
-      await this.releaseProviderGroupMembership(membership, workspaceId, trx);
+      await this.releaseProviderGroupMembership(membership, trx, workspaceId);
     }
   }
 
@@ -768,6 +770,9 @@ export class SsoService {
     context: Pick<SsoLoginContext, 'spaceId' | 'returnTo'> = {},
   ): Promise<SsoAuthenticationResult> {
     const user = await this.resolveIdentity(provider, workspace, identity);
+    if (provider.groupSync && identity.groupsProvided) {
+      await this.syncGroups(provider, user, identity.groups);
+    }
 
     let enforceMfa = Boolean(workspace.enforceMfa);
     if (context.spaceId) {
@@ -783,10 +788,6 @@ export class SsoService {
     }
 
     await this.recordSuccessfulLogin(provider);
-
-    if (provider.groupSync && identity.groupsProvided) {
-      await this.syncGroups(provider, user, identity.groups);
-    }
 
     const loginToken = await this.mfaService.issueLoginTokenForUser(
       user,
@@ -828,6 +829,9 @@ export class SsoService {
       identity,
       loginState.userId,
     );
+    if (provider.groupSync && identity.groupsProvided) {
+      await this.syncGroups(provider, user, identity.groups);
+    }
 
     if (loginState.spaceId) {
       const target = await this.spacePolicy.resolveAccessibleSpace(
@@ -841,10 +845,6 @@ export class SsoService {
     }
 
     await this.recordSuccessfulLogin(provider);
-
-    if (provider.groupSync && identity.groupsProvided) {
-      await this.syncGroups(provider, user, identity.groups);
-    }
 
     await this.assuranceService.markSsoVerified(
       loginState.sessionId,
@@ -1347,13 +1347,16 @@ export class SsoService {
   ) {
     const { groups, completeSnapshot } =
       this.prepareGroupSyncSnapshot(externalGroups);
+    const { workspaceId } = provider;
 
-    await executeMembershipTx(this.db, provider.workspaceId, async (trx) => {
+    const sync = executeMembershipTx(this.db, workspaceId, async (trx) => {
       const currentProvider = await trx
         .selectFrom('authProviders')
         .select(['isEnabled', 'groupSync', 'deletedAt'])
         .where('id', '=', provider.id)
-        .where('workspaceId', '=', provider.workspaceId)
+        .where('workspaceId', '=', workspaceId)
+        .where('updatedAt', '=', provider.updatedAt)
+        .where('verifiedAt', 'is not', null)
         .forShare()
         .executeTakeFirst();
       if (
@@ -1361,7 +1364,7 @@ export class SsoService {
         !currentProvider.groupSync ||
         currentProvider.deletedAt
       ) {
-        return;
+        return false;
       }
 
       const mappings = await trx
@@ -1426,24 +1429,35 @@ export class SsoService {
         .where('userId', '=', user.id)
         .execute();
       if (!completeSnapshot) {
-        return;
+        return false;
       }
       const staleMemberships = trackedMemberships.filter(
         (membership) => !activeGroupIds.has(membership.groupId),
       );
 
+      let revoked = false;
       for (const staleMembership of staleMemberships) {
-        await this.releaseProviderGroupMembership(
+        // A complete IdP snapshot revokes provider-owned access. Workspace
+        // owners can appoint a new space admin through regular membership APIs.
+        const removed = await this.releaseProviderGroupMembership(
           {
             ...staleMembership,
             userId: user.id,
           },
-          provider.workspaceId,
           trx,
         );
+        revoked ||= removed;
       }
+      return revoked;
     });
-    await this.emitAuthorizationChanged(provider.workspaceId);
+    if (await sync) {
+      await this.revocationRelay.notify({
+        workspaceId,
+        userId: user.id,
+      });
+    } else {
+      await this.emitAuthorizationChanged(workspaceId);
+    }
   }
 
   private async emitAuthorizationChanged(workspaceId: string): Promise<void> {
@@ -1466,7 +1480,7 @@ export class SsoService {
       .execute();
 
     for (const membership of memberships) {
-      await this.releaseProviderGroupMembership(membership, workspaceId, trx);
+      await this.releaseProviderGroupMembership(membership, trx, workspaceId);
     }
   }
 
@@ -1477,16 +1491,16 @@ export class SsoService {
       groupId: string;
       ownsGroupMembership: boolean;
     },
-    workspaceId: string,
     trx: KyselyTransaction,
-  ) {
+    protectLastAdminInWorkspace?: string,
+  ): Promise<boolean> {
     await trx
       .deleteFrom('authProviderGroupMemberships')
       .where('id', '=', membership.id)
       .execute();
 
     if (!membership.ownsGroupMembership) {
-      return;
+      return false;
     }
 
     const successor = await trx
@@ -1511,38 +1525,40 @@ export class SsoService {
         .set({ ownsGroupMembership: true, updatedAt: new Date() })
         .where('id', '=', successor.id)
         .execute();
-      return;
+      return false;
     }
 
-    const spaceIds = await getAffectedAdminSpaceIds(trx, workspaceId, {
-      userId: membership.userId,
-      groupId: membership.groupId,
-    });
-    await trx
+    const spaceIds = protectLastAdminInWorkspace
+      ? await getAffectedAdminSpaceIds(trx, protectLastAdminInWorkspace, {
+          userId: membership.userId,
+          groupId: membership.groupId,
+        })
+      : [];
+    const removed = await trx
       .deleteFrom('groupUsers')
       .where('userId', '=', membership.userId)
       .where('groupId', '=', membership.groupId)
-      .execute();
-    await assertSpaceAdminsRemain(trx, workspaceId, spaceIds);
+      .returning('id')
+      .executeTakeFirst();
+    if (spaceIds.length) {
+      await assertSpaceAdminsRemain(trx, protectLastAdminInWorkspace, spaceIds);
+    }
+    return Boolean(removed);
   }
 
   private prepareGroupSyncSnapshot(
     externalGroups: Array<{ id: string; name: string }>,
   ) {
-    const normalizedGroups = externalGroups
-      .map((group) => ({
-        id: group.id.trim(),
-        name: group.name.trim().slice(0, 100),
-      }))
-      .filter((group) => group.id && group.name);
     const uniqueGroups = new Map<string, { id: string; name: string }>();
     let completeSnapshot = true;
-    for (const group of normalizedGroups) {
-      if (group.id.length > MAX_EXTERNAL_IDENTIFIER_LENGTH) {
+    for (const group of externalGroups) {
+      const id = group.id.trim();
+      const name = group.name.trim().slice(0, 100);
+      if (!id || !name || id.length > MAX_EXTERNAL_IDENTIFIER_LENGTH) {
         completeSnapshot = false;
         continue;
       }
-      uniqueGroups.set(group.id, group);
+      uniqueGroups.set(id, { id, name });
     }
     const sortedGroups = [...uniqueGroups.values()].sort((left, right) =>
       left.id.localeCompare(right.id),
@@ -1765,6 +1781,11 @@ export class SsoService {
     }
 
     const groupValues = this.ldapValues(entry[attributes.groups]);
+    const hasRangedGroups = Object.keys(entry).some((attribute) =>
+      attribute
+        .toLowerCase()
+        .startsWith(`${attributes.groups.toLowerCase()};range=`),
+    );
     return {
       providerUserId,
       email: normalizedEmail,
@@ -1772,7 +1793,7 @@ export class SsoService {
       name:
         this.ldapValue(entry[attributes.name])?.trim().slice(0, 50) ||
         undefined,
-      groupsProvided: true,
+      groupsProvided: !hasRangedGroups,
       groups: groupValues.map((group) => ({
         id: group,
         name: this.ldapGroupName(group),
@@ -2335,24 +2356,29 @@ export class SsoService {
     const claimName = claimNames.find((name) =>
       Object.prototype.hasOwnProperty.call(identity, name),
     );
-    if (!claimName) {
+    const raw = claimName ? identity[claimName] : undefined;
+    const values = (Array.isArray(raw) ? raw : [raw]).map((value) =>
+      this.valueAsString(value)?.trim(),
+    );
+    if (
+      !claimName ||
+      identity.hasgroups === true ||
+      identity.hasgroups === 'true' ||
+      claimNames.some((name) =>
+        Object.prototype.hasOwnProperty.call(identity._claim_names ?? {}, name),
+      ) ||
+      values.some((value) => !value)
+    ) {
       return { provided: false, groups: [] };
     }
 
     return {
       provided: true,
-      groups: this.valuesAsStrings(identity[claimName]).map((group) => ({
+      groups: values.map((group) => ({
         id: group,
         name: group,
       })),
     };
-  }
-
-  private valuesAsStrings(value: unknown): string[] {
-    const values = Array.isArray(value) ? value : value ? [value] : [];
-    return values
-      .map((item) => this.valueAsString(item)?.trim())
-      .filter((item): item is string => Boolean(item));
   }
 
   private valueAsString(value: unknown): string | null {

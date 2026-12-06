@@ -3,6 +3,15 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { JwtService } from '@nestjs/jwt';
+import {
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+} from '@hocuspocus/provider';
+import { Server } from '@hocuspocus/server';
+import { RedisService } from '@nestjs-labs/nestjs-ioredis';
+import Redis from 'ioredis';
+import { WebSocket } from 'ws';
 import {
   CamelCasePlugin,
   FileMigrationProvider,
@@ -12,18 +21,34 @@ import {
 } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { SpaceRole, UserRole } from '../src/common/helpers/types/permission';
+import { EventName } from '../src/common/events/event.contants';
+import { AuthenticationExtension } from '../src/collaboration/extensions/authentication.extension';
+import { JwtPayload, JwtType } from '../src/core/auth/dto/jwt-payload';
+import {
+  JWT_ALGORITHM,
+  JWT_ISSUER,
+  TokenService,
+} from '../src/core/auth/services/token.service';
+import { JwtStrategy } from '../src/core/auth/strategies/jwt.strategy';
+import SpaceAbilityFactory from '../src/core/casl/abilities/space-ability.factory';
 import { GroupService } from '../src/core/group/services/group.service';
 import { GroupUserService } from '../src/core/group/services/group-user.service';
+import { PageAccessService } from '../src/core/page-access/page-access.service';
 import { SpacePolicyService } from '../src/core/space-policy/space-policy.service';
 import { SpaceMemberService } from '../src/core/space/services/space-member.service';
 import { SpaceService } from '../src/core/space/services/space.service';
+import { SpaceController } from '../src/core/space/space.controller';
+import { SessionActivityService } from '../src/core/session/session-activity.service';
 import { SsoService } from '../src/core/sso/sso.service';
 import { WorkspaceService } from '../src/core/workspace/services/workspace.service';
 import { executeMembershipTx } from '../src/database/membership-invariant';
 import { postgres } from '../src/database/postgres-client';
 import { GroupRepo } from '../src/database/repos/group/group.repo';
 import { GroupUserRepo } from '../src/database/repos/group/group-user.repo';
+import { PageAccessRuleRepo } from '../src/database/repos/page/page-access-rule.repo';
+import { PageRepo } from '../src/database/repos/page/page.repo';
 import { QueueOutboxRepo } from '../src/database/repos/queue-outbox/queue-outbox.repo';
+import { UserSessionRepo } from '../src/database/repos/session/user-session.repo';
 import { SpaceMemberRepo } from '../src/database/repos/space/space-member.repo';
 import { SpaceRepo } from '../src/database/repos/space/space.repo';
 import { UserRepo } from '../src/database/repos/user/user.repo';
@@ -32,8 +57,11 @@ import { WorkspaceRepo } from '../src/database/repos/workspace/workspace.repo';
 import { KyselyDB } from '../src/database/types/kysely.types';
 import { User } from '../src/database/types/entity.types';
 import { QueueOutboxService } from '../src/integrations/queue/outbox/queue-outbox.service';
+import { EnvironmentService } from '../src/integrations/environment/environment.service';
+import { SsoGroupRevocationRelay } from '../src/integrations/redis/sso-group-revocation-relay';
 
 const databaseUrl = process.env.MEMBERSHIP_INVARIANT_TEST_DATABASE_URL;
+const redisUrl = process.env.MEMBERSHIP_INVARIANT_TEST_REDIS_URL;
 const suite = databaseUrl ? describe : describe.skip;
 
 suite('Membership invariant PostgreSQL acceptance', () => {
@@ -43,7 +71,9 @@ suite('Membership invariant PostgreSQL acceptance', () => {
   let db: KyselyDB;
   let workspaceId: string;
   let userRepo: UserRepo;
+  let workspaceRepo: WorkspaceRepo;
   let groupUserRepo: GroupUserRepo;
+  let spaceMemberRepo: SpaceMemberRepo;
   let workspace: WorkspaceService;
   let spaces: SpaceService;
   let spaceMembers: SpaceMemberService;
@@ -97,11 +127,11 @@ suite('Membership invariant PostgreSQL acceptance', () => {
     const events = new EventEmitter2();
     const spaceRepo = new SpaceRepo(db, events);
     userRepo = new UserRepo(db);
-    const workspaceRepo = new WorkspaceRepo(db);
+    workspaceRepo = new WorkspaceRepo(db);
     const groupRepo = new GroupRepo(db);
     groupUserRepo = new GroupUserRepo(db, groupRepo, userRepo);
     const watcherRepo = new WatcherRepo(db);
-    const spaceMemberRepo = new SpaceMemberRepo(db, groupRepo, spaceRepo);
+    spaceMemberRepo = new SpaceMemberRepo(db, groupRepo, spaceRepo);
     const outbox = new QueueOutboxService(
       db,
       new QueueOutboxRepo(db),
@@ -170,7 +200,11 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       db,
       events,
     );
-    sso = new SsoService(
+    sso = createSso(null, events);
+  }, 45_000);
+
+  function createSso(relay: SsoGroupRevocationRelay, events: EventEmitter2) {
+    return new SsoService(
       db,
       userRepo,
       null,
@@ -181,9 +215,10 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       new SpacePolicyService(db),
       null,
       null,
+      relay,
       events,
     );
-  }, 45_000);
+  }
 
   afterAll(async () => {
     if (!db) return;
@@ -504,7 +539,7 @@ suite('Membership invariant PostgreSQL acceptance', () => {
     ).toEqual([]);
   });
 
-  it('rolls back SSO revocation until an independent space admin is appointed', async () => {
+  it('rolls back manual SSO changes until an independent space admin is appointed', async () => {
     const direct = await user(UserRole.OWNER);
     const inherited = await user();
     const space = await createSpace(direct, 'sso');
@@ -543,9 +578,6 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       workspaceId,
     );
 
-    await expect(sso['syncGroups'](provider, inherited, [])).rejects.toThrow(
-      adminError,
-    );
     await expect(
       sso.updateGroupMapping(
         { mappingId: mapping.id, externalGroupId: 'reassigned' },
@@ -602,4 +634,326 @@ suite('Membership invariant PostgreSQL acceptance', () => {
     await sso.deleteGroupMapping(mapping.id, workspaceId);
     expect(await groupUserRepo.getUserIdsByGroupId(groupId)).toEqual([]);
   });
+
+  const liveSso = redisUrl ? it : it.skip;
+  liveSso(
+    'revokes the last IdP admin grant for existing sessions and keeps independent access',
+    async () => {
+      const target = new URL(redisUrl!);
+      if (
+        target.protocol !== 'redis:' ||
+        !['localhost', '127.0.0.1'].includes(target.hostname)
+      ) {
+        throw new Error('A dedicated local Redis instance is required');
+      }
+
+      const owner = await user(UserRole.OWNER);
+      const member = await user();
+      const replacement = await user();
+      const revokedSpace = await createSpace(owner, 'ssoonly');
+      const retainedSpace = await createSpace(owner, 'retainreader');
+      const groupId = await giveGroupRole(revokedSpace.id, []);
+      await spaceMembers.addGroupToSpace(
+        groupId,
+        retainedSpace.id,
+        SpaceRole.ADMIN,
+        workspaceId,
+      );
+      await spaceMembers.addUserToSpace(
+        member.id,
+        retainedSpace.id,
+        SpaceRole.READER,
+        workspaceId,
+      );
+      const provider = await db
+        .insertInto('authProviders')
+        .values({
+          workspaceId,
+          name: 'Verified test identity provider',
+          type: 'oidc',
+          isEnabled: true,
+          groupSync: true,
+          verifiedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      // The test injects verified IdP claims at the normal post-verification login stage.
+      const identity = {
+        providerUserId: 'external-member',
+        email: member.email,
+        emailVerified: true,
+        groupsProvided: true,
+        groups: [],
+      };
+      await db
+        .insertInto('authAccounts')
+        .values({
+          authProviderId: provider.id,
+          workspaceId,
+          userId: member.id,
+          providerUserId: identity.providerUserId,
+        })
+        .execute();
+      await db
+        .insertInto('authProviderGroupMappings')
+        .values({
+          authProviderId: provider.id,
+          externalGroupId: 'admins',
+          groupId,
+        })
+        .execute();
+
+      const apiEvents = new EventEmitter2();
+      const collabEvents = new EventEmitter2();
+      const redis = new Redis(redisUrl!, { maxRetriesPerRequest: 1 });
+      const redisService = { getOrThrow: () => redis } as RedisService;
+      const apiRelay = new SsoGroupRevocationRelay(redisService, apiEvents);
+      const collabRelay = new SsoGroupRevocationRelay(
+        redisService,
+        collabEvents,
+      );
+      const liveService = createSso(apiRelay, apiEvents);
+      const sessionRepo = new UserSessionRepo(db);
+      const pageRepo = new PageRepo(db, spaceMemberRepo, apiEvents);
+      const pageAccess = new PageAccessService(
+        db,
+        pageRepo,
+        new PageAccessRuleRepo(db),
+        groupUserRepo,
+        spaceMemberRepo,
+        null,
+      );
+      const policy = new SpacePolicyService(db);
+      const secret = randomBytes(32).toString('hex');
+      const environment = { getAppSecret: () => secret } as EnvironmentService;
+      const tokenService = new TokenService(
+        new JwtService({
+          secret,
+          signOptions: { issuer: JWT_ISSUER, algorithm: JWT_ALGORITHM },
+        }),
+        environment,
+      );
+      const jwt = new JwtStrategy(
+        userRepo,
+        workspaceRepo,
+        sessionRepo,
+        new SessionActivityService(sessionRepo, userRepo),
+        environment,
+        null,
+      );
+      const controller = new SpaceController(
+        spaces,
+        spaceMembers,
+        spaceMemberRepo,
+        new SpaceAbilityFactory(spaceMemberRepo, db),
+        null,
+        pageAccess,
+        policy,
+        null,
+      );
+      const authentication = new AuthenticationExtension(
+        tokenService,
+        userRepo,
+        pageRepo,
+        pageAccess,
+        sessionRepo,
+        policy,
+        null,
+      );
+      const onRevocation = jest.fn((event) =>
+        authentication.handleAuthorizationChanged(event),
+      );
+      collabEvents.on(EventName.AUTHORIZATION_CHANGED, onRevocation);
+      const server = new Server({
+        port: 0,
+        address: '127.0.0.1',
+        quiet: true,
+        stopOnSignals: false,
+        extensions: [authentication],
+      });
+      const clients: HocuspocusProvider[] = [];
+      const sockets: HocuspocusProviderWebsocket[] = [];
+      try {
+        await Promise.all([
+          apiRelay.onModuleInit(),
+          collabRelay.onModuleInit(),
+        ]);
+        await liveService['syncGroups'](provider, member, [
+          { id: 'admins', name: 'Admins' },
+        ]);
+        await controller.removeSpaceMember(
+          { spaceId: revokedSpace.id, userId: owner.id, groupId: undefined },
+          owner,
+          await workspaceRepo.findById(workspaceId),
+        );
+        await liveService['syncGroups'](provider, member, [
+          { id: 'x'.repeat(1025), name: 'Partial snapshot' },
+        ]);
+        await liveService['syncGroups'](
+          { ...provider, updatedAt: new Date(0) },
+          member,
+          [],
+        );
+        expect(await groupUserRepo.getUserIdsByGroupId(groupId)).toEqual([
+          member.id,
+        ]);
+        const session = await sessionRepo.insertSession({
+          workspaceId,
+          userId: member.id,
+          expiresAt: new Date(Date.now() + 60_000),
+        });
+        const accessToken = await tokenService.generateAccessToken(
+          member,
+          session.id,
+        );
+        const payload = (await tokenService.verifyJwt(
+          accessToken,
+          JwtType.ACCESS,
+        )) as JwtPayload;
+        const page = await pageRepo.insertPage({
+          workspaceId,
+          spaceId: revokedSpace.id,
+          slugId: 'idponly',
+          title: 'IdP only',
+        });
+        const retainedPage = await pageRepo.insertPage({
+          workspaceId,
+          spaceId: retainedSpace.id,
+          slugId: 'directreader',
+          title: 'Direct reader',
+        });
+        const login = () => jwt.validate({ raw: {} }, payload);
+        const before = await login();
+        await expect(
+          pageAccess.assertCanWritePage(page, before.user),
+        ).resolves.toBeDefined();
+        await expect(
+          pageAccess.assertCanWritePage(retainedPage, before.user),
+        ).resolves.toBeDefined();
+
+        const instance = await server.listen();
+        const connect = async (pageId: string, onClose?: () => void) => {
+          const token = await tokenService.generateCollabToken(
+            member,
+            workspaceId,
+            session.id,
+            pageId,
+          );
+          const socket = new HocuspocusProviderWebsocket({
+            url: `ws://127.0.0.1:${server.address.port}`,
+            WebSocketPolyfill: WebSocket,
+          });
+          sockets.push(socket);
+          await new Promise<void>((resolve, reject) => {
+            AbortSignal.timeout(3000).addEventListener(
+              'abort',
+              () => {
+                reject(new Error('Collaboration client did not sync'));
+              },
+              { once: true },
+            );
+            const client = new HocuspocusProvider({
+              websocketProvider: socket,
+              name: `page.${pageId}`,
+              token,
+              onClose: () => onClose?.(),
+              onSynced: ({ state }) => {
+                if (state) resolve();
+              },
+              onAuthenticationFailed: ({ reason }) => reject(new Error(reason)),
+            });
+            clients.push(client);
+            client.attach();
+          });
+        };
+        let closed = false;
+        await connect(page.id, () => {
+          closed = true;
+        });
+        await connect(retainedPage.id);
+        const readOnly = () =>
+          instance.documents.get(`page.${retainedPage.id}`)?.getConnections()[0]
+            ?.readOnly;
+        expect(readOnly()).toBe(false);
+
+        await expect(
+          liveService['finishLogin'](
+            provider,
+            before.workspace,
+            identity,
+            undefined,
+            { spaceId: revokedSpace.id },
+          ),
+        ).rejects.toThrow('The target space is not accessible');
+        expect(await groupUserRepo.getUserIdsByGroupId(groupId)).toEqual([]);
+        const after = await login();
+        if (!('session' in after))
+          throw new Error('Expected an account session');
+        expect(after.session.id).toBe(session.id);
+        await expect(
+          pageAccess.assertCanReadPage(page, after.user),
+        ).rejects.toMatchObject({ status: 403 });
+        await expect(
+          pageAccess.assertCanReadPage(retainedPage, after.user),
+        ).resolves.toBeDefined();
+        await expect(
+          pageAccess.assertCanWritePage(retainedPage, after.user),
+        ).rejects.toMatchObject({ status: 403 });
+        const deadline = Date.now() + 3000;
+        while ((!closed || readOnly() !== true) && Date.now() < deadline)
+          await delay(20);
+        expect(closed).toBe(true);
+        expect(readOnly()).toBe(true);
+        expect(onRevocation).toHaveBeenCalledWith({
+          workspaceId,
+          userId: member.id,
+        });
+        expect(
+          (await spaceMemberRepo.getUserSpaceRoles(
+            owner.id,
+            revokedSpace.id,
+          )) ?? [],
+        ).toEqual([]);
+        await expect(
+          controller.addSpaceMember(
+            {
+              spaceId: revokedSpace.id,
+              role: SpaceRole.ADMIN,
+              userIds: [replacement.id],
+              groupIds: [],
+            },
+            after.user,
+            after.workspace,
+          ),
+        ).rejects.toMatchObject({ status: 404 });
+        await controller.addSpaceMember(
+          {
+            spaceId: revokedSpace.id,
+            role: SpaceRole.ADMIN,
+            userIds: [replacement.id],
+            groupIds: [],
+          },
+          owner,
+          after.workspace,
+        );
+        expect(
+          await spaceMemberRepo.getUserSpaceRoles(
+            replacement.id,
+            revokedSpace.id,
+          ),
+        ).toEqual([{ userId: replacement.id, role: SpaceRole.ADMIN }]);
+      } finally {
+        for (const client of clients) client.destroy();
+        for (const socket of sockets) socket.destroy();
+        await server.destroy();
+        await Promise.all([
+          apiRelay.onModuleDestroy(),
+          collabRelay.onModuleDestroy(),
+        ]);
+        redis.disconnect();
+      }
+    },
+    15_000,
+  );
 });

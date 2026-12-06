@@ -1,7 +1,10 @@
 import {
   beforeHandleMessagePayload,
+  Connection,
   Extension,
+  Hocuspocus,
   onAuthenticatePayload,
+  onConfigurePayload,
 } from '@hocuspocus/server';
 import {
   ForbiddenException,
@@ -10,6 +13,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { EventName } from '../../common/events/event.contants';
 import { TokenService } from '../../core/auth/services/token.service';
 import { UserRepo } from '@docmost/db/repos/user/user.repo';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
@@ -31,6 +36,7 @@ interface CollabAuthenticationContext {
 @Injectable()
 export class AuthenticationExtension implements Extension {
   private readonly logger = new Logger(AuthenticationExtension.name);
+  private instance?: Hocuspocus;
 
   constructor(
     private tokenService: TokenService,
@@ -41,6 +47,32 @@ export class AuthenticationExtension implements Extension {
     private readonly spacePolicy: SpacePolicyService,
     private readonly pageTemplatePolicy: PageTemplatePolicyService,
   ) {}
+
+  async onConfigure({ instance }: onConfigurePayload): Promise<void> {
+    this.instance = instance;
+  }
+
+  @OnEvent(EventName.AUTHORIZATION_CHANGED)
+  async handleAuthorizationChanged(event: {
+    workspaceId: string;
+    userId?: string;
+    sessionId?: string;
+  }): Promise<void> {
+    if (!this.instance || !event.userId) return;
+
+    for (const document of this.instance.documents.values()) {
+      for (const connection of document.getConnections()) {
+        const context = connection.context as CollabAuthenticationContext;
+        if (
+          context?.workspaceId === event.workspaceId &&
+          context.userId === event.userId &&
+          (!event.sessionId || context.sessionId === event.sessionId)
+        ) {
+          await this.refreshConnection(connection);
+        }
+      }
+    }
+  }
 
   async onAuthenticate(data: onAuthenticatePayload) {
     const { documentName, token } = data;
@@ -93,20 +125,28 @@ export class AuthenticationExtension implements Extension {
 
   async beforeHandleMessage(data: beforeHandleMessagePayload): Promise<void> {
     for (const connection of data.document.getConnections()) {
-      try {
-        const authorization = await this.authorizeConnection(
-          connection.context as CollabAuthenticationContext,
+      if (
+        !(await this.refreshConnection(connection)) &&
+        connection === data.connection
+      ) {
+        throw new UnauthorizedException(
+          'Collaboration authorization is no longer valid',
         );
-        connection.context.user = authorization.user;
-        connection.readOnly = !authorization.canWrite;
-      } catch {
-        connection.close();
-        if (connection === data.connection) {
-          throw new UnauthorizedException(
-            'Collaboration authorization is no longer valid',
-          );
-        }
       }
+    }
+  }
+
+  private async refreshConnection(connection: Connection): Promise<boolean> {
+    try {
+      const { user, canWrite } = await this.authorizeConnection(
+        connection.context as CollabAuthenticationContext,
+      );
+      connection.context.user = user;
+      connection.readOnly = !canWrite;
+      return true;
+    } catch {
+      connection.close();
+      return false;
     }
   }
 
