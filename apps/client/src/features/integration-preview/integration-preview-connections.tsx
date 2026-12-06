@@ -52,7 +52,27 @@ export default function IntegrationPreviewConnections() {
   if (settings.isPending || connections.isPending)
     return <Skeleton height={180} />;
   if (settings.isError || connections.isError)
-    return <Alert color="red">{t("integrationPreviews.failed")}</Alert>;
+    return (
+      <Alert color="red">
+        <Group gap="xs">
+          <Text size="sm" role="status">
+            {t("integrationPreviews.failed")}
+          </Text>
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            mih={32}
+            loading={settings.isFetching || connections.isFetching}
+            onClick={() => {
+              if (settings.isError) void settings.refetch();
+              if (connections.isError) void connections.refetch();
+            }}
+          >
+            {t("integrationPreviews.retry")}
+          </Button>
+        </Group>
+      </Alert>
+    );
   return (
     <Stack>
       <Text size="sm" c="dimmed">
@@ -94,6 +114,10 @@ export default function IntegrationPreviewConnections() {
             settings.data.enabled &&
             settings.data.availableProviders.includes(provider)
           }
+          unavailable={
+            settings.data.enabled &&
+            !settings.data.availableProviders.includes(provider)
+          }
         />
       ))}
     </Stack>
@@ -104,10 +128,12 @@ function ProviderConnection({
   provider,
   configured,
   enabled,
+  unavailable,
 }: {
   provider: IntegrationPreviewProvider;
   configured: boolean;
   enabled: boolean;
+  unavailable: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -144,7 +170,11 @@ function ProviderConnection({
         </Group>
         <PasswordInput
           label={`${providerName[provider]} — ${t("integrationPreviews.token")}`}
-          description={t("integrationPreviews.tokenHint")}
+          description={t(
+            unavailable
+              ? "integrationPreviews.providerNotApproved"
+              : "integrationPreviews.tokenHint",
+          )}
           value={credential}
           autoComplete="off"
           onChange={(event) => {

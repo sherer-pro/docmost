@@ -3298,6 +3298,8 @@
     "labelsAny": "Match any selected label"
   },
   "attachmentGallery": {
+    "removalPolicy": "You can delete files uploaded to this page once they are no longer referenced by pages, databases, templates or version history.",
+    "removeFailed": "Could not delete the file. Try again.",
     "size": "Size",
     "actions": "Actions",
     "download": "Download",
@@ -3368,6 +3370,7 @@
     "revoked": "Revoked"
   },
   "integrationPreviews": {
+    "providerNotApproved": "The server operator has not approved this provider.",
     "title": "Link previews",
     "privacy": "Closed sources require your own connection. Shared documents save only links.",
     "enabled": "Enable integration link previews",

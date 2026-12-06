@@ -3298,6 +3298,8 @@
     "labelsAny": "匹配任一所选标签"
   },
   "attachmentGallery": {
+    "removalPolicy": "上传到此页面的文件在不再被页面、数据库、模板或版本历史记录引用时即可删除。",
+    "removeFailed": "无法删除文件，请重试。",
     "size": "大小",
     "actions": "操作",
     "download": "下载",
@@ -3368,6 +3370,7 @@
     "revoked": "已撤销"
   },
   "integrationPreviews": {
+    "providerNotApproved": "服务器运营者尚未批准此提供商。",
     "title": "链接预览",
     "privacy": "私有来源需要您自己的连接。共享文档只保存链接。",
     "enabled": "启用集成链接预览",

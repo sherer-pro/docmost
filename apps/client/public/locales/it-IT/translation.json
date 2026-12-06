@@ -3298,6 +3298,8 @@
     "labelsAny": "Una qualsiasi delle etichette selezionate"
   },
   "attachmentGallery": {
+    "removalPolicy": "Puoi eliminare i file caricati su questa pagina quando non sono più utilizzati in pagine, database, modelli o nella cronologia delle versioni.",
+    "removeFailed": "Impossibile eliminare il file. Riprova.",
     "size": "Dimensione",
     "actions": "Azioni",
     "download": "Scarica",
@@ -3368,6 +3370,7 @@
     "revoked": "Revocato"
   },
   "integrationPreviews": {
+    "providerNotApproved": "L’operatore del server non ha autorizzato questo provider.",
     "title": "Anteprime dei collegamenti",
     "privacy": "Le fonti private richiedono la sua connessione personale. I documenti condivisi salvano solo i collegamenti.",
     "enabled": "Abilita anteprime delle integrazioni",

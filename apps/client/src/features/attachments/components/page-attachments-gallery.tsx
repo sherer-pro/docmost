@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Alert,
   Anchor,
   Badge,
   Button,
@@ -81,11 +80,12 @@ export function PageAttachmentsGallery({
   }, [overlayOpen, onOverlayOpenChange]);
   const canDelete = result.data?.pages[0]?.canDelete === true;
   const confirmRemove = (file: GalleryAttachment) => {
+    remove.reset();
     setConfirmationOpen(true);
     modals.openConfirmModal({
       title: t("Delete"),
       children: (
-        <Text>
+        <Text style={{ overflowWrap: "anywhere" }}>
           {t("attachmentGallery.deleteConfirm", { name: file.fileName })}
         </Text>
       ),
@@ -111,6 +111,11 @@ export function PageAttachmentsGallery({
           setPreview(-1);
         }}
       />
+      {canDelete && files.some((file) => file.owned) && (
+        <Text size="sm" c="dimmed">
+          {t("attachmentGallery.removalPolicy")}
+        </Text>
+      )}
       {result.isPending ? (
         <Loader aria-label={t("Loading...")} />
       ) : result.isError ? (
@@ -216,20 +221,21 @@ export function PageAttachmentsGallery({
                       </Button>
                     )}
                   </Group>
+                  {remove.isError && remove.variables === file.id && (
+                    <Text c="red" size="sm" mt="xs" role="alert">
+                      {t(
+                        (remove.error as any)?.response?.data?.code ===
+                          "attachment_in_use"
+                          ? "attachmentGallery.inUse"
+                          : "attachmentGallery.removeFailed",
+                      )}
+                    </Text>
+                  )}
                 </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
         </Table>
-      )}
-      {remove.isError && (
-        <Alert color="red" role="alert">
-          {t(
-            (remove.error as any)?.response?.data?.code === "attachment_in_use"
-              ? "attachmentGallery.inUse"
-              : "An error occurred",
-          )}
-        </Alert>
       )}
       {result.hasNextPage && (
         <Button

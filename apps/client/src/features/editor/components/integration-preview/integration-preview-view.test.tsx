@@ -29,7 +29,7 @@ import { resolveIntegrationPreview } from "@/features/integration-preview/integr
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 describe("integration preview editor lifecycle", () => {
-  it("loads metadata when page identity is assigned after the node view mounts", async () => {
+  it("loads metadata after page identity is assigned and drops it after a failed recheck", async () => {
     const handlers = new Set<() => void>();
     const editor = {
       storage: {} as { pageId?: string },
@@ -79,6 +79,18 @@ describe("integration preview editor lifecycle", () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(container.textContent).toContain("Authorized title");
+      vi.mocked(resolveIntegrationPreview).mockRejectedValueOnce(
+        new Error("Synthetic request failed"),
+      );
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["integration-previews"] });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(container.textContent).toContain(
+        "integrationPreviews.unavailable",
+      );
+      expect(container.textContent).not.toContain("Authorized title");
+      expect(container.querySelector("a")?.textContent).toBe(url);
     } finally {
       act(() => root.unmount());
       client.clear();

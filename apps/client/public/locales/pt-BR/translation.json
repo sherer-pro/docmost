@@ -3298,6 +3298,8 @@
     "labelsAny": "Qualquer um dos rótulos selecionados"
   },
   "attachmentGallery": {
+    "removalPolicy": "Você pode excluir os arquivos enviados para esta página quando não houver mais referências a eles em páginas, bases de dados, modelos ou no histórico de versões.",
+    "removeFailed": "Não foi possível excluir o arquivo. Tente novamente.",
     "size": "Tamanho",
     "actions": "Ações",
     "download": "Baixar",
@@ -3368,6 +3370,7 @@
     "revoked": "Revogado"
   },
   "integrationPreviews": {
+    "providerNotApproved": "O operador do servidor não autorizou este provedor.",
     "title": "Prévias de links",
     "privacy": "Fontes privadas exigem sua própria conexão. Documentos compartilhados salvam apenas links.",
     "enabled": "Ativar prévias das integrações",
