@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { isOperationNodeSource } from 'kysely';
 import { SearchService } from './search.service';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import { ShareRepo } from '@docmost/db/repos/share/share.repo';
@@ -406,13 +407,10 @@ describe('SearchService', () => {
     );
 
     expect(result.items).toEqual([{ ...expectedRow, breadcrumbs: [] }]);
-    const fullTextPredicate = state.whereCalls.find(
-      (args) => args.length === 1,
-    )?.[0] as { toOperationNode: () => unknown } | undefined;
-    expect(fullTextPredicate).toBeDefined();
-    expect(JSON.stringify(fullTextPredicate?.toOperationNode())).toContain(
-      'database_search_tsv',
+    const rawPredicates = state.whereCalls.flatMap(([predicate]) =>
+      isOperationNodeSource(predicate) ? [predicate.toOperationNode()] : [],
     );
+    expect(JSON.stringify(rawPredicates)).toContain('database_search_tsv');
     expect(state.selectFromCalls).toContain('pageLabels as labelFilter');
     expect(state.orderByCalls).toContainEqual(['rank', 'desc']);
   });

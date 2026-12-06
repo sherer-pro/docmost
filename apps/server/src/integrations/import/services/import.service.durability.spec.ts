@@ -55,6 +55,15 @@ describe('ImportService durable ZIP admission', () => {
       return { numUpdatedRows: 1n };
     });
     const trx = {
+      selectFrom: jest.fn((table: string) => {
+        expect(table).toBe('spaces');
+        return {
+          select: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          forShare: jest.fn().mockReturnThis(),
+          executeTakeFirst: jest.fn().mockResolvedValue({ id: 'space-1' }),
+        };
+      }),
       insertInto: jest.fn((table: string) =>
         table === 'fileTasks' ? initialInsert : artifactInsert,
       ),

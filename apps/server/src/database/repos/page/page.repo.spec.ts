@@ -1,6 +1,9 @@
 import { PageRepo } from './page.repo';
 import { EventName } from '../../../common/events/event.contants';
 import * as dbUtils from '../../utils';
+import { lockLiveSpace } from '../../lock-live-space';
+
+jest.mock('../../lock-live-space', () => ({ lockLiveSpace: jest.fn() }));
 
 describe('PageRepo identifier contract', () => {
   const updateTableMock = jest.fn();
@@ -34,7 +37,7 @@ describe('PageRepo identifier contract', () => {
 
     updateTableMock.mockReturnValue({ set: setMock });
     setMock.mockReturnValue({ where: whereMock });
-    whereMock.mockReturnValue({ executeTakeFirst: executeTakeFirstMock });
+    whereMock.mockReturnValue({ where: whereMock, executeTakeFirst: executeTakeFirstMock });
     executeTakeFirstMock.mockResolvedValue({ numUpdatedRows: BigInt(1) });
 
     deleteWhereMock.mockReturnValue({ execute: deleteExecuteMock });
@@ -89,7 +92,8 @@ describe('PageRepo identifier contract', () => {
       ['0d75095b-cd06-43bc-9855-7956ec83f4fb'],
     );
 
-    const whereCallback = whereMock.mock.calls[0][0];
+    expect(whereMock).toHaveBeenCalledTimes(2);
+    const whereCallback = whereMock.mock.calls[1][0];
     const eb = createExpressionBuilderMock();
     const whereExpression = whereCallback(eb);
 
@@ -104,7 +108,8 @@ describe('PageRepo identifier contract', () => {
   it('updates only by slugId when only slug identifiers are provided', async () => {
     await pageRepo.updatePages({ workspaceId: 'workspace-1' }, ['page-home']);
 
-    const whereCallback = whereMock.mock.calls[0][0];
+    expect(whereMock).toHaveBeenCalledTimes(2);
+    const whereCallback = whereMock.mock.calls[1][0];
     const eb = createExpressionBuilderMock();
     const whereExpression = whereCallback(eb);
 
@@ -122,7 +127,8 @@ describe('PageRepo identifier contract', () => {
       ['0d75095b-cd06-43bc-9855-7956ec83f4fb', 'page-home'],
     );
 
-    const whereCallback = whereMock.mock.calls[0][0];
+    expect(whereMock).toHaveBeenCalledTimes(2);
+    const whereCallback = whereMock.mock.calls[1][0];
     const eb = createExpressionBuilderMock();
     const whereExpression = whereCallback(eb);
 
@@ -209,6 +215,7 @@ describe('PageRepo identifier contract', () => {
       .mockImplementation(async (_db, callback) => callback(trxMock as any));
 
     await pageRepo.removePage('docs-home', 'user-1', 'workspace-1');
+    expect(lockLiveSpace).toHaveBeenCalledWith(trxMock, 'workspace-1', 'space-1');
 
     expect(resolveSpy).toHaveBeenCalledWith('docs-home');
     expect(eventEmitterMock.emit).toHaveBeenCalledWith(EventName.PAGE_SOFT_DELETED, {
@@ -272,6 +279,7 @@ describe('PageRepo identifier contract', () => {
     });
 
     await pageRepo.restorePage('docs-home', 'workspace-1');
+    expect(lockLiveSpace).toHaveBeenCalledWith(dbMock, 'workspace-1', 'space-1');
 
     expect(resolveSpy).toHaveBeenCalledWith('docs-home', dbMock);
     expect(eventEmitterMock.emit).toHaveBeenCalledWith(EventName.PAGE_RESTORED, {
