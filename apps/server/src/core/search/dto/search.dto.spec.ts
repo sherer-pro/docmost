@@ -1,7 +1,12 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { SearchDTO } from './search.dto';
+import {
+  DictionarySearchDTO,
+  SearchDTO,
+  SearchShareDTO,
+  SearchSuggestionDTO,
+} from './search.dto';
 
 describe('SearchDTO', () => {
   it('accepts author-only and multiple-label queries and validates title scope', () => {
@@ -123,5 +128,62 @@ describe('SearchDTO', () => {
     });
 
     expect(validateSync(dto).length).toBeGreaterThan(0);
+  });
+});
+
+describe.each([SearchDTO, SearchShareDTO, DictionarySearchDTO])(
+  '%p pagination',
+  (dtoType) => {
+    const request = { query: 'roadmap', shareId: 'share' };
+
+    it.each([
+      { limit: 1, offset: 0 },
+      { limit: 100, offset: 10_000 },
+      { limit: '100', offset: '0' },
+      {},
+    ])('accepts %p', (pagination) => {
+      expect(
+        validateSync(
+          plainToInstance<object, object>(dtoType, {
+            ...request,
+            ...pagination,
+          }),
+        ),
+      ).toHaveLength(0);
+    });
+
+    it.each([
+      ['limit', 0],
+      ['limit', 101],
+      ['limit', 1.5],
+      ['limit', true],
+      ['limit', '1.5'],
+      ['offset', -1],
+      ['offset', 10_001],
+      ['offset', 0.5],
+      ['offset', false],
+      ['offset', ' '],
+    ])('rejects %s=%p', (property, value) => {
+      const dto = plainToInstance<object, object>(dtoType, {
+        ...request,
+        [property]: value,
+      });
+      expect(validateSync(dto).map((error) => error.property)).toEqual([
+        property,
+      ]);
+    });
+  },
+);
+
+describe('SearchSuggestionDTO limit', () => {
+  it.each(['1', '50'])('accepts and transforms %s', (limit) => {
+    const dto = plainToInstance(SearchSuggestionDTO, { query: 'road', limit });
+    expect(dto.limit).toBe(Number(limit));
+    expect(validateSync(dto)).toHaveLength(0);
+  });
+
+  it.each(['0', '51', '1.5', true])('rejects %p', (limit) => {
+    const dto = plainToInstance(SearchSuggestionDTO, { query: 'road', limit });
+    expect(validateSync(dto).map((error) => error.property)).toEqual(['limit']);
   });
 });

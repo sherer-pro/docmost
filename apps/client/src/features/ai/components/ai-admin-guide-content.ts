@@ -123,7 +123,16 @@ export const AI_ADMIN_GUIDE_SCENARIOS: readonly AiAdminGuideScenario[] = [
   },
   {
     anchor: "retrieval",
-    stepKeys: ["step1", "step2", "step3", "step4", "step5", "step6", "step7"],
+    stepKeys: [
+      "step1",
+      "step2",
+      "step3",
+      "step4",
+      "step5",
+      "step6",
+      "step7",
+      "step8",
+    ],
     titleKey: "ai.settings.retrievalSection",
     contentKey: "ai.adminGuide.scenario.retrieval",
     settingsPath: "/settings/ai/spaces",
