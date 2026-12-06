@@ -3297,6 +3297,8 @@
     "labelsAny": "Cualquiera de las etiquetas seleccionadas"
   },
   "attachmentGallery": {
+    "removalPolicy": "Puede eliminar los archivos subidos a esta página cuando ya no se usen en páginas, bases de datos, plantillas ni en el historial de versiones.",
+    "removeFailed": "No se pudo eliminar el archivo. Vuelva a intentarlo.",
     "size": "Tamaño",
     "actions": "Acciones",
     "download": "Descargar",
@@ -3367,6 +3369,7 @@
     "revoked": "Revocado"
   },
   "integrationPreviews": {
+    "providerNotApproved": "El operador del servidor no ha autorizado este proveedor.",
     "title": "Vistas previas de enlaces",
     "privacy": "Las fuentes privadas requieren su propia conexión. Los documentos compartidos solo guardan enlaces.",
     "enabled": "Activar vistas previas de integraciones",

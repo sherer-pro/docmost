@@ -3297,6 +3297,8 @@
     "labelsAny": "Une des étiquettes sélectionnées"
   },
   "attachmentGallery": {
+    "removalPolicy": "Vous pouvez supprimer les fichiers importés sur cette page lorsqu’ils ne sont plus référencés dans les pages, les bases de données, les modèles ou l’historique des versions.",
+    "removeFailed": "Impossible de supprimer le fichier. Réessayez.",
     "size": "Taille",
     "actions": "Actions",
     "download": "Télécharger",
@@ -3367,6 +3369,7 @@
     "revoked": "Révoqué"
   },
   "integrationPreviews": {
+    "providerNotApproved": "L’opérateur du serveur n’a pas autorisé ce fournisseur.",
     "title": "Aperçus des liens",
     "privacy": "Les sources privées nécessitent votre connexion personnelle. Les documents partagés ne stockent que les liens.",
     "enabled": "Activer les aperçus des intégrations",

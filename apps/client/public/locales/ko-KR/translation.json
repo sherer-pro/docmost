@@ -3297,6 +3297,8 @@
     "labelsAny": "선택한 레이블 중 하나"
   },
   "attachmentGallery": {
+    "removalPolicy": "이 페이지에 업로드한 파일은 페이지, 데이터베이스, 템플릿 또는 버전 기록에서 더 이상 참조하지 않을 때 삭제할 수 있습니다.",
+    "removeFailed": "파일을 삭제하지 못했습니다. 다시 시도하세요.",
     "size": "크기",
     "actions": "작업",
     "download": "다운로드",
@@ -3367,6 +3369,7 @@
     "revoked": "취소됨"
   },
   "integrationPreviews": {
+    "providerNotApproved": "서버 운영자가 이 공급자를 승인하지 않았습니다.",
     "title": "링크 미리보기",
     "privacy": "비공개 소스에는 본인의 연결이 필요합니다. 공유 문서에는 링크만 저장됩니다.",
     "enabled": "연동 링크 미리보기 활성화",

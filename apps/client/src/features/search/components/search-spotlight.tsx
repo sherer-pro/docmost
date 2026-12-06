@@ -79,10 +79,14 @@ export function SearchSpotlight({ spaceId }: SearchSpotlightProps) {
   const hasTagSearch = Boolean(filters.tags?.length) && contentType === "page";
   const hasSearchInput =
     query.trim().length > 0 || hasLabelSearch || hasTagSearch;
+  const isWaitingForQuery =
+    hasSearchInput && query.trim() !== debouncedSearchQuery.trim();
+  const showResults = hasSearchInput && !isWaitingForQuery;
   const allHasResults = allSearch.some((section) => section.data?.length);
-  const allSettled = allSearch.every(
-    (section) => !section.isLoading && !section.isFetching,
+  const allEmpty = allSearch.every(
+    (section) => section.isSuccess && !section.data?.length,
   );
+  const allLoading = allSearch.some((section) => section.isPending);
   useModalBackgroundInert(opened);
 
   const renderResult = (
@@ -119,47 +123,58 @@ export function SearchSpotlight({ spaceId }: SearchSpotlightProps) {
     title: string,
     type: Exclude<SearchContentType, "all">,
     section: (typeof allSearch)[number],
-  ) => (
-    <section className={classes.searchSection} aria-label={title}>
-      <Group
-        className={classes.sectionHeader}
-        justify="space-between"
-        px="sm"
-        py={6}
-      >
-        <Text
-          className={classes.sectionTitle}
-          size="xs"
-          fw={700}
-          tt="uppercase"
-          c="dimmed"
+  ) => {
+    if (!section.data?.length && !section.isError) return null;
+    return (
+      <section className={classes.searchSection} aria-label={title}>
+        <Group
+          className={classes.sectionHeader}
+          justify="space-between"
+          px="sm"
+          py={6}
         >
-          {title}
-        </Text>
-        <Button
-          className={classes.showAll}
-          variant="subtle"
-          size="compact-xs"
-          onClick={() => showAllOfType(type)}
-        >
-          {t("Show all")}
-        </Button>
-      </Group>
-      {section.isLoading && (
-        <Text size="xs" c="dimmed" px="sm" pb="xs">
-          {t("Loading...")}
-        </Text>
-      )}
-      {section.isError && (
-        <Text size="xs" c="red" px="sm" pb="xs">
-          {t("This search section is temporarily unavailable.")}
-        </Text>
-      )}
-      {section.data?.map((result) =>
-        renderResult(result as UnifiedSearchResult, type),
-      )}
-    </section>
-  );
+          <Text
+            className={classes.sectionTitle}
+            size="xs"
+            fw={700}
+            tt="uppercase"
+            c="dimmed"
+          >
+            {title}
+          </Text>
+          {Boolean(section.data?.length) && (
+            <Button
+              className={classes.showAll}
+              variant="subtle"
+              size="compact-xs"
+              onClick={() => showAllOfType(type)}
+            >
+              {t("Show all")}
+            </Button>
+          )}
+        </Group>
+        {section.isError && (
+          <Group gap="xs" px="sm" pb="xs">
+            <Text size="xs" c="red" role="status">
+              {t("This search section is temporarily unavailable.")}
+            </Text>
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              mih={32}
+              loading={section.isFetching}
+              onClick={() => void section.refetch()}
+            >
+              {t("Retry")}
+            </Button>
+          </Group>
+        )}
+        {section.data?.map((result) =>
+          renderResult(result as UnifiedSearchResult, type),
+        )}
+      </section>
+    );
+  };
 
   const handleFiltersChange = useCallback((newFilters: SearchFilterPayload) => {
     setFilters(newFilters);
@@ -206,28 +221,45 @@ export function SearchSpotlight({ spaceId }: SearchSpotlightProps) {
           <Spotlight.Empty>{t("Start typing to search...")}</Spotlight.Empty>
         )}
 
-        {hasSearchInput && contentType === "all" && (
+        {isWaitingForQuery && (
+          <Spotlight.Empty role="status">{t("Loading...")}</Spotlight.Empty>
+        )}
+
+        {showResults && contentType === "all" && (
           <>
             {renderSection(t("Documents"), "page", allSearch[0])}
             {renderSection(t("Attachments"), "attachment", allSearch[1])}
             {renderSection(t("Dictionary"), "dictionary", allSearch[2])}
-            {allSettled && !allHasResults && (
+            {allLoading && !allHasResults && (
+              <Spotlight.Empty role="status">{t("Loading...")}</Spotlight.Empty>
+            )}
+            {allEmpty && (
               <Spotlight.Empty>{t("No results found...")}</Spotlight.Empty>
             )}
           </>
         )}
 
-        {hasSearchInput && contentType !== "all" && singleSearch.isLoading && (
-          <Spotlight.Empty>{t("Loading...")}</Spotlight.Empty>
+        {showResults && contentType !== "all" && singleSearch.isLoading && (
+          <Spotlight.Empty role="status">{t("Loading...")}</Spotlight.Empty>
         )}
 
-        {hasSearchInput && contentType !== "all" && singleSearch.isError && (
+        {showResults && contentType !== "all" && singleSearch.isError && (
           <Spotlight.Empty>
-            {t("Search is temporarily unavailable.")}
+            <Text size="sm" role="status">
+              {t("Search is temporarily unavailable.")}
+            </Text>
+            <Button
+              variant="subtle"
+              size="xs"
+              loading={singleSearch.isFetching}
+              onClick={() => void singleSearch.refetch()}
+            >
+              {t("Retry")}
+            </Button>
           </Spotlight.Empty>
         )}
 
-        {hasSearchInput &&
+        {showResults &&
           contentType !== "all" &&
           !singleSearch.isLoading &&
           !singleSearch.isError &&
@@ -253,9 +285,10 @@ export function SearchSpotlight({ spaceId }: SearchSpotlightProps) {
             </Spotlight.Empty>
           )}
 
-        {contentType !== "all" &&
+        {showResults &&
+          contentType !== "all" &&
           searchResults.map((result) => renderResult(result))}
-        {contentType !== "all" && singleSearch.hasNextPage && (
+        {showResults && contentType !== "all" && singleSearch.hasNextPage && (
           <Button
             variant="subtle"
             fullWidth

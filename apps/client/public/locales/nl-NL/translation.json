@@ -3297,6 +3297,8 @@
     "labelsAny": "Een van de geselecteerde labels"
   },
   "attachmentGallery": {
+    "removalPolicy": "U kunt bestanden die op deze pagina zijn geüpload verwijderen zodra er geen verwijzingen meer zijn vanuit pagina’s, databases, sjablonen of de versiegeschiedenis.",
+    "removeFailed": "Het bestand kon niet worden verwijderd. Probeer het opnieuw.",
     "size": "Grootte",
     "actions": "Acties",
     "download": "Downloaden",
@@ -3367,6 +3369,7 @@
     "revoked": "Ingetrokken"
   },
   "integrationPreviews": {
+    "providerNotApproved": "De serverbeheerder heeft deze aanbieder niet goedgekeurd.",
     "title": "Linkvoorbeelden",
     "privacy": "Privébronnen vereisen uw eigen verbinding. Gedeelde documenten slaan alleen links op.",
     "enabled": "Integratievoorbeelden inschakelen",

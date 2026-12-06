@@ -231,12 +231,29 @@ async function fixture(width, theme) {
       url.pathname === "/api/search/dictionary"
     ) {
       searchRequests.push({ path: url.pathname, body });
+      if (body.query === "Failure" && url.pathname === "/api/search") {
+        const attempts = searchRequests.filter(
+          (request) =>
+            request.path === url.pathname && request.body.query === "Failure",
+        );
+        if (attempts.length === 1) {
+          await route.fulfill({
+            status: 503,
+            json: { message: "Synthetic search failure" },
+          });
+          return;
+        }
+      }
       data = {
-        items: url.pathname.endsWith("/attachments")
-          ? attachments
-          : url.pathname.endsWith("/dictionary")
-            ? dictionary
-            : pages,
+        items:
+          body.query === "Empty" ||
+          (body.query === "Failure" && url.pathname !== "/api/search")
+            ? []
+            : url.pathname.endsWith("/attachments")
+              ? attachments
+              : url.pathname.endsWith("/dictionary")
+                ? dictionary
+                : pages,
       };
     } else data = { items: [] };
     await route.fulfill({
@@ -311,6 +328,39 @@ try {
   );
   browser = await chromium.launch({ headless: true });
   for (const theme of ["light", "dark"]) {
+    if (scope !== "author")
+      await record(`results-states-${theme}`, async () => {
+        const { dialog, errors } = await fixture(390, theme);
+        const search = dialog.getByPlaceholder("Search...", { exact: true });
+        const empty = dialog.getByText("No results found...", { exact: true });
+        const showAll = dialog.getByRole("button", {
+          name: "Show all",
+          exact: true,
+        });
+        await search.fill("Empty");
+        await expect(dialog.getByRole("status")).toHaveText("Loading...");
+        await expect(empty).toBeVisible();
+        await expect(showAll).toHaveCount(0);
+        await search.fill("Failure");
+        await expect(dialog.getByRole("status")).toHaveText(
+          "This search section is temporarily unavailable.",
+        );
+        await expect(empty).toHaveCount(0);
+        await expect(showAll).toHaveCount(0);
+        await dialog
+          .getByRole("button", { name: "Retry", exact: true })
+          .press("Enter");
+        await expect(
+          dialog.getByText("Needle tagged document", { exact: true }),
+        ).toBeVisible();
+        await expect(showAll).toHaveCount(1);
+        await search.fill("Empty");
+        await expect(
+          dialog.getByText("Needle tagged document", { exact: true }),
+        ).toHaveCount(0);
+        await expect(empty).toBeVisible();
+        assert.deepEqual(errors, []);
+      });
     if (scope !== "geometry")
       await record(`author-states-${theme}`, async () => {
         const {

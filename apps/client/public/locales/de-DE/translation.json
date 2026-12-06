@@ -3297,6 +3297,8 @@
     "labelsAny": "Beliebiges ausgewähltes Label"
   },
   "attachmentGallery": {
+    "removalPolicy": "Auf diese Seite hochgeladene Dateien können gelöscht werden, sobald keine Seiten, Datenbanken, Vorlagen oder Versionsverläufe mehr darauf verweisen.",
+    "removeFailed": "Die Datei konnte nicht gelöscht werden. Versuchen Sie es erneut.",
     "size": "Größe",
     "actions": "Aktionen",
     "download": "Herunterladen",
@@ -3367,6 +3369,7 @@
     "revoked": "Widerrufen"
   },
   "integrationPreviews": {
+    "providerNotApproved": "Der Serverbetreiber hat diesen Anbieter nicht freigegeben.",
     "title": "Linkvorschauen",
     "privacy": "Geschützte Quellen erfordern Ihre eigene Verbindung. Gemeinsame Dokumente speichern nur Links.",
     "enabled": "Integrationsvorschauen aktivieren",

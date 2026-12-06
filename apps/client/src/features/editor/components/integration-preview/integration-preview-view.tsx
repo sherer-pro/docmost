@@ -40,6 +40,7 @@ export default function IntegrationPreviewView({
     queryKey: [
       "integration-previews",
       "resolved",
+      current?.workspace?.id,
       current?.user?.id,
       pageId,
       target?.url,
@@ -47,12 +48,18 @@ export default function IntegrationPreviewView({
     queryFn: () => resolveIntegrationPreview(pageId!, target!.url),
     enabled: !publicDocument && !!current?.user?.id && !!pageId && !!target,
     staleTime: 0,
-    gcTime: 60_000,
+    gcTime: 0,
+    refetchOnMount: "always",
     retry: false,
   });
   const inline = node.type.name === "integrationMention";
   const data =
-    !publicDocument && query.data?.status === "ready" ? query.data : null;
+    !publicDocument &&
+    !query.isFetching &&
+    query.isSuccess &&
+    query.data.status === "ready"
+      ? query.data
+      : null;
   const Icon =
     target?.provider === "figma"
       ? IconBrandFigma
@@ -132,9 +139,16 @@ export default function IntegrationPreviewView({
               {data.description}
             </Text>
           )}
+          {!publicDocument &&
+            query.isFetching &&
+            (!status || status === "ready") && (
+              <Text size="xs" c="dimmed" role="status">
+                {t("Loading...")}
+              </Text>
+            )}
           {!publicDocument && status && status !== "ready" && (
             <Group gap="xs">
-              <Text size="xs" c="dimmed">
+              <Text size="xs" c="dimmed" role="status">
                 {t(`integrationPreviews.${status}`)}
               </Text>
               {status === "connectionRequired" ? (
