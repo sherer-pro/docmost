@@ -73,7 +73,8 @@ for (const index of [1, 2]) {
     spaceId: space.id,
     space,
     title: `Synthetic page ${index}`,
-    parentPageId: null,
+    parentPageId:
+      reader && kind === "database" ? "synthetic-parent" : null,
     creator: { name: "Synthetic creator" },
     lastUpdatedBy: { name: "Synthetic editor" },
     createdAt: "2026-10-01T10:00:00Z",

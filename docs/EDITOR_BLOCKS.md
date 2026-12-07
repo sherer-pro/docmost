@@ -150,8 +150,8 @@ current title against the editing baseline. Add, duplicate, move and confirmed
 delete use ordinary editor transactions and support undo and collaboration.
 Keyboard navigation uses unmodified arrows/Home/End; document shortcuts such as
 Ctrl+End retain their normal behavior.
-Long labels wrap inside the tab strip. The strip still scrolls horizontally
-when the tabs together need more space.
+Long labels wrap inside the tab strip. When the strip overflows, it scrolls
+horizontally and a menu at its edge lists all tabs.
 
 All item bodies remain mounted for search. A matching hidden range or a section
 link reveals its item. The item title is a canonical level-3 section with the

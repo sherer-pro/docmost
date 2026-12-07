@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   NodeViewContent,
@@ -7,7 +7,12 @@ import {
 } from "@tiptap/react";
 import { Button, Group, Menu, Modal, Stack, TextInput } from "@mantine/core";
 import { modals } from "@mantine/modals";
-import { IconDots, IconPlus } from "@tabler/icons-react";
+import {
+  IconCheck,
+  IconChevronDown,
+  IconDots,
+  IconPlus,
+} from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { generateNodeId } from "@docmost/editor-ext";
 import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
@@ -22,6 +27,10 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
   const scope = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const location = useLocation();
   const wrapper = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
   const handledHash = useRef("");
   const lastSearchMatch = useRef("");
   const attributes = editor.options.editorProps.attributes;
@@ -72,12 +81,30 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
     entries.findIndex((entry) => entry.id === selected),
   );
   const active = entries[index];
-  useEffect(() => {
-    if (selected !== null)
-      document
-        .getElementById(`${scope}-tab-${index}`)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [index, scope, selected]);
+  useLayoutEffect(() => {
+    const stripElement = strip.current;
+    const listElement = tabList.current;
+    if (!stripElement || !listElement) return;
+    const measure = () =>
+      setOverflow(listElement.offsetWidth > stripElement.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stripElement);
+    observer.observe(listElement);
+    return () => observer.disconnect();
+  }, []);
+  const showTabMenu = entries.length > 1 && overflow;
+  useLayoutEffect(() => {
+    const viewportElement = viewport.current;
+    const tab = document.getElementById(`${scope}-tab-${index}`);
+    if (!viewportElement || !tab) return;
+    const visible = viewportElement.getBoundingClientRect();
+    const bounds = tab.getBoundingClientRect();
+    if (bounds.left < visible.left)
+      viewportElement.scrollBy({ left: bounds.left - visible.left });
+    else if (bounds.right > visible.right)
+      viewportElement.scrollBy({ left: bounds.right - visible.right });
+  }, [index, scope, selected, showTabMenu]);
   useEffect(() => {
     const revealHash = () => {
       let hash: string;
@@ -254,43 +281,87 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
       >{`[data-docmost-tabs-scope="${scope}"] section[data-type="tabItem"] { display: none; } [data-docmost-tabs-scope="${scope}"] section[data-type="tabItem"]:nth-of-type(${index + 1}) { display: block; }`}</style>
       <Group wrap="nowrap" contentEditable={false} align="start">
         <div
-          className={classes.navigation}
-          role="tablist"
-          aria-label={t("docBlocks.tabs")}
-          onKeyDown={(event) => {
-            if (event.ctrlKey || event.metaKey || event.altKey) return;
-            const next =
-              event.key === "ArrowRight"
-                ? (index + 1) % entries.length
-                : event.key === "ArrowLeft"
-                  ? (index + entries.length - 1) % entries.length
-                  : event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? entries.length - 1
-                      : null;
-            if (next === null) return;
-            event.preventDefault();
-            setSelected(entries[next].id);
-            document.getElementById(`${scope}-tab-${next}`)?.focus();
-          }}
+          ref={strip}
+          className={classes.strip}
+          data-multiple={entries.length > 1 || undefined}
         >
-          {entries.map((entry, tabIndex) => (
-            <Button
-              key={entry.id}
-              classNames={{ root: classes.tab, label: classes.tabLabel }}
-              role="tab"
-              id={`${scope}-tab-${tabIndex}`}
-              aria-controls={`${scope}-panel`}
-              aria-selected={index === tabIndex}
-              tabIndex={index === tabIndex ? 0 : -1}
-              variant={index === tabIndex ? "light" : "subtle"}
-              size="compact-md"
-              onClick={() => setSelected(entry.id)}
+          <div ref={viewport} className={classes.navigation}>
+            <div
+              ref={tabList}
+              className={classes.tabList}
+              role="tablist"
+              aria-label={t("docBlocks.tabs")}
+              onKeyDown={(event) => {
+                if (event.ctrlKey || event.metaKey || event.altKey) return;
+                const next =
+                  event.key === "ArrowRight"
+                    ? (index + 1) % entries.length
+                    : event.key === "ArrowLeft"
+                      ? (index + entries.length - 1) % entries.length
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? entries.length - 1
+                          : null;
+                if (next === null) return;
+                event.preventDefault();
+                setSelected(entries[next].id);
+                document
+                  .getElementById(`${scope}-tab-${next}`)
+                  ?.focus({ preventScroll: true });
+              }}
             >
-              {entry.title}
-            </Button>
-          ))}
+              {entries.map((entry, tabIndex) => (
+                <Button
+                  key={entry.id}
+                  classNames={{ root: classes.tab, label: classes.tabLabel }}
+                  role="tab"
+                  id={`${scope}-tab-${tabIndex}`}
+                  aria-controls={`${scope}-panel`}
+                  aria-selected={index === tabIndex}
+                  tabIndex={index === tabIndex ? 0 : -1}
+                  variant={index === tabIndex ? "light" : "subtle"}
+                  size="compact-md"
+                  onClick={() => setSelected(entry.id)}
+                >
+                  {entry.title}
+                </Button>
+              ))}
+            </div>
+          </div>
+          {showTabMenu && (
+            <Menu
+              withinPortal
+              position="bottom-end"
+              width="min(20rem, calc(100vw - 24px))"
+            >
+              <Menu.Target>
+                <AccessibleActionIcon
+                  label={t("docBlocks.tabs")}
+                  size={40}
+                  minTargetSize={40}
+                  variant="light"
+                >
+                  <IconChevronDown size={18} />
+                </AccessibleActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {entries.map((entry, tabIndex) => (
+                  <Menu.Item
+                    key={entry.id}
+                    aria-current={index === tabIndex ? "true" : undefined}
+                    classNames={{ itemLabel: classes.menuLabel }}
+                    leftSection={
+                      index === tabIndex ? <IconCheck size={16} /> : null
+                    }
+                    onClick={() => setSelected(entry.id)}
+                  >
+                    {entry.title}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+          )}
         </div>
         {editable && (
           <Group gap={0} wrap="nowrap">

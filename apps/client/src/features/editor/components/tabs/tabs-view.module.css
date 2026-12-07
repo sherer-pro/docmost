@@ -6,27 +6,53 @@
   min-width: 0;
 }
 
-.navigation {
+.strip {
   flex: 1;
   min-width: 0;
+  container-type: inline-size;
   display: flex;
   align-items: flex-start;
   gap: 4px;
-  overflow-x: auto;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
+.navigation {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.tabList {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
 .tab {
   flex-shrink: 0;
-  max-inline-size: min(100%, 22rem);
+  max-inline-size: min(100cqi, 22rem);
   min-block-size: 32px;
   height: auto;
   padding-block: 4px;
 }
 
+[data-multiple] .tab {
+  max-inline-size: min(calc(100cqi - 44px), 22rem);
+}
+
 .tabLabel {
   display: block;
+  height: auto;
+  line-height: 1.25;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.menuLabel {
   white-space: normal;
   overflow-wrap: anywhere;
 }

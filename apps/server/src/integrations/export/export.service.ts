@@ -2342,7 +2342,7 @@ export class ExportService {
   }
 
   /**
-   * Keeps only the pages the user may read, walking down from the export root.
+   * Keeps only the pages the user may read, walking from the page or space roots.
    *
    * A denied page prunes its whole subtree: that keeps the archive structurally
    * consistent (no page referencing a parent that was dropped) and avoids
@@ -2350,35 +2350,27 @@ export class ExportService {
    */
   private async filterReadablePages(
     pages: Page[],
-    rootPageId: string,
+    rootPageId: string | null,
     user: User,
   ): Promise<Page[]> {
     const accessByPageId =
       await this.pageAccessService.getEffectiveAccessForPages(pages, user);
 
-    const childrenByParentId = new Map<string, Page[]>();
-    for (const page of pages) {
-      if (!page.parentPageId) {
-        continue;
-      }
-      const siblings = childrenByParentId.get(page.parentPageId) ?? [];
-      siblings.push(page);
-      childrenByParentId.set(page.parentPageId, siblings);
-    }
-
-    const rootPage = pages.find((page) => page.id === rootPageId) ?? pages[0];
+    const tree = buildTree(pages);
     const readablePages: Page[] = [];
-    const queue: Page[] = rootPage ? [rootPage] : [];
+    const queue = rootPageId
+      ? pages.filter((page) => page.id === rootPageId)
+      : [...(tree.null ?? [])];
 
-    while (queue.length > 0) {
-      const page = queue.shift();
-
+    for (const page of queue) {
       if (!accessByPageId.get(page.id)?.capabilities.canRead) {
         continue;
       }
 
       readablePages.push(page);
-      queue.push(...(childrenByParentId.get(page.id) ?? []));
+      for (const child of tree[page.id] ?? []) {
+        queue.push(child);
+      }
     }
 
     return readablePages;
@@ -2548,6 +2540,12 @@ export class ExportService {
         .execute();
       if (allowedPageIds) {
         pages = pages.filter((page) => allowedPageIds.has(page.id));
+      } else if (authorizedUser) {
+        pages = await this.filterReadablePages(
+          pages as Page[],
+          null,
+          authorizedUser,
+        );
       }
 
       if (format === ExportFormat.Docmost) {
@@ -2685,8 +2683,6 @@ export class ExportService {
 
     if (params.databaseId) {
       databaseQuery = databaseQuery.where('id', '=', params.databaseId);
-    } else if (params.scope === 'space') {
-      databaseQuery = databaseQuery.where('spaceId', '=', params.spaceId);
     } else if (initialPageIds.length > 0) {
       databaseQuery = databaseQuery.where('pageId', 'in', initialPageIds);
     } else {
@@ -2697,6 +2693,9 @@ export class ExportService {
       );
     }
 
+    if (params.scope === 'space') {
+      databaseQuery = databaseQuery.where('spaceId', '=', params.spaceId);
+    }
     const databaseRowsSource = await databaseQuery.execute();
     const databaseIds = databaseRowsSource.map((database) => database.id);
     const rowRecords =
@@ -2712,7 +2711,7 @@ export class ExportService {
     const missingRowPageIds = rowRecords
       .map((row) => row.pageId)
       .filter((pageId) => !pageMap.has(pageId));
-    if (missingRowPageIds.length > 0) {
+    if (params.scope !== 'space' && missingRowPageIds.length > 0) {
       const missingPages = await this.db
         .selectFrom('pages')
         .selectAll()

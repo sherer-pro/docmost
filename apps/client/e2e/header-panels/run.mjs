@@ -575,6 +575,17 @@ try {
             theme,
             true,
           );
+          if (kind === "database") {
+            await page.locator('[data-page-header-action="menu"]').click();
+            await expect(page.getByRole("menu")).toBeVisible();
+            await expect(
+              page.getByRole("menuitem", { name: "Export", exact: true }),
+            ).toHaveCount(0);
+            await page.screenshot({
+              path: path.join(output, `reader-database-${width}-${theme}.png`),
+            });
+            await page.keyboard.press("Escape");
+          }
           const dialog = await openDetails(page);
           const attachments = dialog.getByRole("tab", {
             name: "Attachments",

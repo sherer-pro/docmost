@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SpaceRole, UserRole } from '@/lib/types.ts';
 import {
+  canExportDatabase,
   canExportDocument,
   hasFullSpaceAccess,
 } from './export-access';
@@ -75,4 +76,20 @@ describe('export access', () => {
       }),
     ).toBe(false);
   });
+
+  it.each([
+    [UserRole.MEMBER, SpaceRole.READER, 'parent-page', false],
+    [UserRole.MEMBER, SpaceRole.WRITER, 'parent-page', true],
+    [UserRole.MEMBER, SpaceRole.WRITER, null, false],
+    [UserRole.MEMBER, SpaceRole.ADMIN, null, true],
+    [UserRole.ADMIN, SpaceRole.READER, null, true],
+    [UserRole.OWNER, undefined, undefined, false],
+  ] as const)(
+    'matches database export permission for %s / %s / %s',
+    (workspaceRole, spaceRole, parentPageId, expected) => {
+      expect(canExportDatabase({ workspaceRole, spaceRole, parentPageId })).toBe(
+        expected,
+      );
+    },
+  );
 });

@@ -37,3 +37,12 @@ export function canExportDocument({
     hasFullSpaceAccess({ workspaceRole, spaceRole })
   );
 }
+
+export function canExportDatabase(access: DocumentExportAccessInput): boolean {
+  const fullSpaceAccess =
+    access.fullSpaceAccess === true || hasFullSpaceAccess(access);
+  return (
+    (fullSpaceAccess || access.spaceRole === SpaceRole.WRITER) &&
+    canExportDocument({ ...access, fullSpaceAccess })
+  );
+}

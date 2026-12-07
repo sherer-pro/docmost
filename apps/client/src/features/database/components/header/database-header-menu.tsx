@@ -71,7 +71,10 @@ import { duplicatePage } from "@/features/page/services/page-service.ts";
 import { invalidateSidebarTree } from "@/features/page/queries/cache-invalidation.ts";
 import { queryClient } from "@/lib/query-client.ts";
 import { useNavigate } from "react-router-dom";
-import { canExportDocument } from "@/features/space/permissions/export-access.ts";
+import {
+  canExportDatabase,
+  canExportDocument,
+} from "@/features/space/permissions/export-access.ts";
 import { useAiAssistantIdentity } from "@/features/ai/hooks/use-ai-assistant-identity.ts";
 import FavoriteButton from "@/features/favorite/components/favorite-button";
 import { useRef } from "react";
@@ -400,11 +403,12 @@ export default function DatabaseHeaderMenu({
     spaceSettings:
       space?.settings ?? databaseContext.pageByRoute?.space?.settings,
   });
-  const canExportCurrentDatabase = canExportDocument({
+  const exportAccess = {
     parentPageId: databaseContext.pageByRoute?.parentPageId,
     workspaceRole: user?.role,
     spaceRole: space?.membership?.role,
-  });
+  };
+  const canExportCurrentDatabase = canExportDatabase(exportAccess);
 
   return (
     <>
@@ -559,7 +563,7 @@ export default function DatabaseHeaderMenu({
                 : undefined
             }
             onOpenAccess={canOpenAccessModal ? openAccessModal : undefined}
-            onPrint={canExportCurrentDatabase ? handlePrint : undefined}
+            onPrint={canExportDocument(exportAccess) ? handlePrint : undefined}
             databasePageId={databasePageWidthScopeId}
             fullPageWidth={fullPageWidth}
             headingNumbering={

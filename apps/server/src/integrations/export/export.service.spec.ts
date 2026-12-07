@@ -1656,6 +1656,83 @@ describe('ExportService PDF export', () => {
     expect(whereCalls).toContainEqual(['templateKind', 'is', null]);
   });
 
+  it.each([ExportFormat.HTML, ExportFormat.Markdown, ExportFormat.Docmost])(
+    'honors the readable page tree when exporting a space as %s',
+    async (format) => {
+      const pages = [
+        ['public', null, 'Public'],
+        ['visible', 'public', 'Visible'],
+        ['restricted', 'public', 'Restricted'],
+        ['pruned', 'restricted', 'Pruned'],
+        ['another', null, 'Another'],
+      ].map(([id, parentPageId, title]) =>
+        createPage({ id, slugId: id, title, parentPageId, text: title }),
+      );
+      const databaseFilters: unknown[][] = [];
+      db.selectFrom.mockImplementation((tableName: string) => {
+        const query = {
+          select: () => query,
+          selectAll: () => query,
+          innerJoin: () => query,
+          where: (...args: unknown[]) => {
+            if (tableName === 'databases') databaseFilters.push(args);
+            return query;
+          },
+          execute: async () => (tableName === 'pages' ? pages : []),
+          executeTakeFirst: async () => ({
+            id: 'space-1',
+            workspaceId: 'ws-1',
+            name: 'Space',
+            settings: {},
+          }),
+        };
+        return query;
+      });
+      pageAccessService.getEffectiveAccessForPages.mockResolvedValue(
+        new Map(
+          pages.map(({ id }) => [
+            id,
+            { capabilities: { canRead: id !== 'restricted' } },
+          ]),
+        ),
+      );
+
+      const { fileStream } = await service.exportSpace(
+        'space-1',
+        format,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        { id: 'user-1', workspaceId: 'ws-1' } as any,
+      );
+      const zip = await JSZip.loadAsync(await streamToBuffer(fileStream));
+      if (format === ExportFormat.Docmost) {
+        const data = JSON.parse(
+          await zip.file('docmost-data.json').async('string'),
+        );
+        expect(data.pages.map(({ id }) => id).sort()).toEqual([
+          'another',
+          'public',
+          'visible',
+        ]);
+        expect(databaseFilters).toContainEqual([
+          'pageId',
+          'in',
+          ['public', 'another', 'visible'],
+        ]);
+      } else {
+        const ext = format === ExportFormat.HTML ? 'html' : 'md';
+        expect(zip.file(`Public.${ext}`)).not.toBeNull();
+        expect(zip.file(`Public/Visible.${ext}`)).not.toBeNull();
+        expect(zip.file(`Another.${ext}`)).not.toBeNull();
+        expect(Object.keys(zip.files).join('\n')).not.toMatch(
+          /Restricted|Pruned/,
+        );
+      }
+    },
+  );
+
   it('excludes descendants the authorized user may not read', async () => {
     const root = createPage({
       id: 'root-page',

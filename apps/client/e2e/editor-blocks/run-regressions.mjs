@@ -492,6 +492,46 @@ try {
       "lightbox, explicit percent resize, all alignments and upload placeholder",
     upload,
   });
+  const tabTitles = [
+    "Overview",
+    "Decisions and implementation notes",
+    "Review and acceptance criteria",
+    "Follow-up actions and responsibilities",
+  ];
+  for (const theme of ["light", "dark"]) {
+    await goto(theme);
+    await page.evaluate((titles) => {
+      window.regressionEditor.commands.setContent({
+        type: "doc",
+        content: [{
+          type: "tabs",
+          attrs: { id: "overflow-tabs" },
+          content: titles.map((title, index) => ({
+            type: "tabItem",
+            attrs: { id: `overflow-item-${index}`, title },
+            content: [{
+              type: "paragraph",
+              content: [{ type: "text", text: `Tab content ${index + 1}` }],
+            }],
+          })),
+        }],
+      });
+    }, tabTitles);
+    const tabs = page.locator('[data-type="tabs"]');
+    const list = tabs.getByRole("tablist");
+    const menu = tabs.getByRole("button", { name: "Tabs", exact: true });
+    await expect(menu).toBeVisible();
+    await menu.click();
+    const last = page.getByRole("menuitem", { name: tabTitles[3] });
+    await expect(last).toBeVisible();
+    await page.screenshot({ path: path.join(output, `tabs-overflow-${theme}.png`) });
+    await last.click();
+    await expect(list.getByRole("tab", { selected: true })).toHaveText(tabTitles[3]);
+    await expect(tabs.getByText("Tab content 4", { exact: true })).toBeVisible();
+    await list.getByRole("tab", { selected: true }).press("Home");
+    await expect(tabs.getByText("Tab content 1", { exact: true })).toBeVisible();
+    results.push({ tabsOverflow: theme, selection: "menu and keyboard" });
+  }
   assert.deepEqual(errors, []);
   console.log(
     `Editor regressions passed: ${results.length} clipboard, focus and layout cases.`,
