@@ -23,6 +23,14 @@
   overflow-x: auto;
 }
 
+.navigation[data-overflow] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+}
+
+.navigation[data-overflow]:dir(rtl) {
+  mask-image: linear-gradient(to left, #000 calc(100% - 12px), transparent);
+}
+
 .tabList {
   display: flex;
   align-items: flex-start;
@@ -50,6 +58,16 @@
   overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.navigation[data-overflow] .tab {
+  min-block-size: 40px;
+}
+
+.navigation[data-overflow] .tabLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .menuLabel {

@@ -521,13 +521,18 @@ try {
     const list = tabs.getByRole("tablist");
     const menu = tabs.getByRole("button", { name: "Tabs", exact: true });
     await expect(menu).toBeVisible();
+    const height = await list.evaluate((element) => element.offsetHeight);
     await menu.click();
     const last = page.getByRole("menuitem", { name: tabTitles[3] });
     await expect(last).toBeVisible();
-    await page.screenshot({ path: path.join(output, `tabs-overflow-${theme}.png`) });
+    await page.screenshot({
+      path: path.join(output, `tabs-overflow-${theme}.png`),
+      animations: "disabled",
+    });
     await last.click();
     await expect(list.getByRole("tab", { selected: true })).toHaveText(tabTitles[3]);
     await expect(tabs.getByText("Tab content 4", { exact: true })).toBeVisible();
+    assert.equal(await list.evaluate((element) => element.offsetHeight), height);
     await list.getByRole("tab", { selected: true }).press("Home");
     await expect(tabs.getByText("Tab content 1", { exact: true })).toBeVisible();
     results.push({ tabsOverflow: theme, selection: "menu and keyboard" });

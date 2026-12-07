@@ -285,7 +285,11 @@ export default function TabsView({ editor, node, getPos }: NodeViewProps) {
           className={classes.strip}
           data-multiple={entries.length > 1 || undefined}
         >
-          <div ref={viewport} className={classes.navigation}>
+          <div
+            ref={viewport}
+            className={classes.navigation}
+            data-overflow={showTabMenu || undefined}
+          >
             <div
               ref={tabList}
               className={classes.tabList}

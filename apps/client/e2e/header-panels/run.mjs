@@ -583,6 +583,7 @@ try {
             ).toHaveCount(0);
             await page.screenshot({
               path: path.join(output, `reader-database-${width}-${theme}.png`),
+              animations: "disabled",
             });
             await page.keyboard.press("Escape");
           }
