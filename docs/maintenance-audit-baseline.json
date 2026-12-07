@@ -464,14 +464,9 @@
         "rationale": "Behavior-specific variants require characterization coverage before shared extraction."
       },
       {
-        "fingerprint": "tsx|features/editor/components/drawio/drawio-view.tsx|features/editor/components/excalidraw/excalidraw-view.tsx|38|174",
+        "fingerprint": "tsx|features/editor/components/drawio/drawio-view.tsx|features/editor/components/excalidraw/excalidraw-view.tsx|32|155",
         "classification": "parallel-product-flow",
-        "rationale": "Behavior-specific variants require characterization coverage before shared extraction."
-      },
-      {
-        "fingerprint": "tsx|features/editor/components/drawio/drawio-view.tsx|features/editor/components/excalidraw/excalidraw-view.tsx|46|202",
-        "classification": "parallel-product-flow",
-        "rationale": "Behavior-specific variants require characterization coverage before shared extraction."
+        "rationale": "Both diagram node views keep the existing empty-card and edit affordances for their respective editors."
       },
       {
         "fingerprint": "tsx|features/group/components/create-group-form.tsx|features/group/components/edit-group-form.tsx|27|127",
@@ -496,11 +491,6 @@
       {
         "fingerprint": "typescript|core/notification/services/comment.notification.ts|core/notification/services/page.notification.ts|27|148",
         "classification": "delivery-variant",
-        "rationale": "Behavior-specific variants require characterization coverage before shared extraction."
-      },
-      {
-        "fingerprint": "typescript|core/space/services/space-member.service.ts|core/space/services/space-member.service.ts|35|146",
-        "classification": "parallel-product-flow",
         "rationale": "Behavior-specific variants require characterization coverage before shared extraction."
       },
       {
