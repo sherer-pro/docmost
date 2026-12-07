@@ -8,7 +8,7 @@ import {
   Image,
   Loader,
   Modal,
-  Select,
+  NativeSelect,
   SimpleGrid,
   Stack,
   Text,
@@ -170,10 +170,9 @@ export function DiagramHistory({
           ) : (
             <Stack>
               <Group align="end">
-                <Select
+                <NativeSelect
                   label={t("Diagram version")}
                   value={selected.id}
-                  allowDeselect={false}
                   data={versions.map((version) => ({
                     value: version.id,
                     label:
@@ -181,13 +180,13 @@ export function DiagramHistory({
                         ? `${t("Current version")} · ${describe(version)}`
                         : describe(version),
                   }))}
-                  onChange={(value) => {
-                    setSelectedId(value);
+                  onChange={(event) => {
+                    setSelectedId(event.currentTarget.value);
                     setConfirming(false);
                   }}
                   disabled={restore.isPending}
                   flex={1}
-                  comboboxProps={{ withinPortal: false }}
+                  miw={0}
                 />
                 {query.hasNextPage && (
                   <Button

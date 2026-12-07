@@ -247,14 +247,15 @@ export async function runDiagramHistoryAcceptance({
                 .locator(`img[alt="${preview}"]`)
                 .evaluate((image) => image.decode());
             }
-            await dialog
-              .getByRole('textbox', { name: 'Diagram version' })
-              .click();
-            await expect(dialog.getByRole('option')).toHaveCount(2);
+            const versions = dialog.getByRole('combobox', {
+              name: 'Diagram version',
+            });
+            await expect(versions.locator('option')).toHaveCount(2);
+            await versions.focus();
             await writerPage.screenshot({
               path: path.join(output, type + '-01-selection.png'),
             });
-            await dialog.getByRole('option').nth(1).click();
+            await versions.selectOption(first.currentId);
             await writerPage.screenshot({
               path: path.join(output, type + '-02-comparison.png'),
             });
@@ -682,11 +683,10 @@ async function testRussianDiagramHistory({
                     name,
                     exact: true,
                   });
-                  const select = dialog.getByRole('textbox', {
+                  const select = dialog.getByRole('combobox', {
                     name: 'Версия схемы',
                     exact: true,
                   });
-                  const listbox = dialog.getByRole('listbox');
                   const download = dialog.getByRole('link', {
                     name: 'Скачать',
                     exact: true,
@@ -696,9 +696,8 @@ async function testRussianDiagramHistory({
                     exact: true,
                   });
                   await expect(select).toBeVisible();
-                  await select.press('ArrowDown');
-                  await expect(listbox).toBeInViewport();
-                  await expect(listbox.getByRole('option')).toHaveCount(
+                  await select.focus();
+                  await expect(select.locator('option')).toHaveCount(
                     history.versions.length,
                   );
                   await assertHistoryFitsViewport(dialog);
@@ -708,9 +707,7 @@ async function testRussianDiagramHistory({
                   });
                   await selectHistoryOption(
                     select,
-                    listbox,
                     currentIndex,
-                    history.versions.length,
                   );
                   await expect(download).toHaveAttribute(
                     'href',
@@ -723,12 +720,9 @@ async function testRussianDiagramHistory({
                     }),
                   ).toHaveCount(0);
 
-                  await select.press('ArrowDown');
                   await selectHistoryOption(
                     select,
-                    listbox,
                     previousIndex,
-                    history.versions.length,
                   );
                   await expect(download).toHaveAttribute(
                     'href',
@@ -819,17 +813,14 @@ async function testRussianDiagramHistory({
   return failures;
 }
 
-async function selectHistoryOption(select, listbox, index, optionCount) {
-  const option = listbox.getByRole('option').nth(index);
-  const id = await option.getAttribute('id');
-  assert(id, 'The version option must have a keyboard focus target');
-  for (let step = 0; step < optionCount; step++) {
-    if ((await select.getAttribute('aria-activedescendant')) === id) break;
+async function selectHistoryOption(select, index) {
+  const options = select.locator('option');
+  await select.press('Home');
+  await expect(select).toHaveValue(await options.first().getAttribute('value'));
+  for (let step = 1; step <= index; step++) {
     await select.press('ArrowDown');
+    await expect(select).toHaveValue(await options.nth(step).getAttribute('value'));
   }
-  await expect(select).toHaveAttribute('aria-activedescendant', id);
-  await select.press('Enter');
-  await expect(listbox).toBeHidden();
 }
 
 async function assertHistoryFitsViewport(dialog) {
@@ -837,13 +828,11 @@ async function assertHistoryFitsViewport(dialog) {
     .poll(() =>
       dialog.evaluate((modal) => {
         const { left, right } = modal.getBoundingClientRect();
-        const menu = modal.querySelector('[role="listbox"]');
         return Math.max(
           document.documentElement.scrollWidth - window.innerWidth,
           modal.scrollWidth - modal.clientWidth,
           -left,
           right - window.innerWidth,
-          menu ? menu.scrollWidth - menu.clientWidth : 0,
         );
       }),
     )
