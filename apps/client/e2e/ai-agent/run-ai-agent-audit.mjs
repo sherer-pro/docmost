@@ -233,16 +233,11 @@ try {
     const build = run("docker", composeArgs("build", "docmost"), { env: composeEnv, timeout: 30 * 60_000 });
     await fs.writeFile(path.join(auditRoot, "container-build.log"), `${build.stdout.slice(-20_000)}${build.stderr.slice(-20_000)}`);
   }
-  run("docker", composeArgs("up", "-d", "db", "redis", "toxiproxy"), { env: composeEnv });
-  await waitFor("isolated PostgreSQL", () => {
-    const check = spawnSync("docker", composeArgs("exec", "-T", "db", "pg_isready", "-U", "docmost", "-d", "docmost"), {
-      cwd: repoRoot,
-      env: composeEnv,
-      encoding: "utf8",
-      timeout: 10_000,
-    });
-    return check.status === 0;
-  }, 60_000);
+  // The Compose healthcheck excludes the temporary PostgreSQL init server.
+  run("docker", composeArgs("up", "-d", "--wait", "--wait-timeout", "60", "db", "redis", "toxiproxy"), {
+    env: composeEnv,
+    timeout: 90_000,
+  });
   await waitFor("Toxiproxy", () => fetch(`${toxiproxyUrl}/version`).then((response) => response.ok).catch(() => false), 60_000);
   await configureProxy(toxiproxyUrl, { name: "postgres", listen: "0.0.0.0:15432", upstream: "db:5432", enabled: true });
   await configureProxy(toxiproxyUrl, { name: "redis", listen: "0.0.0.0:16379", upstream: "redis:6379", enabled: true });
