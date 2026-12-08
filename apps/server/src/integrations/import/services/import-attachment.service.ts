@@ -1,17 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as path from 'path';
 import { InjectKysely } from 'nestjs-kysely';
-import {
-  KyselyDB,
-  KyselyTransaction,
-} from '@docmost/db/types/kysely.types';
+import { KyselyDB } from '@docmost/db/types/kysely.types';
 import { cleanUrlString } from '../utils/file.utils';
 import { StorageService } from '../../storage/storage.service';
 import { createReadStream } from 'node:fs';
 import { promises as fs } from 'fs';
 import { getMimeType, sanitizeFileName } from '../../../common/helpers';
 import { v5 as uuid5 } from 'uuid';
-import { FileTask } from '@docmost/db/types/entity.types';
+import { FileTask, InsertableAttachment } from '@docmost/db/types/entity.types';
 import { getAttachmentFolderPath } from '../../../core/attachment/attachment.utils';
 import {
   AttachmentType,
@@ -29,7 +26,6 @@ import {
   resolveTrustedMimeType,
   validateFileExtensionAndSignature,
 } from '../../../common/helpers/file-validation';
-import { dbOrTx } from '@docmost/db/utils';
 
 interface AttachmentInfo {
   href: string;
@@ -58,8 +54,7 @@ export class ImportAttachmentService {
     fileTask: FileTask;
     attachmentCandidates: Map<string, string>;
     pageAttachments?: AttachmentInfo[];
-    trx?: KyselyTransaction;
-  }): Promise<string> {
+  }): Promise<{ html: string; attachments: InsertableAttachment[] }> {
     const {
       html,
       pageRelativePath,
@@ -67,9 +62,9 @@ export class ImportAttachmentService {
       fileTask,
       attachmentCandidates,
       pageAttachments = [],
-      trx,
     } = opts;
 
+    const attachments: InsertableAttachment[] = [];
     const attachmentTasks: (() => Promise<void>)[] = [];
     const limit = pLimit(this.CONCURRENT_UPLOADS);
     const uploadStats = {
@@ -120,7 +115,7 @@ export class ImportAttachmentService {
           pageId,
           fileTask,
           sourcePath: relPath,
-          trx,
+          attachments,
           uploadStats,
         }),
       );
@@ -338,10 +333,9 @@ export class ImportAttachmentService {
     uploadStats.total = attachmentTasks.length;
 
     if (uploadStats.total > 0) {
-      try {
-        await Promise.all(attachmentTasks.map((task) => limit(task)));
-      } catch (err) {
-        this.logger.error('Import attachment upload error', err);
+      const outcomes = await Promise.allSettled(attachmentTasks.map((task) => limit(task)));
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') throw outcome.reason;
       }
 
       this.logger.debug(
@@ -385,7 +379,7 @@ export class ImportAttachmentService {
       }
     }
 
-    return $.root().html() || '';
+    return { html: $.root().html() || '', attachments };
   }
 
   private async uploadWithRetry(opts: {
@@ -397,7 +391,7 @@ export class ImportAttachmentService {
     pageId: string;
     fileTask: FileTask;
     sourcePath: string;
-    trx?: KyselyTransaction;
+    attachments: InsertableAttachment[];
     uploadStats: {
       total: number;
       completed: number;
@@ -414,7 +408,7 @@ export class ImportAttachmentService {
       pageId,
       fileTask,
       sourcePath,
-      trx,
+      attachments,
       uploadStats,
     } = opts;
 
@@ -465,34 +459,20 @@ export class ImportAttachmentService {
 
         const stat = await fs.stat(abs);
 
-        const queryDb = dbOrTx(this.db, trx);
-        await queryDb
-          .insertInto('attachments')
-          .values({
-            id: attachmentId,
-            filePath: storageFilePath,
-            fileName: fileNameWithExt,
-            fileSize: stat.size,
-            mimeType: trustedMimeType,
-            type: 'file',
-            fileExt: ext,
-            creatorId: fileTask.creatorId,
-            workspaceId: fileTask.workspaceId,
-            pageId,
-            spaceId: fileTask.spaceId,
-            contentIndexStatus: isContentIndexable ? 'pending' : null,
-          })
-          .onConflict((oc) => oc.column('id').doNothing())
-          .execute();
-        await queryDb
-          .updateTable('fileTaskImportArtifacts')
-          .set({
-            status: 'attached',
-            completedAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where('attachmentId', '=', attachmentId)
-          .execute();
+        attachments.push({
+          id: attachmentId,
+          filePath: storageFilePath,
+          fileName: fileNameWithExt,
+          fileSize: stat.size,
+          mimeType: trustedMimeType,
+          type: 'file',
+          fileExt: ext,
+          creatorId: fileTask.creatorId,
+          workspaceId: fileTask.workspaceId,
+          pageId,
+          spaceId: fileTask.spaceId,
+          contentIndexStatus: isContentIndexable ? 'pending' : null,
+        });
 
         uploadStats.completed++;
 

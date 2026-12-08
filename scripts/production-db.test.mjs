@@ -11,12 +11,32 @@ import {
   parseArguments,
   parseEnvFile,
   previousApplicationContainerLookupArgs,
+  POSTGRES_IMAGE,
+  resolvePostgresImage,
   rollbackPreflightMatches,
   rollbackPhaseCanRun,
   rollbackState,
   serializeEnvFile,
   storageArchiveDockerArgs,
 } from "./production-db.mjs";
+
+test("selects only digest-pinned PostgreSQL migration targets", () => {
+  const digest = "a".repeat(64);
+  const target = `registry.example:5000/docmost/postgres:18@sha256:${digest}`;
+  assert.equal(resolvePostgresImage(undefined), POSTGRES_IMAGE);
+  assert.equal(resolvePostgresImage(""), POSTGRES_IMAGE);
+  assert.equal(resolvePostgresImage(target), target);
+  for (const invalid of [
+    "postgres:18",
+    "sha256:" + digest,
+    "postgres@sha256:abc",
+    "-p@sha256:" + digest,
+  ])
+    assert.throws(
+      () => resolvePostgresImage(invalid),
+      /pinned by sha256 digest/u,
+    );
+});
 
 test("keeps the legacy candidate volume name while it fits", () => {
   assert.equal(

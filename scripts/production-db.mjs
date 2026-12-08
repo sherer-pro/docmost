@@ -21,7 +21,18 @@ import { fileURLToPath } from "node:url";
 import { withDeploymentLock } from "./deployment-lock.mjs";
 
 export const POSTGRES_IMAGE =
-  "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636";
+  "postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
+
+export function resolvePostgresImage(configured) {
+  if (!configured) return POSTGRES_IMAGE;
+  if (!/^[a-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64}$/u.test(configured)) {
+    throw new Error(
+      "POSTGRES_IMAGE must be an image reference pinned by sha256 digest",
+    );
+  }
+  return configured;
+}
+
 const DEFAULT_COMPOSE_FILE = "compose.production.yml";
 const DEFAULT_ENV_FILE = "/etc/docmost/docmost.env";
 const DEFAULT_STATE_FILE = "/var/lib/docmost/deployment/postgres.env";
@@ -337,6 +348,13 @@ function createContext(options) {
     stateFile,
     backupDir,
     baseEnv,
+    targetPostgresImage: ["plan", "preflight", "migrate"].includes(
+      options.command,
+    )
+      ? resolvePostgresImage(
+          process.env.POSTGRES_IMAGE ?? baseEnv.POSTGRES_IMAGE,
+        )
+      : undefined,
     state,
     effective,
     childEnv: { ...process.env, ...baseEnv, ...state },
@@ -520,7 +538,7 @@ function buildPlan(context) {
         : "blocked",
     sourceVolume: context.effective.POSTGRES_VOLUME_NAME,
     storageVolume: context.effective.DOCMOST_STORAGE_VOLUME_NAME,
-    targetImage: POSTGRES_IMAGE,
+    targetImage: context.targetPostgresImage,
     databaseBytes,
     storageBytes,
     capacity,
@@ -1105,7 +1123,7 @@ async function migrate(context) {
         previousImage,
         previousPostgresImage,
         targetImage: context.baseEnv.DOCMOST_IMAGE,
-        postgresImage: POSTGRES_IMAGE,
+        postgresImage: context.targetPostgresImage,
         plan,
       },
       null,
@@ -1166,7 +1184,7 @@ async function migrate(context) {
       `type=bind,src=${migrationDir},dst=/backup,readonly`,
       "--entrypoint",
       "pg_restore",
-      POSTGRES_IMAGE,
+      context.targetPostgresImage,
       "--list",
       "/backup/database.dump",
     ]);
@@ -1186,7 +1204,7 @@ async function migrate(context) {
           previousImage,
           previousPostgresImage,
           targetImage: context.baseEnv.DOCMOST_IMAGE,
-          postgresImage: POSTGRES_IMAGE,
+          postgresImage: context.targetPostgresImage,
           plan,
           hashes,
           backupSizes: {
@@ -1234,7 +1252,7 @@ async function migrate(context) {
       `type=volume,src=${candidateVolume},dst=/var/lib/postgresql`,
       "--mount",
       `type=bind,src=${passwordPath},dst=/run/secrets/postgres_password,readonly`,
-      POSTGRES_IMAGE,
+      context.targetPostgresImage,
     ]);
     waitForPostgresReady(context, candidateContainer);
     await streamFileToCommand(dumpPath, "docker", [
@@ -1286,7 +1304,7 @@ async function migrate(context) {
     const nextState = {
       ...context.state,
       POSTGRES_VOLUME_NAME: candidateVolume,
-      POSTGRES_IMAGE,
+      POSTGRES_IMAGE: context.targetPostgresImage,
       PREVIOUS_POSTGRES_VOLUME_NAME: sourceVolume,
       PREVIOUS_POSTGRES_IMAGE: previousPostgresImage,
       PREVIOUS_POSTGRES_PREFLIGHT_EXIT_CODE: String(plan.preflight.exitCode),
@@ -1326,7 +1344,7 @@ async function migrate(context) {
           previousImage,
           previousPostgresImage,
           targetImage: context.baseEnv.DOCMOST_IMAGE,
-          postgresImage: POSTGRES_IMAGE,
+          postgresImage: context.targetPostgresImage,
           plan,
           hashes,
           sourceInventory: source,

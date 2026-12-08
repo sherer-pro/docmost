@@ -1,4 +1,4 @@
-const CACHE_VERSION = "docmost-pwa-v9";
+const CACHE_VERSION = "docmost-pwa-v10";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const RUNTIME_METADATA_CACHE = `${CACHE_VERSION}-runtime-metadata`;
@@ -15,10 +15,8 @@ let runtimeMaintenancePromise = null;
 let runtimeMaintenanceRequested = false;
 
 const APP_SHELL_ASSETS = [
-  "/",
   "/offline.html",
   "/offline.js",
-  "/manifest.json",
   "/icons/favicon-16x16.png",
   "/icons/favicon-32x32.png",
   "/icons/app-icon-192x192.png",
@@ -29,7 +27,15 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(async (cache) => {
+        for (const asset of APP_SHELL_ASSETS) {
+          const response = await fetch(asset, { cache: "reload" });
+          if (!canCacheStatic(response, asset)) {
+            throw new Error("Offline shell unavailable");
+          }
+          await cache.put(asset, response);
+        }
+      })
       .then(() => self.skipWaiting())
       .catch(async (error) => {
         await caches.delete(SHELL_CACHE);
@@ -85,12 +91,20 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
-    respondWithNetworkFirst(event, networkFirstForDocuments(request));
+    event.respondWith(networkFirstForDocuments(request));
     return;
   }
 
   if (url.pathname.startsWith("/locales/")) {
     respondWithNetworkFirst(event, networkFirstForResource(request));
+    return;
+  }
+
+  if (
+    !url.pathname.startsWith("/assets/") &&
+    !url.pathname.startsWith("/icons/") &&
+    !APP_SHELL_ASSETS.includes(url.pathname)
+  ) {
     return;
   }
 
@@ -201,86 +215,33 @@ async function handleNotificationClick(event) {
 }
 
 /**
- * Network First strategy for HTML navigation.
+ * Navigation always uses the network, with only a neutral offline fallback.
  *
  * @param {Request} request - Original browser navigation request.
- * @returns {Promise<{response: Response, cacheWrite: Promise<void>}>}
- * Fresh response and background cache completion.
+ * @returns {Promise<Response>} Network HTML or the neutral offline document.
  */
 async function networkFirstForDocuments(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  let response;
-
   try {
-    response = await fetch(request);
+    return await fetch(request);
   } catch {
-    const cachedResponse = await getFreshRuntimeResponse(cache, request);
-
-    if (cachedResponse && (await isValidDocumentResponse(cachedResponse))) {
-      return {
-        response: cachedResponse,
-        cacheWrite: Promise.resolve(),
-      };
-    }
-
-    if (cachedResponse) {
-      await cache.delete(request);
-    }
-
-    const offlinePage = await caches.match("/offline.html");
-
-    if (offlinePage) {
-      return {
-        response: offlinePage,
-        cacheWrite: Promise.resolve(),
-      };
-    }
-
-    return {
-      response: new Response("Offline", {
-        status: 503,
-        statusText: "Offline",
-        headers: { "Content-Type": "text/plain; charset=UTF-8" },
-      }),
-      cacheWrite: Promise.resolve(),
-    };
+    const shell = await caches.open(SHELL_CACHE);
+    return (
+      (await shell.match("/offline.html")) ||
+      new Response("Offline", { status: 503 })
+    );
   }
-
-  let cacheWrite = Promise.resolve();
-  if (await isValidDocumentResponse(response)) {
-    cacheWrite = putRuntimeResponse(cache, request, response).catch(() => {
-      // A cache quota failure must not hide a successful network response.
-    });
-  }
-
-  return { response, cacheWrite };
 }
 
-/**
- * Rejects malformed or manually corrupted navigation entries before use.
- *
- * @param {Response} response - Candidate HTML navigation response.
- * @returns {Promise<boolean>} Whether the response is a valid Docmost shell.
- */
-async function isValidDocumentResponse(response) {
-  if (!response?.ok || response.type === "opaque") {
-    return false;
-  }
-
-  const contentType = response.headers.get("content-type") || "";
-  if (!contentType.toLowerCase().includes("text/html")) {
-    return false;
-  }
-
-  try {
-    const html = await response.clone().text();
-    return (
-      /<!doctype\s+html/i.test(html) &&
-      (html.includes('id="root"') || html.includes('class="offline-card"'))
-    );
-  } catch {
-    return false;
-  }
+function canCacheStatic(response, pathname) {
+  const policy = response.headers.get("cache-control") || "";
+  const type = response.headers.get("content-type") || "";
+  return (
+    response.ok &&
+    !response.redirected &&
+    response.type !== "opaque" &&
+    !/(?:^|,)\s*(?:private|no-store)\s*(?:=|,|$)/i.test(policy) &&
+    (!type.toLowerCase().includes("text/html") || pathname === "/offline.html")
+  );
 }
 
 /**
@@ -314,12 +275,9 @@ async function networkFirstForResource(request) {
     };
   }
 
-  let cacheWrite = Promise.resolve();
-  if (response.ok) {
-    cacheWrite = putRuntimeResponse(cache, request, response).catch(() => {
-      // A cache quota failure must not hide a successful network response.
-    });
-  }
+  const cacheWrite = putRuntimeResponse(cache, request, response).catch(() => {
+    // A cache quota failure must not hide a successful network response.
+  });
   return { response, cacheWrite };
 }
 
@@ -344,6 +302,11 @@ async function staleWhileRevalidate(request, networkResponsePromise) {
     return networkResponse;
   }
 
+  if (APP_SHELL_ASSETS.includes(new URL(request.url).pathname)) {
+    const shell = await caches.open(SHELL_CACHE);
+    const fallback = await shell.match(request);
+    if (fallback) return fallback;
+  }
   return new Response("Offline", {
     status: 503,
     statusText: "Offline",
@@ -372,14 +335,11 @@ async function updateRuntimeCache(request) {
     };
   }
 
-  let cacheWrite = Promise.resolve();
-  if (networkResponse.ok) {
-    cacheWrite = putRuntimeResponse(cache, request, networkResponse).catch(
-      () => {
-        // The fetched response is still usable when runtime caching fails.
-      },
-    );
-  }
+  const cacheWrite = putRuntimeResponse(cache, request, networkResponse).catch(
+    () => {
+      // The fetched response is still usable when runtime caching fails.
+    },
+  );
   return { response: networkResponse, cacheWrite };
 }
 
@@ -393,10 +353,20 @@ async function updateRuntimeCache(request) {
  * @returns {Promise<void>} Promise resolved after cache maintenance.
  */
 async function putRuntimeResponse(cache, request, response) {
+  const pathname = new URL(request.url).pathname;
+  const copy = canCacheStatic(response, pathname) ? response.clone() : null;
   const metadataCache = await caches.open(RUNTIME_METADATA_CACHE);
+  if (!copy) {
+    await Promise.all([cache.delete(request), metadataCache.delete(request)]);
+    if (APP_SHELL_ASSETS.includes(pathname)) {
+      const shell = await caches.open(SHELL_CACHE);
+      await shell.delete(pathname);
+    }
+    return;
+  }
 
   try {
-    await cache.put(request, response.clone());
+    await cache.put(request, copy);
     await metadataCache.put(
       request,
       new Response(String(Date.now()), {

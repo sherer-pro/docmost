@@ -78,13 +78,14 @@ const page = (canWrite = true) =>
   >;
 
 describe("DatabaseCellConflictDialog", () => {
+  type DialogProps = React.ComponentProps<typeof DatabaseCellConflictDialog>;
   let root: Root;
   let container: HTMLDivElement;
   let client: QueryClient;
-  let onApply: ReturnType<typeof vi.fn>;
-  let onUseCurrent: ReturnType<typeof vi.fn>;
-  let onClose: ReturnType<typeof vi.fn>;
-  let onReturnFocus: ReturnType<typeof vi.fn>;
+  const onApply = vi.fn<DialogProps["onApply"]>();
+  const onUseCurrent = vi.fn<DialogProps["onUseCurrent"]>();
+  const onClose = vi.fn<DialogProps["onClose"]>();
+  const onReturnFocus = vi.fn<DialogProps["onReturnFocus"]>();
   let conflict: DatabaseCellConflict;
 
   beforeEach(() => {
@@ -104,10 +105,10 @@ describe("DatabaseCellConflictDialog", () => {
     vi.mocked(getPageById).mockReset().mockResolvedValue(page());
     vi.mocked(batchUpdateDatabaseCells).mockReset();
     conflict = makeConflict();
-    onApply = vi.fn(async () => true);
-    onUseCurrent = vi.fn();
-    onClose = vi.fn();
-    onReturnFocus = vi.fn();
+    onApply.mockReset().mockResolvedValue(true);
+    onUseCurrent.mockReset();
+    onClose.mockReset();
+    onReturnFocus.mockReset();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     container = document.createElement("div");
     document.body.append(container);

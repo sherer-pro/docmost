@@ -23,6 +23,52 @@ this fork.
 
 ## Prerequisites
 
+### PDF renderer
+
+Both Compose manifests start a dedicated, networkless `pdf-renderer`. The API
+mounts its private Unix socket volume read-only at `/run/docmost-pdf-client`.
+Keep one renderer per socket volume. The worker runs as `node`, with a read-only
+root filesystem, temporary storage, a 1 GiB memory limit and no Linux capabilities,
+application secrets or document-storage mount. The API resolves authorized
+attachment images before sending the job. The worker admits up to two concurrent
+jobs. The input and output limits are each 64 MiB. A residual attachment fetched
+by the API is limited to 16 MiB. `PDF_RENDER_TIMEOUT_MS` bounds the complete job.
+If the worker is unavailable, PDF export reports an error.
+
+Ship `scripts/pdf-renderer/chromium-seccomp.json` with the exact Compose release.
+Docker Compose reads this host-side file relative to `compose.production.yml`.
+When transferring manifests separately, preserve that directory structure on
+the machine running Compose. A missing profile prevents the renderer from
+starting.
+Its upstream is the [Playwright v1.62.1 Chromium seccomp policy](https://github.com/microsoft/playwright/blob/v1.62.1/utils/docker/seccomp_profile.json)
+(Apache 2.0, local license beside the profile). The worker also allows Chromium's
+`chroot` syscall within its unprivileged user namespace. Before changing the
+image, kernel or profile, run `node apps/server/test/pdf-renderer-live.mjs IMAGE`
+against the candidate on the target Linux architecture. This synthetic check
+verifies Chromium's namespace and seccomp status, exported document content,
+attachment authorization, timeout cleanup and absence of worker networking.
+
+Standalone native installs use Chromium's own sandbox. When the kernel or
+host policy also prevents the dedicated worker from starting Chromium, run
+the worker on a compatible Linux node. Bind-mount a private directory owned
+by its service UID at `/run/docmost-pdf` there. Forward its Unix socket to
+the API host over an authenticated transport, for example OpenSSH:
+
+```sh
+ssh -nNT -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes \
+  -L /run/docmost-pdf-client/renderer.sock:/run/docmost-pdf/renderer.sock \
+  pdf-forward@renderer.example
+```
+
+Provision the host key beforehand. Run the forward as the API service UID
+with a private local socket directory and restrict the remote account to the
+renderer socket. For a containerized API using this topology, mount the local
+forwarding directory read-only at `/run/docmost-pdf-client` and omit the local
+worker and its start dependency in the deployment manifest. A disconnected
+forward fails PDF requests until the transport recovers.
+
+### Host
+
 The production host needs:
 
 - Linux with Docker Engine and the Docker Compose v2 plugin;
@@ -66,6 +112,24 @@ Publishing a GitHub Release alone does not prove that an image exists. The relea
 workflow checks out the tag; later commits on `main` are not included when that
 release run is retried. Manual `workflow_dispatch` instead publishes
 `manual-<commit-prefix>` and does not update `latest`.
+
+The same workflow builds and starts the patched PostgreSQL 18 and optional
+Typesense 30.2 images on Linux/amd64. The release summary records the verified
+`POSTGRES_IMAGE` from Docker Hub and the repository and SHA-256 digest for
+Typesense. Keep these values with the application digest for the selected release.
+The tags for manual inspection are `postgres-<version>` and `typesense-<version>`.
+
+For a new deployment, set `POSTGRES_IMAGE` in the operator environment file,
+and copy `TYPESENSE_IMAGE_REPOSITORY` and `TYPESENSE_IMAGE_SHA256` there when
+using the search overlay. For an existing
+deployment, check the effective Compose configuration using the same ordered
+environment and state files used for normal operation. An existing
+`POSTGRES_IMAGE` in the state file selects the active database image. Retain
+the previous references, rehearse the change on restored data and follow the
+database procedure before switching the active state. Installations that omit
+these settings use the pinned upstream images. Their packages can differ from
+the patched release. On another architecture, select a separately verified
+digest for that platform or retain the upstream reference.
 
 If dispatch reports `Actions has been disabled for this repository` while the
 permissions API says `enabled=true` and the workflow is `active`, diagnose the
@@ -171,9 +235,11 @@ upgrade. Follow the PostgreSQL runbook when a legacy topology also requires
 
 ## 4. Validate and start a clean installation
 
-Render the effective configuration before creating containers:
+Verify that the matching renderer profile is readable, then render the
+effective configuration before creating containers:
 
 ```bash
+test -r ./scripts/pdf-renderer/chromium-seccomp.json || exit 1
 docker compose \
   --env-file /etc/docmost/docmost.env \
   --env-file /var/lib/docmost/deployment/postgres.env \

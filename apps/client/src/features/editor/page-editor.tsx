@@ -30,6 +30,8 @@ import {
 } from "@/features/editor/extensions/extensions";
 import { useAtom, useSetAtom } from "jotai";
 import useCollaborationUrl from "@/features/editor/hooks/use-collaboration-url";
+import useCurrentUser from "@/features/user/hooks/use-current-user";
+import { pageDatabaseName, SESSION_END_EVENT } from "@/lib/client-session-cleanup";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import {
   activePageUsersAtom,
@@ -146,6 +148,9 @@ export default function PageEditor({
   }, []);
 
   const [currentUser] = useAtom(currentUserAtom);
+  const { data: authenticatedUser } = useCurrentUser();
+  const editorWorkspaceId = authenticatedUser?.workspace.id;
+  const editorUserId = authenticatedUser?.user.id;
   const [, setEditor] = useAtom(pageEditorAtom);
   const setPagePreviewEditor = useSetAtom(pagePreviewEditorAtom);
   const [, setActivePageUsers] = useAtom(activePageUsersAtom);
@@ -294,7 +299,7 @@ export default function PageEditor({
   const [providersReady, setProvidersReady] = useState(false);
 
   useEffect(() => {
-    if (!hasCollabToken) {
+    if (!hasCollabToken || !editorWorkspaceId || !editorUserId) {
       return;
     }
 
@@ -308,8 +313,10 @@ export default function PageEditor({
       }
 
       const documentName = `page.${pageId}`;
+      const localName = pageDatabaseName(editorWorkspaceId, editorUserId, pageId);
+      if (!localName) return;
       const ydoc = new Y.Doc();
-      const local = new IndexeddbPersistence(documentName, ydoc);
+      const local = new IndexeddbPersistence(localName, ydoc);
       const socket = new HocuspocusProviderWebsocket({
         url: collaborationURL,
       });
@@ -415,8 +422,7 @@ export default function PageEditor({
     } else {
       setProvidersReady(true);
     }
-    // Only destroy on final unmount
-    return () => {
+    const closeProviders = () => {
       if (reconnectTimeout) {
         clearTimeout(reconnectTimeout);
       }
@@ -428,7 +434,14 @@ export default function PageEditor({
       providersRef.current = null;
       setProvidersReady(false);
     };
+    window.addEventListener(SESSION_END_EVENT, closeProviders);
+    return () => {
+      window.removeEventListener(SESSION_END_EVENT, closeProviders);
+      closeProviders();
+    };
   }, [
+    editorWorkspaceId,
+    editorUserId,
     collaborationURL,
     hasCollabToken,
     pageId,

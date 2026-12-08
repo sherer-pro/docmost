@@ -1,11 +1,38 @@
 # syntax=docker/dockerfile:1.6@sha256:ac85f380a63b13dfcefa89046420e1781752bab202122f8f50032edf31be0021
 
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node-base
+FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS node-base
 ARG BUILD_VERSION=dev
 ARG BUILD_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/sherer-pro/docmost" \
       org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.revision="${BUILD_REVISION}"
+
+RUN apt-get -o APT::Update::Error-Mode=any update \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+  && rm -rf /var/lib/apt/lists/*
+
+# Build the released Expat source against Trixie's libc and package ABI. Keep
+# the Debian packaging and its test suite, without enabling another apt suite.
+FROM node-base AS expat-package
+WORKDIR /build
+ADD --checksum=sha256:cbbbdbec639a88d42326901157cfb8e63f0ddf4ecb53a29fd9b294c34fa6a8a6 https://snapshot.debian.org/file/7a9963e938f9eccdea3a54629602d819e2835d39 expat_2.11.0-2.dsc
+ADD --checksum=sha256:4b85df712560046e50a272887c0d558ad0c58528dd49fd40cae3630993d4e813 https://snapshot.debian.org/file/325248d2fc4ddc6bf8df67d4057dca2275675062 expat_2.11.0.orig.tar.gz
+ADD --checksum=sha256:977704c1bc582ad0aba847aa2c78afa50bb30e3f62172de3065798996ace6f67 https://snapshot.debian.org/file/537562a5bb452efd4d0cc44af00d25cd0d6ddc8a expat_2.11.0-2.debian.tar.xz
+RUN apt-get -o APT::Update::Error-Mode=any update \
+  && apt-get install -y --no-install-recommends build-essential debhelper docbook-to-man docbook2x \
+  && dpkg-source -x expat_2.11.0-2.dsc expat \
+  && cd expat \
+  && sed -i '1s/(2.11.0-2)/(2.11.0-2~docmost13.1)/' debian/changelog \
+  && dpkg-buildpackage -B -us -uc -j2 \
+  && mkdir /out \
+  && cp ../libexpat1_*.deb /out/
+COPY scripts/check-expat-abi.c /tmp/check-expat-abi.c
+RUN make -C expat/build -j2 check \
+  && dpkg -i /out/libexpat1_*.deb \
+  && cc -Iexpat/debian/libexpat1-dev/usr/include /tmp/check-expat-abi.c -l:libexpat.so.1 -o /tmp/check-expat \
+  && /tmp/check-expat \
+  && cc -DXML_UNICODE -Iexpat/debian/libexpat1-dev/usr/include /tmp/check-expat-abi.c -l:libexpatw.so.1 -o /tmp/check-expatw \
+  && /tmp/check-expatw
 
 FROM node-base AS build-base
 
@@ -70,7 +97,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 FROM node-base AS installer
 
-RUN apt-get update \
+RUN --mount=type=bind,from=expat-package,source=/out,target=/tmp/expat \
+  apt-get -o APT::Update::Error-Mode=any update \
   && apt-get install -y --no-install-recommends \
     bash \
     chromium \
@@ -79,6 +107,9 @@ RUN apt-get update \
     fonts-liberation \
     fonts-noto-cjk \
     fonts-noto-color-emoji \
+  && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" lt 2.11.0; then \
+       apt-get install -y --no-install-recommends /tmp/expat/libexpat1_*.deb; \
+     fi \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -125,7 +156,8 @@ RUN rm -rf \
       /usr/local/bin/yarn \
       /usr/local/bin/yarnpkg
 
-RUN mkdir -p /app/data/storage && chown -R node:node /app/data
+RUN install -d -o node -g node -m 0700 /run/docmost-pdf \
+  && mkdir -p /app/data/storage && chown -R node:node /app/data
 
 USER node
 

@@ -20,6 +20,7 @@ describe('DocmostArchiveImportService V5 admission', () => {
     {} as any,
     {} as any,
     {} as any,
+    { assertTask: jest.fn() } as any,
   );
 
   it.each([2, 3, 4, 6])(
@@ -110,6 +111,7 @@ describe('DocmostArchiveImportService reference rewriting', () => {
     {} as any,
     {} as any,
     {} as any,
+    { assertTask: jest.fn() } as any,
   );
 
   const report = () => ({
@@ -454,6 +456,7 @@ describe('DocmostArchiveImportService label import', () => {
       {} as any,
       {} as any,
       {} as any,
+      { assertTask: jest.fn() } as any,
     );
 
     await (service as any).insertLabels({
@@ -518,6 +521,7 @@ describe('DocmostArchiveImportService dictionary import', () => {
       {} as any,
       {} as any,
       {} as any,
+      { assertTask: jest.fn() } as any,
     );
 
     await (service as any).applySettingsAndDictionary({
@@ -590,6 +594,7 @@ describe('DocmostArchiveImportService dictionary import', () => {
       {} as any,
       {} as any,
       {} as any,
+      { assertTask: jest.fn() } as any,
     );
 
     await (service as any).applySettingsAndDictionary({
@@ -659,6 +664,7 @@ describe('DocmostArchiveImportService import durability', () => {
       {} as any,
       {} as any,
       {} as any,
+      { assertTask: jest.fn() } as any,
     );
 
   const report = {

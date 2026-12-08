@@ -109,11 +109,7 @@ function createServiceWorkerHarness(options?: {
         cache: Awaited<ReturnType<typeof openCache>>,
         request: Request,
       ) => Promise<Response | undefined>;
-      isValidDocumentResponse: (response: Response) => Promise<boolean>;
-      networkFirstForDocuments: (request: Request) => Promise<{
-        response: Response;
-        cacheWrite: Promise<void>;
-      }>;
+      networkFirstForDocuments: (request: Request) => Promise<Response>;
       networkFirstForResource: (request: Request) => Promise<{
         response: Response;
         cacheWrite: Promise<void>;
@@ -130,12 +126,6 @@ describe("service worker safety policy", () => {
     expect(source).toContain("await caches.delete(SHELL_CACHE)");
     expect(source).toContain("!CURRENT_CACHES.has(cacheName)");
     expect(source).toContain("cacheName.startsWith(CACHE_PREFIX)");
-  });
-
-  it("validates cached navigation documents and includes the offline locale script", () => {
-    expect(source).toContain("isValidDocumentResponse(cachedResponse)");
-    expect(source).toContain("html.includes('id=\"root\"')");
-    expect(source).toContain('"/offline.js"');
   });
 
   it("keeps private API and collaboration traffic out of caches", () => {
@@ -211,7 +201,7 @@ describe("service worker safety policy", () => {
 
   it("keeps the original response intact and stores retention metadata separately", async () => {
     const { caches, workerContext } = createServiceWorkerHarness();
-    const runtimeCache = await caches.open("docmost-pwa-v9-runtime");
+    const runtimeCache = await caches.open("docmost-pwa-v10-runtime");
     const request = new Request("http://localhost:3000/assets/app.css");
     const response = new Response("body", {
       headers: {
@@ -223,7 +213,7 @@ describe("service worker safety policy", () => {
     await workerContext.putRuntimeResponse(runtimeCache, request, response);
 
     const cachedResponse = await runtimeCache.match(request);
-    const metadataCache = await caches.open("docmost-pwa-v9-runtime-metadata");
+    const metadataCache = await caches.open("docmost-pwa-v10-runtime-metadata");
     const metadata = await metadataCache.match(request);
     expect(await cachedResponse?.text()).toBe("body");
     expect(cachedResponse?.headers.get("content-encoding")).toBe("gzip");
@@ -234,8 +224,8 @@ describe("service worker safety policy", () => {
   it("coalesces a burst of runtime writes before enforcing cache limits", async () => {
     const { caches, workerContext, cacheKeys, cacheEntryCount } =
       createServiceWorkerHarness();
-    const runtimeCacheName = "docmost-pwa-v9-runtime";
-    const metadataCacheName = "docmost-pwa-v9-runtime-metadata";
+    const runtimeCacheName = "docmost-pwa-v10-runtime";
+    const metadataCacheName = "docmost-pwa-v10-runtime-metadata";
     const runtimeCache = await caches.open(runtimeCacheName);
 
     await Promise.all(
@@ -269,8 +259,8 @@ describe("service worker safety policy", () => {
 
   it("removes stale response and metadata entries together", async () => {
     const { caches, workerContext } = createServiceWorkerHarness();
-    const runtimeCache = await caches.open("docmost-pwa-v9-runtime");
-    const metadataCache = await caches.open("docmost-pwa-v9-runtime-metadata");
+    const runtimeCache = await caches.open("docmost-pwa-v10-runtime");
+    const metadataCache = await caches.open("docmost-pwa-v10-runtime-metadata");
     const request = new Request("http://localhost:3000/assets/old.js");
     await runtimeCache.put(request, new Response("old"));
     await metadataCache.put(
@@ -288,7 +278,7 @@ describe("service worker safety policy", () => {
   it("returns a successful network response when the cache write fails", async () => {
     const { fetchMock, workerContext } = createServiceWorkerHarness({
       beforeCachePut: async (cacheName) => {
-        if (cacheName === "docmost-pwa-v9-runtime") {
+        if (cacheName === "docmost-pwa-v10-runtime") {
           throw new Error("quota exceeded");
         }
       },
@@ -306,55 +296,48 @@ describe("service worker safety policy", () => {
     expect(await response.text()).toBe("fresh");
   });
 
-  it("delivers a navigation response before its background cache write settles", async () => {
-    let releaseCacheWrite: (() => void) | undefined;
-    const cacheWriteGate = new Promise<void>((resolve) => {
-      releaseCacheWrite = resolve;
-    });
-    const beforeCachePut = vi.fn(async (cacheName: string) => {
-      if (cacheName === "docmost-pwa-v9-runtime") {
-        await cacheWriteGate;
-      }
-    });
-    const { fetchMock, workerContext } = createServiceWorkerHarness({
-      beforeCachePut,
-    });
-    const createDocumentResponse = () =>
-      new Response(
-        '<!doctype html><html><body><div id="root"></div></body></html>',
-        {
-          headers: { "Content-Type": "text/html; charset=utf-8" },
-        },
-      );
-    await expect(
-      workerContext.isValidDocumentResponse(createDocumentResponse()),
-    ).resolves.toBe(true);
-    fetchMock.mockImplementation(async () => createDocumentResponse());
-
-    const { response, cacheWrite } =
-      await workerContext.networkFirstForDocuments(
-        new Request("http://localhost:3000/s/general/p/page-1"),
-      );
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await expect(
-      workerContext.isValidDocumentResponse(response.clone()),
-    ).resolves.toBe(true);
-    await expect(response.text()).resolves.toContain('id="root"');
-    await vi.waitFor(() => {
-      expect(beforeCachePut).toHaveBeenCalledWith("docmost-pwa-v9-runtime");
-    });
-    let cacheWriteSettled = false;
-    cacheWrite.then(() => {
-      cacheWriteSettled = true;
-    });
-    await Promise.resolve();
-    expect(cacheWriteSettled).toBe(false);
-
-    releaseCacheWrite?.();
-    await cacheWrite;
-    expect(cacheWriteSettled).toBe(true);
+  it("serves personal navigation online and only the neutral shell offline", async () => {
+    const { caches, fetchMock, workerContext } = createServiceWorkerHarness();
+    const request = new Request("http://localhost:3000/share/example");
+    const shell = await caches.open("docmost-pwa-v10-shell");
+    await shell.put("/offline.html", new Response("offline"));
+    fetchMock.mockResolvedValueOnce(new Response("online"));
+    expect(
+      await (await workerContext.networkFirstForDocuments(request)).text(),
+    ).toBe("online");
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    expect(
+      await (await workerContext.networkFirstForDocuments(request)).text(),
+    ).toBe("offline");
+    expect(
+      await (await caches.open("docmost-pwa-v10-runtime")).match(request),
+    ).toBeUndefined();
   });
+
+  it.each(["max-age=3600, NO-STORE", "private", 'Private="field"'])(
+    "evicts a previously public resource and timestamp for %s",
+    async (policy) => {
+      const { caches, workerContext } = createServiceWorkerHarness();
+      const request = new Request("http://localhost:3000/assets/policy.js");
+      const cache = await caches.open("docmost-pwa-v10-runtime");
+      const metadata = await caches.open("docmost-pwa-v10-runtime-metadata");
+      await workerContext.putRuntimeResponse(
+        cache,
+        request,
+        new Response("public"),
+      );
+      expect(await cache.match(request)).toBeDefined();
+      await workerContext.putRuntimeResponse(
+        cache,
+        request,
+        new Response("new", {
+          headers: { "Cache-Control": policy },
+        }),
+      );
+      expect(await cache.match(request)).toBeUndefined();
+      expect(await metadata.match(request)).toBeUndefined();
+    },
+  );
 
   it("delivers a network-first locale before its background cache write settles", async () => {
     let releaseCacheWrite: (() => void) | undefined;
@@ -363,7 +346,7 @@ describe("service worker safety policy", () => {
     });
     const { listeners, fetchMock } = createServiceWorkerHarness({
       beforeCachePut: async (cacheName) => {
-        if (cacheName === "docmost-pwa-v9-runtime") {
+        if (cacheName === "docmost-pwa-v10-runtime") {
           await cacheWriteGate;
         }
       },
@@ -406,7 +389,7 @@ describe("service worker safety policy", () => {
     });
     const { listeners, fetchMock } = createServiceWorkerHarness({
       beforeCachePut: async (cacheName) => {
-        if (cacheName === "docmost-pwa-v9-runtime") {
+        if (cacheName === "docmost-pwa-v10-runtime") {
           await cacheWriteGate;
         }
       },

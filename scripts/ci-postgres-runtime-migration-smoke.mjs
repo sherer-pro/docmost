@@ -15,7 +15,7 @@ import { POSTGRES_IMAGE } from "./production-db.mjs";
 const ALPINE_POSTGRES_IMAGE =
   "postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15";
 const REDIS_IMAGE =
-  "redis:8@sha256:344e3945a0b431c8ff1eecd58c5573538126bd756f02fc7e218ddf1fc2546366";
+  "redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75";
 const DATABASE_NAME = "docmost";
 const DATABASE_USER = "docmost";
 const DATABASE_PASSWORD = "ci-runtime-migration-password";

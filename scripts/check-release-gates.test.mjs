@@ -72,6 +72,15 @@ test("accepts the checked-in release gate contract", () => {
   assert.deepEqual(validateReleaseGateContract(inputs()), []);
 });
 
+test("requires a successful service image smoke before release promotion", () => {
+  const dockerSourceWithoutChecks = dockerSource
+    .replace("needs: [gates, candidate, service-images]", "needs: [gates, candidate]")
+    .replace('bash scripts/service-images/smoke.sh "$service" "$image"', 'echo "built"');
+  const errors = validateReleaseGateContract(inputs({ dockerSource: dockerSourceWithoutChecks }));
+  assert.ok(errors.some((error) => error.includes("before promotion")));
+  assert.ok(errors.some((error) => error.includes("smoke.sh")));
+});
+
 test("integration keeps the pinned live Typesense contract", () => {
   const image =
     "typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110";
@@ -196,7 +205,7 @@ test("RAG Sync harness keeps collaboration and PostgreSQL runtime prerequisites"
       "RAG Sync harness must start the dedicated collaboration process",
     ],
     [
-      "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636",
+      "postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
       "RAG Sync harness must use the supported pinned PostgreSQL runtime",
     ],
     [
@@ -217,8 +226,8 @@ test("RAG Sync harness keeps collaboration and PostgreSQL runtime prerequisites"
   }
 
   const alpine = ragSyncComposeSource.replace(
-    "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636",
-    "postgres:18-alpine@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636",
+    "postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+    "postgres:18-alpine@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
   );
   assert.ok(
     validateReleaseGateContract(
@@ -799,8 +808,8 @@ test("rejects a failed-smoke publish bypass", () => {
         "    needs: validate",
       ),
       dockerSource: dockerSource.replace(
-        "    needs: [gates, candidate]",
-        "    needs: [validate, candidate]\n    if: always()",
+        "    needs: [gates, candidate, service-images]",
+        "    needs: [validate, candidate, service-images]\n    if: always()",
       ),
     }),
   );

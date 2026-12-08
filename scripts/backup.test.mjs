@@ -20,7 +20,9 @@ import {
   imageProvenance,
   importLegacySecret,
   streamProcess,
+  verificationHelperImage,
 } from "./backup.mjs";
+import { POSTGRES_IMAGE } from "./production-db.mjs";
 import {
   mkdtempSync,
   writeFileSync,
@@ -163,6 +165,63 @@ test("preserves ordered Compose and env inputs with state last", () => {
   );
 });
 
+test("selects backup tools from trusted runtime inputs and keeps standalone verification independent", () => {
+  const root = mkdtempSync(join(tmpdir(), "docmost-backup-image-test-"));
+  const previous = process.env.POSTGRES_IMAGE;
+  try {
+    delete process.env.POSTGRES_IMAGE;
+    const target = "registry.example/docmost/postgres@sha256:" + "a".repeat(64);
+    const runtime = join(root, "runtime.env");
+    const override = join(root, "override.env");
+    const state = join(root, "state.env");
+    const compose = join(root, "compose.yml");
+    writeFileSync(compose, "services: {}\n");
+    writeFileSync(runtime, `POSTGRES_IMAGE=${POSTGRES_IMAGE}\n`);
+    writeFileSync(override, `POSTGRES_IMAGE=${target}\n`);
+    writeFileSync(
+      state,
+      "POSTGRES_IMAGE=postgres:16-alpine\nPOSTGRES_VOLUME_NAME=source_db\nDOCMOST_STORAGE_VOLUME_NAME=source_files\nMIGRATION_PHASE=ready\n",
+    );
+    const inputs = ["--env-file", runtime, "--env-file", override];
+    const context = createContext(
+      parseArguments([
+        "create",
+        ...inputs,
+        "--compose-file",
+        compose,
+        "--state-file",
+        state,
+      ]),
+    );
+    assert.equal(context.helperImage, target);
+    assert.equal(context.environment.POSTGRES_IMAGE, "postgres:16-alpine");
+    assert.equal(
+      verificationHelperImage(parseArguments(["verify"])),
+      POSTGRES_IMAGE,
+    );
+    assert.equal(
+      verificationHelperImage(
+        parseArguments(["verify", ...inputs, "--state-file", state]),
+      ),
+      target,
+    );
+    writeFileSync(override, "POSTGRES_IMAGE=postgres:latest\n");
+    assert.throws(
+      () => verificationHelperImage(parseArguments(["verify", ...inputs])),
+      /pinned by sha256 digest/u,
+    );
+    process.env.POSTGRES_IMAGE = target;
+    assert.equal(
+      verificationHelperImage(parseArguments(["verify", ...inputs])),
+      target,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.POSTGRES_IMAGE;
+    else process.env.POSTGRES_IMAGE = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("keeps runtime secret ownership separate from validated state", () => {
   const root = mkdtempSync(join(tmpdir(), "docmost-input-test-"));
   try {
@@ -294,7 +353,7 @@ test("accepts pnpm's explicit argument separator", () => {
       composeFile: "docker-compose.yml",
       envFile: ".env",
       composeFiles: ["docker-compose.yml"],
-      envFiles: [".env"],
+      envFiles: [],
       stateFile: undefined,
       maintenanceConfirmed: false,
       archive: "C:\\backup.tar",

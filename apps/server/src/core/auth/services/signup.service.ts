@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { sql } from 'kysely';
 import { CreateUserDto } from '../dto/create-user.dto';
 import { WorkspaceService } from '../../workspace/services/workspace.service';
 import { CreateWorkspaceDto } from '../../workspace/dto/create-workspace.dto';
@@ -7,7 +12,7 @@ import { UserRepo } from '@docmost/db/repos/user/user.repo';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { executeTx } from '@docmost/db/utils';
 import { InjectKysely } from 'nestjs-kysely';
-import { User, Workspace } from '@docmost/db/types/entity.types';
+import { User } from '@docmost/db/types/entity.types';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
 import { UserRole } from '../../../common/helpers/types/permission';
 
@@ -68,18 +73,25 @@ export class SignupService {
     );
   }
 
-  async initialSetup(
-    createAdminUserDto: CreateAdminUserDto,
-    trx?: KyselyTransaction,
-  ) {
-    let user: User,
-      workspace: Workspace = null;
+  async initialSetup(createAdminUserDto: CreateAdminUserDto) {
+    return this.db
+      .transaction()
+      .setIsolationLevel('read committed')
+      .execute(async (trx) => {
+        // Empty installations have no workspace row to lock yet.
+        await sql`select pg_advisory_xact_lock(hashtextextended('docmost:initial-setup', 0))`.execute(
+          trx,
+        );
+        const existing = await trx
+          .selectFrom('workspaces')
+          .select('id')
+          .limit(1)
+          .executeTakeFirst();
+        if (existing)
+          throw new ForbiddenException('Workspace setup already completed.');
 
-    await executeTx(
-      this.db,
-      async (trx) => {
         // create user
-        user = await this.userRepo.insertUser(
+        const user = await this.userRepo.insertUser(
           {
             name: createAdminUserDto.name,
             email: createAdminUserDto.email,
@@ -96,18 +108,14 @@ export class SignupService {
           hostname: createAdminUserDto.hostname,
         };
 
-        workspace = await this.workspaceService.create(
+        const workspace = await this.workspaceService.create(
           user,
           workspaceData,
           trx,
         );
 
         user.workspaceId = workspace.id;
-        return user;
-      },
-      trx,
-    );
-
-    return { user, workspace };
+        return { user, workspace };
+      });
   }
 }

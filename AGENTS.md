@@ -13,7 +13,7 @@
 - Root package manager is pinned: `pnpm@10.4.0`.
 - Root `package.json` `pnpm.overrides` and `pnpm.patchedDependencies` are the only dependency-resolution policy. `pnpm-workspace.yaml` only declares workspace package globs.
 - Root composite scripts call `corepack pnpm` internally, so `corepack pnpm verify:full` works even when a global `pnpm` shim is not on `PATH`.
-- `node:22-slim` is used for the production image.
+- The production image uses the pinned `node:22.23.5-trixie-slim` base.
 
 ---
 
@@ -84,6 +84,7 @@
 - `apps/client/src/features/space/components/settings` — routed space administration, section forms, and the shared unsaved-change blocker. `/settings/spaces/:spaceSlug/:section?` defaults to `general`; the router uses `createBrowserRouter`/`RouterProvider`.
 - `docs/SPACE_ADMINISTRATION.md` — administrative-list projection, atomic section updates, space-owned template policies, compatibility endpoints, and migration rollback boundaries.
 - `docs/DOCX_EXPORT.md` — native Word page export, permitted snapshots, source revalidation, image/input limits and visual acceptance. Generate its synthetic fixture with `node apps/server/test/docx-export-fixture.mjs`; downloaded DOCX acceptance is included in the database live runner.
+- Compose PDF export uses the network-isolated `pdf-renderer` service. The API submits approved job data over the read-only socket mount at `/run/docmost-pdf-client/renderer.sock`; the renderer needs the checked-in Chromium seccomp profile. Standalone installations run Chromium with its native sandbox.
 - `apps/client/public/locales/*` — JSON translations.
 - `apps/client/public/{manifest.json,sw.js,offline.html}` — PWA manifest, Service Worker, and static offline page; these user-facing strings are outside the i18next locale JSON pipeline.
 - `apps/server/src/database` — migrations and DB tooling. The canonical [AI and RAG migration ledger](docs/AI_ASSISTANT_AND_RAG.md#ai-and-rag-migration-ledger) records the ordered AI/RAG schema changes, backfills, destructive `down` operations, and operational rollback switches.
@@ -164,7 +165,7 @@
 - Security regression suite (real dependency acceptance, AI audit/gateway safeguards, hostile external-MCP contract, and server/client targeted tests): `pnpm test:security`
 - Dependency security acceptance: `pnpm test:security:dependencies` runs real HTML conversion, DOM resource isolation, SMTP, pinned HTTP, multipart limits, and stateless MCP against synthetic loopback fixtures without loading `.env`.
 - AI test-harness security acceptance: `pnpm test:security:ai-harness` checks native application-log scan completeness/redaction, authenticated budgeted cloud capture, reference-frame delivery observation and immutable RAG replay with fake fixtures. It requires loopback access but no real credential or inference. A response-read error after confirmed successful HTTP headers does not undo request delivery; unknown or unsuccessful delivery remains excluded.
-- Redis TLS/ACL acceptance: build the server, then run `pnpm test:redis-tls`. It uses Docker Redis 8, Python `cryptography`, a key held only in memory, a public temporary CA, real pub/sub and BullMQ, and rejects a wrong TLS hostname. It never loads `.env`; the owned Redis container uses tmpfs and is removed on completion.
+- Redis TLS/ACL acceptance: build the server, then run `pnpm test:redis-tls`. It uses Docker Redis 8, Python `cryptography`, a key held only in memory, a public temporary CA, real pub/sub and BullMQ. It checks readiness after timeout, connection refusal and recovery, checks for leftover connections, and rejects a wrong TLS hostname. It never loads `.env`; the owned Redis container uses tmpfs and is removed on completion.
 - Backend unit/integration: `pnpm --filter ./apps/server test`
 - On memory-constrained hosts, set `JEST_MAX_WORKERS=2` before `verify:full` or backend Jest commands. The optional test-only override accepts integers 1-16; an unset value keeps Jest's default concurrency.
 - Backend security subset (share SEO, cloud host parsing, CSRF origin checks, ZIP traversal/quotas/decompression budget, attachment token/MIME handling, attachment image path resolution, import embed formatting, PDF resource allowlist, page ACL resolution, space abilities, API key scoping, JWT session binding, collab token session binding, WebSocket room authorization, credential protection, sensitive-log redaction, transactional invitation outbox, collaboration lease ownership, trusted proxies, database-module page access, and page move cycle guard): `pnpm --filter ./apps/server test:security`
@@ -185,7 +186,7 @@
 - Editor block UI regressions: `node apps/client/e2e/editor-blocks/run-regressions.mjs` (isolated Vite on port 5203; retained native footnote clipboard input, editor focus, and responsive block layout). Run separately from the document block fixture because they own the same port.
 - Editor browser acceptance matrix: `pnpm test:editor:e2e`; a full run verifies downloaded Markdown/HTML/PDF/Docmost artifacts and deletes its audit space only after both Playwright and artifact verification pass. Focused runs skip the necessarily incomplete artifact check. Any failed full run retains its audit space for inspection.
 - Isolated complete editor acceptance: build first, then use Node 22 to run `node apps/client/e2e/database/run-live.mjs --editor-browser-full`. It owns a synthetic PostgreSQL/Redis/API/collaboration runtime and runs the unchanged complete `test:editor:e2e` command, including downloaded artifacts, without AI browser suites. `--editor-browser-only` retains its focused Firefox synced-blocks diagnostic. Both modes accept only their own flag and one optional `--subnet=10.x.x.0/28`, and neither replaces `--release`. The child environment preserves explicit Corepack/Playwright cache paths, `DOCMOST_PYTHON`, and Windows `APPDATA` so the artifact verifier can find installed user-site Python packages; editor subset selectors are removed for the full mode.
-- Stale-client/PWA recovery regression: `pnpm test:pwa:e2e` or `node apps/client/e2e/stale-client-recovery/run.mjs`. It builds small production-mode Vite fixtures from the actual recovery module and application entry point, and owns ephemeral loopback servers and Chromium/Firefox/WebKit contexts, without application login or `.env`. Use `--browser=firefox` for a diagnostic subset. The full 33-case suite covers navigation recovery plus runtime-configuration failure/retry/online recovery and runs in release verification and CI; see `docs/PWA_RECOVERY.md`.
+- Stale-client/PWA recovery regression: `pnpm test:pwa:e2e` or `node apps/client/e2e/stale-client-recovery/run.mjs`. It builds small production-mode Vite fixtures from the actual recovery module and application entry point, and owns ephemeral loopback servers and Chromium/Firefox/WebKit contexts, without application login or `.env`. Use `--browser=firefox` for a diagnostic subset. The full 36-case suite covers navigation recovery, runtime-configuration failure/retry/online recovery, cross-tab session cleanup and cache privacy and runs in release verification and CI; see `docs/PWA_RECOVERY.md`.
 - Image preview zoom browser acceptance: `node apps/client/e2e/image-preview/run.mjs` (isolated Vite on port 5197; image/SVG/Mermaid buttons, Alt+wheel, pinch, pan, reset, keyboard, and mobile sizing; no application login required).
   Use `--drawio-only` to check light and dark Draw.io previews in the document and its zoom dialog.
 - That runner also checks sequential gallery previews and generated audio/video playback in both themes. Gallery ACL, history retention and asynchronous removal contracts are documented in `docs/PAGE_ATTACHMENTS.md` and exercised by the database live runner.
@@ -275,7 +276,7 @@
 
 ### Minimum versions/runtimes
 
-- Node.js: target **22.x** (from Dockerfile: `node:22-slim`).
+- Node.js: target **22.x** (production base: `node:22.23.5-trixie-slim`).
 - pnpm: **10.4.0** (pinned in `packageManager` and Dockerfile).
 - PostgreSQL in local, production, and CI Compose paths: the same pinned Debian/glibc `postgres:18` digest. Alpine/musl is an unsupported runtime for persistent volumes.
 - Redis in compose: `redis:8-alpine`.

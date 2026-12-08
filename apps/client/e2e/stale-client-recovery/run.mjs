@@ -92,6 +92,16 @@ let browser;
 try {
   for (const [browserName, engine] of selected) {
     browser = await engine.launch({ headless: true });
+    const { verifyBrowserPrivacy } = await import("./browser-privacy.mjs");
+    const privacy = { browser: browserName, name: "session and cache privacy", passed: false };
+    report.results.push(privacy);
+    try {
+      await verifyBrowserPrivacy(browser, browserName, output);
+      privacy.passed = true;
+    } catch (error) {
+      privacy.error = error.message;
+      throw error;
+    }
     for (const name of cases) {
       const requests = [],
         events = [],

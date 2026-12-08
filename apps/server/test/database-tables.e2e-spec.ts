@@ -1533,6 +1533,7 @@ suite('Database tables PostgreSQL acceptance', () => {
       {} as any,
       {} as any,
       {} as any,
+      { assertTask: jest.fn() } as any,
     );
     await db.transaction().execute(async (trx) =>
       (importer as any).insertDatabases({

@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearSensitiveClientState,
   registerLogoutSync,
+  endClientSession,
+  pageDatabaseName,
+  sessionGeneration,
 } from "./client-session-cleanup";
 
 describe("client session cleanup", () => {
@@ -95,6 +98,28 @@ describe("client session cleanup", () => {
     expect(postMessage).toHaveBeenCalledWith({ type: "CLEAR_SENSITIVE_DATA" });
   });
 
+  it("scopes databases and deletes registered names without enumeration", async () => {
+    const first = pageDatabaseName("w", "a", "page-1");
+    const second = pageDatabaseName("w", "b", "page-1");
+    expect(first).not.toEqual(second);
+    Object.defineProperty(indexedDB, "databases", {
+      configurable: true,
+      value: undefined,
+    });
+    await clearSensitiveClientState();
+    expect(deletedDatabases).toEqual(expect.arrayContaining([first, second]));
+    expect(pageDatabaseName("w", "a", "page-1")).not.toBe(first);
+  });
+
+  it("ignores a delayed termination after authentication cookies rotate", async () => {
+    document.cookie = "csrfToken=test-a";
+    const previous = sessionGeneration();
+    document.cookie = "csrfToken=test-b";
+    localStorage.setItem("currentUser", "new user");
+    expect(await endClientSession(previous)).toBe(false);
+    expect(localStorage.getItem("currentUser")).toBe("new user");
+  });
+
   it("reacts to a logout event from another tab", async () => {
     const onLogout = vi.fn();
     const unregister = registerLogoutSync(onLogout);
@@ -102,12 +127,15 @@ describe("client session cleanup", () => {
     window.dispatchEvent(
       new StorageEvent("storage", {
         key: "docmost:auth-logout",
-        newValue: "event-id",
+        newValue: JSON.stringify({
+          type: "logout",
+          generation: sessionGeneration(),
+        }),
       }),
     );
     await Promise.resolve();
 
-    expect(onLogout).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
     unregister();
   });
 });

@@ -532,7 +532,7 @@ function validateRagSyncHarness(errors, ragSyncComposeSource) {
       "RAG Sync harness must start the dedicated collaboration process",
     ],
     [
-      "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636",
+      "postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
       "RAG Sync harness must use the supported pinned PostgreSQL runtime",
     ],
     [
@@ -577,6 +577,7 @@ export function validateReleaseGateContract({
   const gates = jobBlock(dockerSource, "gates");
   const publish = jobBlock(dockerSource, "publish");
   const candidate = jobBlock(dockerSource, "candidate");
+  const serviceImages = jobBlock(dockerSource, "service-images");
 
   if (!/^  workflow_call:\s*$/mu.test(ciSource)) {
     errors.push("ci.yml must expose workflow_call");
@@ -596,6 +597,10 @@ export function validateReleaseGateContract({
   if (!hasNeed(publish, "candidate")) {
     errors.push("publish must use the staged candidate");
   }
+  if (!hasNeed(serviceImages, "gates") || !hasNeed(publish, "service-images")) {
+    errors.push("service images must pass the release gates before promotion");
+  }
+  requireWorkflowCommand(errors, serviceImages, "service-images", 'bash scripts/service-images/smoke.sh "$service" "$image"');
   if (/^    if:\s*.*always\(\)/mu.test(publish)) {
     errors.push("publish must not bypass failed gates with always()");
   }

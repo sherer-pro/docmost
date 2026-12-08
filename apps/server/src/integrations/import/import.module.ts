@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ImportService } from './services/import.service';
+import { ImportAccessService } from './services/import-access.service';
 import { ImportController } from './import.controller';
 import { StorageModule } from '../storage/storage.module';
 import { FileImportTaskService } from './services/file-import-task.service';
@@ -14,6 +15,7 @@ import { FILE_IMPORT_OUTBOX_HANDLER } from '../queue/outbox/queue-outbox.types';
 
 @Module({
   providers: [
+    ImportAccessService,
     ImportService,
     FileImportTaskService,
     FileTaskProcessor,

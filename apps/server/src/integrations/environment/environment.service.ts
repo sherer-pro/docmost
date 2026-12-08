@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { existsSync } from 'node:fs';
 import { ConfigService } from '@nestjs/config';
 import ms, { StringValue } from 'ms';
 import {
@@ -461,6 +462,14 @@ export class EnvironmentService {
     const normalizedPath = executablePath?.trim();
 
     return normalizedPath ? normalizedPath : undefined;
+  }
+
+  getPdfRendererSocket(): string | undefined {
+    // The read-only mount selects the isolated worker even while its socket
+    // is absent during a restart. Standalone installs use the native sandbox.
+    return process.platform === 'linux' && existsSync('/run/docmost-pdf-client')
+      ? '/run/docmost-pdf-client/renderer.sock'
+      : undefined;
   }
 
   getPdfRenderTimeoutMs(): number {

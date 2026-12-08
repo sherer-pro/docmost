@@ -281,7 +281,7 @@ try {
   for (const [name, image, args] of [
     [
       `${prefix}-postgres`,
-      'postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636',
+      'postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328',
       [
         '-e',
         'POSTGRES_HOST_AUTH_METHOD=trust',
@@ -295,7 +295,7 @@ try {
     ],
     [
       `${prefix}-redis`,
-      'redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0',
+      'redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75',
       ['--tmpfs', '/data', '-p', '127.0.0.1::6379'],
     ],
   ]) {

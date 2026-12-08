@@ -1,3 +1,4 @@
+import { ImportAccessService, resolveImportOptions } from './import-access.service';
 import {
   normalizeDatabaseValue,
   isDatabaseComputedProperty,
@@ -33,7 +34,6 @@ import { PageService } from '../../../core/page/services/page.service';
 import { StorageService } from '../../storage/storage.service';
 import { getAttachmentFolderPath } from '../../../core/attachment/attachment.utils';
 import { AttachmentType } from '../../../core/attachment/attachment.constants';
-import { executeTx } from '@docmost/db/utils';
 import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
 import { BacklinkRepo } from '@docmost/db/repos/backlink/backlink.repo';
 import { TransclusionService } from '../../../core/page/transclusion/transclusion.service';
@@ -109,6 +109,7 @@ export class DocmostArchiveImportService {
     private readonly eventEmitter: EventEmitter2,
     @InjectQueue(QueueName.ATTACHMENT_QUEUE)
     private readonly attachmentQueue: Queue,
+    private readonly access: ImportAccessService,
   ) {}
 
   async process(opts: {
@@ -154,7 +155,7 @@ export class DocmostArchiveImportService {
       );
     }
 
-    const options = this.resolveOptions(fileTask.options);
+    const options = resolveImportOptions(fileTask.options);
     const report = this.createEmptyReport();
     const pageIdMap = new Map(
       data.pages.map((page) => [
@@ -293,7 +294,9 @@ export class DocmostArchiveImportService {
         report,
       });
 
-      await executeTx(this.db, async (trx) => {
+      const transaction = this.db.transaction().setIsolationLevel('read committed');
+      await transaction.execute(async (trx) => {
+        await this.access.assertTask(fileTask, trx);
         if (rootContainerId) {
           const emptyContent = getProsemirrorContent(null);
           await trx
@@ -435,20 +438,6 @@ export class DocmostArchiveImportService {
       workspaceId: fileTask.workspaceId,
     });
     return report;
-  }
-
-  private resolveOptions(value: unknown): DocmostImportOptions {
-    const source =
-      value && typeof value === 'object'
-        ? (value as Partial<DocmostImportOptions>)
-        : {};
-    return {
-      applyDocumentFields: source.applyDocumentFields === true,
-      applyDictionary: source.applyDictionary === true,
-      applyHeadingNumbering: source.applyHeadingNumbering === true,
-      applyTags: source.applyTags === true,
-      cleanupLegacyHeadingNumbers: source.cleanupLegacyHeadingNumbers !== false,
-    };
   }
 
   private createEmptyReport(): ImportReport {

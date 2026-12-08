@@ -1,3 +1,4 @@
+import { ImportAccessDenied } from './import-access.service';
 jest.mock('lib0/decoding.js', () => ({ readVarString: jest.fn() }));
 
 import { FileImportTaskService } from './file-import-task.service';
@@ -24,6 +25,7 @@ function createService() {
     {} as any,
     {} as any,
     {} as any,
+    { assertTask: jest.fn() } as any,
   );
   return { service, storage, db, sequence };
 }
@@ -59,7 +61,10 @@ describe('FileImportTaskService durability', () => {
     expect(process).not.toHaveBeenCalled();
   });
 
-  it('fences terminal failure before compensating orphan artifacts', async () => {
+  it.each([
+    [3, new Error('page transaction failed')],
+    [1, new ImportAccessDenied()],
+  ] as const)('fences terminal failure at attempt %i before compensating artifacts', async (attemptCount, error) => {
     const { service, sequence } = createService();
     jest
       .spyOn(service, 'getFileTask')
@@ -71,7 +76,7 @@ describe('FileImportTaskService durability', () => {
     jest.spyOn(service as any, 'claimImportTask').mockResolvedValue({
       ...task,
       status: FileTaskStatus.Processing,
-      attemptCount: 3,
+      attemptCount,
     });
     jest.spyOn(service as any, 'startImportLeaseRenewal').mockReturnValue({
       isLost: () => false,
@@ -79,7 +84,7 @@ describe('FileImportTaskService durability', () => {
     });
     jest
       .spyOn(service, 'processZIpImport')
-      .mockRejectedValue(new Error('page transaction failed'));
+      .mockRejectedValue(error);
     const cleanup = jest
       .spyOn(service as any, 'cleanupOrphanImportArtifacts')
       .mockImplementation(async () => {

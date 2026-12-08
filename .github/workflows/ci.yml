@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_DB: docmost
           POSTGRES_USER: docmost
@@ -127,7 +127,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
       redis:
-        image: redis:8@sha256:344e3945a0b431c8ff1eecd58c5573538126bd756f02fc7e218ddf1fc2546366
+        image: redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75
         ports:
           - 6379:6379
         options: >-
@@ -246,9 +246,9 @@ jobs:
             -e POSTGRES_DB=docmost \
             -e POSTGRES_USER=docmost \
             -e POSTGRES_PASSWORD=docmost-ci-password \
-            postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+            postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
           docker run -d --name docmost-redis --network docmost-ci \
-            redis:8@sha256:344e3945a0b431c8ff1eecd58c5573538126bd756f02fc7e218ddf1fc2546366 \
+            redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75 \
             redis-server --appendonly no --maxmemory-policy noeviction
           docker run -d --name docmost-open-webui --network docmost-ci -p 18080:8080 \
             -e MOCK_OPEN_WEBUI_PROCESSING_DELAY_MS=500 \

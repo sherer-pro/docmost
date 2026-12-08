@@ -4,6 +4,7 @@ import axios, {
   AxiosInstance,
   AxiosResponse,
 } from "axios";
+import { endClientSession, reconcileTabSession, sessionGeneration } from "@/lib/client-session-cleanup";
 import APP_ROUTE from "@/lib/app-route.ts";
 import { isCloud } from "@/lib/config.ts";
 import type {
@@ -97,6 +98,7 @@ declare module "axios" {
      */
     skipEnvelopeUnwrap?: boolean;
     skipAuthRedirect?: boolean;
+    authGeneration?: string;
   }
 }
 
@@ -185,6 +187,7 @@ export function withCsrfHeader(headers: HeadersInit = {}): Headers {
 }
 
 api.interceptors.request.use((config) => {
+  if (typeof document !== "undefined") config.authGeneration = sessionGeneration();
   const method = config.method?.toUpperCase() ?? "GET";
   const isMutatingRequest = !["GET", "HEAD", "OPTIONS"].includes(method);
 
@@ -206,13 +209,22 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => {
+    if (
+      typeof document !== "undefined" &&
+      reconcileTabSession() &&
+      !isPublicAuthRoute() &&
+      !window.location.pathname.startsWith("/share/")
+    ) {
+      // Mounted protected routes must bootstrap under the replacement account.
+      window.location.reload();
+    }
     if (shouldSkipEnvelopeUnwrap(response.config)) {
       return response;
     }
 
     return response.data;
   },
-  (error) => {
+  async (error) => {
     if (error.response) {
       if (isAuthenticationAssuranceMutationError(error)) {
         notifications.show({
@@ -234,12 +246,19 @@ api.interceptors.response.use(
       switch (error.response.status) {
         case 401: {
           if (error.config?.skipAuthRedirect) break;
-          const url = new URL(error.request.responseURL)?.pathname;
+          const url = error.request?.responseURL
+            ? new URL(error.request.responseURL, window.location.origin).pathname
+            : "/api" + error.config?.url;
           if (url === "/api/auth/collab-token") return;
           if (window.location.pathname.startsWith("/share/")) return;
+          if (isPublicAuthRoute()) break;
 
-          // Handle unauthorized error
-          redirectToLogin();
+          const generation = error.config?.authGeneration;
+          if (!generation || generation !== sessionGeneration()) break;
+          if (url !== "/api/users/me" && !(await confirmSessionEnd(generation))) {
+            break;
+          }
+          if (await endClientSession(generation)) redirectToLogin();
           break;
         }
         case 403:
@@ -272,24 +291,50 @@ api.interceptors.response.use(
   },
 );
 
-function redirectToLogin() {
+const sessionProbes = new Map<string, Promise<boolean>>();
+
+function confirmSessionEnd(generation: string) {
+  let probe = sessionProbes.get(generation);
+  if (!probe) {
+    probe = api
+      .get("/users/me", {
+        skipAuthRedirect: true,
+        headers: { "Cache-Control": "no-cache" },
+      })
+      .then(
+        () => false,
+        (error) => error?.response?.status === 401,
+      )
+      .finally(() => sessionProbes.delete(generation));
+    sessionProbes.set(generation, probe);
+  }
+  return probe;
+}
+
+function isPublicAuthRoute() {
   const exemptPaths = [
     APP_ROUTE.AUTH.LOGIN,
     APP_ROUTE.AUTH.SIGNUP,
+    APP_ROUTE.AUTH.SETUP,
     APP_ROUTE.AUTH.FORGOT_PASSWORD,
     APP_ROUTE.AUTH.PASSWORD_RESET,
     "/invites",
   ];
-  if (!exemptPaths.some((path) => window.location.pathname.startsWith(path))) {
-    const params = new URLSearchParams();
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    params.set("returnTo", returnTo);
-    const spaceMatch = window.location.pathname.match(/^\/s\/([^/]+)/);
-    if (spaceMatch?.[1]) {
-      params.set("spaceSlug", decodeURIComponent(spaceMatch[1]));
-    }
-    window.location.href = `${APP_ROUTE.AUTH.LOGIN}?${params}`;
+  return exemptPaths.some((path) =>
+    window.location.pathname === path || window.location.pathname.startsWith(path + "/"),
+  );
+}
+
+function redirectToLogin() {
+  if (isPublicAuthRoute()) return;
+  const params = new URLSearchParams();
+  const returnTo = `${window.location.pathname}${window.location.search}`;
+  params.set("returnTo", returnTo);
+  const spaceMatch = window.location.pathname.match(/^\/s\/([^/]+)/);
+  if (spaceMatch?.[1]) {
+    params.set("spaceSlug", decodeURIComponent(spaceMatch[1]));
   }
+  window.location.href = `${APP_ROUTE.AUTH.LOGIN}?${params}`;
 }
 
 const IDEMPOTENCY_STORAGE_PREFIX = "docmost:idempotency:v1:";

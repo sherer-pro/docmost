@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { ImportAccessService } from './services/import-access.service';
 import { ImportController } from './import.controller';
 
 describe('ImportController Docmost confirmation authorization', () => {
@@ -18,8 +19,7 @@ describe('ImportController Docmost confirmation authorization', () => {
     };
     const controller = new ImportController(
       importService as any,
-      spaceAbility as any,
-      workspaceAbility as any,
+      new ImportAccessService(spaceAbility as any, workspaceAbility as any, null, null, null),
       {} as any,
     );
 

@@ -4,7 +4,7 @@ import { POSTGRES_IMAGE } from "./production-db.mjs";
 
 const POSTGRES_REFERENCE = /postgres:18(?:-alpine)?@sha256:[0-9a-f]{64}/gu;
 const TYPESENSE_IMAGE =
-  "typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110";
+  "${TYPESENSE_IMAGE_REPOSITORY:-typesense/typesense:30.2}@sha256:${TYPESENSE_IMAGE_SHA256:-610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110}";
 
 function imageReferences(source) {
   return source.match(POSTGRES_REFERENCE) ?? [];
@@ -162,7 +162,7 @@ export function validateProductionDatabaseContract({
   }
 
   for (const requiredTypesenseContract of [
-    `image: ${TYPESENSE_IMAGE}`,
+    `image: "${TYPESENSE_IMAGE}"`,
     "read_only: true",
     "cap_drop:",
     "- ALL",

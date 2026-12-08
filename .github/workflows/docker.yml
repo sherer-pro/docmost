@@ -68,20 +68,77 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Candidate for \`$GITHUB_SHA\`: \`$image\`" >> "$GITHUB_STEP_SUMMARY"
 
+  service-images:
+    name: Verify and stage database and search images
+    needs: [gates, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.candidate.outputs.version }}
+    outputs:
+      postgres: ${{ steps.images.outputs.postgres }}
+      typesense: ${{ steps.images.outputs.typesense }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build, test and record immutable references
+        id: images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in postgres typesense; do
+            image="shererpro/docmost:candidate-${service}-${VERSION}-${GITHUB_SHA}"
+            docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              -f "scripts/service-images/$service.Dockerfile" -t "$image" scripts/service-images
+            bash scripts/service-images/smoke.sh "$service" "$image"
+            docker push "$image"
+            reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+            [[ "$reference" =~ ^shererpro/docmost@sha256:[0-9a-f]{64}$ ]]
+            echo "$service=$reference" >> "$GITHUB_OUTPUT"
+          done
+
   publish:
     name: Publish verified image
-    needs: [gates, candidate]
+    needs: [gates, candidate, service-images]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       IMAGE: shererpro/docmost@${{ needs.candidate.outputs.digest }}
       VERSION: ${{ needs.candidate.outputs.version }}
+      POSTGRES_IMAGE: ${{ needs.service-images.outputs.postgres }}
+      TYPESENSE_IMAGE: ${{ needs.service-images.outputs.typesense }}
     steps:
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Promote the verified service images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in postgres typesense; do
+            variable="${service^^}_IMAGE"
+            reference="${!variable}"
+            [[ "$reference" =~ ^shererpro/docmost@sha256:[0-9a-f]{64}$ ]]
+            docker buildx imagetools create --prefer-index=false --tag "shererpro/docmost:${service}-${VERSION}" "$reference"
+          done
+          {
+            echo '~~~dotenv'
+            echo "POSTGRES_IMAGE=$POSTGRES_IMAGE"
+            echo "TYPESENSE_IMAGE_REPOSITORY=${TYPESENSE_IMAGE%@*}"
+            echo "TYPESENSE_IMAGE_SHA256=${TYPESENSE_IMAGE##*@sha256:}"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the immutable version first
         run: |

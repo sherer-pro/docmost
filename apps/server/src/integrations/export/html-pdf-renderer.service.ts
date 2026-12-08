@@ -1,9 +1,19 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { existsSync } from 'node:fs';
 import type { Browser, HTTPRequest, Page } from 'puppeteer-core';
 import { EnvironmentService } from '../environment/environment.service';
 import { sanitizeUrlForLogging } from '../../common/logger/log-sanitizer.util';
 import { MERMAID_SANITIZATION_POLICY } from '@docmost/api-contract';
+import {
+  preparePdfRenderJob,
+  submitPdfRenderJob,
+  type PdfRenderJob,
+  type RenderPdfOptions,
+} from './pdf-render-job';
 
 const FALLBACK_CHROMIUM_PATHS = [
   '/usr/bin/chromium',
@@ -13,11 +23,6 @@ const FALLBACK_CHROMIUM_PATHS = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
 ];
-
-interface RenderPdfOptions {
-  attachmentToken?: string;
-  attachmentTokens?: Record<string, string>;
-}
 
 const allowedPdfAttachmentPathPrefixes = [
   '/api/attachments/files/public/',
@@ -72,7 +77,33 @@ export class HtmlPdfRendererService {
     htmlDocument: string,
     opts: RenderPdfOptions = {},
   ): Promise<Buffer> {
-    const browser = await this.launchBrowser();
+    const deadline = AbortSignal.timeout(
+      this.environmentService.getPdfRenderTimeoutMs(),
+    );
+    const socket = this.environmentService.getPdfRendererSocket();
+    if (socket) {
+      const job = await preparePdfRenderJob(
+        htmlDocument,
+        this.environmentService.getAppUrl(),
+        opts,
+        deadline,
+      );
+      return submitPdfRenderJob(socket, job, deadline);
+    }
+    return this.renderLocally(htmlDocument, opts, deadline);
+  }
+
+  async renderLocally(
+    htmlDocument: string,
+    opts: RenderPdfOptions,
+    signal: AbortSignal,
+    assets?: PdfRenderJob['assets'],
+  ): Promise<Buffer> {
+    const browser = await this.launchBrowser(signal).catch(() => {
+      throw new ServiceUnavailableException(
+        'Protected PDF renderer is unavailable',
+      );
+    });
     let page: Awaited<ReturnType<Browser['newPage']>> | null = null;
 
     try {
@@ -80,7 +111,11 @@ export class HtmlPdfRendererService {
       page = await browser.newPage();
       page.setDefaultNavigationTimeout(timeout);
       page.setDefaultTimeout(timeout);
-      await this.configureRequestInterception(page, opts.attachmentTokens);
+      await this.configureRequestInterception(
+        page,
+        opts.attachmentTokens,
+        assets,
+      );
       const attachmentToken = opts.attachmentToken?.trim();
       if (attachmentToken) {
         await page.setExtraHTTPHeaders({
@@ -110,9 +145,6 @@ export class HtmlPdfRendererService {
 
       return Buffer.from(pdfBuffer);
     } finally {
-      if (page) {
-        await page.close();
-      }
       await browser.close();
     }
   }
@@ -344,10 +376,27 @@ export class HtmlPdfRendererService {
   private async configureRequestInterception(
     page: Page,
     attachmentTokens?: Record<string, string>,
+    assets?: PdfRenderJob['assets'],
   ): Promise<void> {
     const appUrl = this.environmentService.getAppUrl();
     await page.setRequestInterception(true);
     page.on('request', (request: HTTPRequest) => {
+      if (assets && /^https?:/.test(request.url())) {
+        const asset =
+          Object.prototype.hasOwnProperty.call(assets, request.url()) &&
+          assets[request.url()];
+        const action =
+          asset && request.resourceType() === 'image'
+            ? request.respond({
+                contentType: asset.type,
+                body: Buffer.from(asset.data, 'base64'),
+              })
+            : request.abort();
+        void action.catch(() =>
+          this.logger.debug('PDF request already closed'),
+        );
+        return;
+      }
       const allowed = isAllowedPdfResourceUrl(request.url(), appUrl);
       const attachmentId = allowed
         ? this.getAttachmentIdFromResourceUrl(request.url(), appUrl)
@@ -392,20 +441,37 @@ export class HtmlPdfRendererService {
     return null;
   }
 
-  private async launchBrowser(): Promise<Browser> {
+  private async launchBrowser(signal: AbortSignal): Promise<Browser> {
     const executablePath = this.resolveChromiumExecutablePath();
     const puppeteer = (await import('puppeteer-core')).default;
+    const env: Record<string, string> = {};
+    for (const key of [
+      'PATH',
+      'HOME',
+      'TMPDIR',
+      'TMP',
+      'TEMP',
+      'USERPROFILE',
+      'LOCALAPPDATA',
+      'SystemRoot',
+      'XDG_CACHE_HOME',
+      'XDG_CONFIG_HOME',
+      'LANG',
+    ]) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
 
     return puppeteer.launch({
       executablePath,
       headless: true,
+      env,
+      pipe: true,
+      signal,
+      handleSIGINT: false,
+      handleSIGHUP: false,
+      handleSIGTERM: false,
       timeout: this.environmentService.getPdfRenderTimeoutMs(),
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--font-render-hinting=medium',
-      ],
+      args: ['--disable-dev-shm-usage', '--font-render-hinting=medium'],
     });
   }
 

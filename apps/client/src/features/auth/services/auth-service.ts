@@ -1,3 +1,4 @@
+import { endClientSession, sessionGeneration } from "@/lib/client-session-cleanup";
 import api from "@/lib/api-client";
 import {
   IChangePassword,
@@ -16,8 +17,14 @@ export async function login(data: ILogin): Promise<ILoginResponse> {
   return response.data;
 }
 
-export async function logout(): Promise<void> {
-  await api.post<void>("/auth/logout");
+export async function logout(): Promise<boolean> {
+  const generation = sessionGeneration();
+  try {
+    await api.post<void>("/auth/logout", undefined, { skipAuthRedirect: true });
+  } catch (error) {
+    if (error?.response?.status !== 401) throw error;
+  }
+  return endClientSession(generation);
 }
 
 export async function changePassword(

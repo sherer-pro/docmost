@@ -3,6 +3,13 @@ import { sql } from 'kysely';
 import { SpaceRole } from '../common/helpers/types/permission';
 import { KyselyDB, KyselyTransaction } from './types/kysely.types';
 
+const membershipLockKey = (workspaceId: string) =>
+  sql`hashtextextended(${`membership-invariant:${workspaceId}`}, 0)`;
+
+export async function lockMembershipForRead(trx: KyselyTransaction, workspaceId: string) {
+  await sql`select pg_advisory_xact_lock_shared(${membershipLockKey(workspaceId)})`.execute(trx);
+}
+
 export async function executeMembershipTx<T>(
   db: KyselyDB,
   workspaceId: string,
@@ -16,7 +23,7 @@ export async function executeMembershipTx<T>(
       // Later statements see the previous holder's committed membership changes.
       await sql`
         select pg_advisory_xact_lock(
-          hashtextextended(${`membership-invariant:${workspaceId}`}, 0)
+          ${membershipLockKey(workspaceId)}
         )
       `.execute(trx);
       return mutate(trx);

@@ -69,11 +69,11 @@ await build({
         if (id === "./App.tsx" && path.normalize(importer ?? "") === main)
           return app;
         if (
-          id === "@/features/auth/utils/client-session-cleanup.ts" ||
+          id === "@/lib/client-session-cleanup.ts" ||
           path.normalize(id) ===
             path.join(
               client,
-              "src/features/auth/utils/client-session-cleanup.ts",
+              "src/lib/client-session-cleanup.ts",
             )
         )
           return "\0fixture-session";
@@ -86,7 +86,7 @@ await build({
       },
       load(id) {
         if (id === "\0fixture-session")
-          return "export function registerLogoutSync() {} export async function clearSensitiveClientState() {}";
+          return "export function registerLogoutSync() {} export const SESSION_END_EVENT = 'docmost:session-ending';";
         if (id === "\0fixture-worker")
           return "export function registerServiceWorker() {}";
       },

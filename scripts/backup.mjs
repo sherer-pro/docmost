@@ -26,6 +26,7 @@ import {
 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withDeploymentLock } from "./deployment-lock.mjs";
+import { resolvePostgresImage } from "./production-db.mjs";
 import {
   BACKUP_SCHEMA,
   assertSafeTarEntries,
@@ -40,8 +41,6 @@ import {
   validateManifest,
 } from "./backup-lib.mjs";
 
-const HELPER_IMAGE =
-  "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636";
 const SAFE_DOCKER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const DEFAULT_COMPOSE_FILE = "docker-compose.yml";
 const DEFAULT_ENV_FILE = ".env";
@@ -49,7 +48,7 @@ const DEFAULT_ENV_FILE = ".env";
 function usage() {
   return `Usage:
   corepack pnpm backup -- create --archive ABSOLUTE_PATH [options]
-  corepack pnpm backup -- verify --archive PATH [--json]
+  corepack pnpm backup -- verify --archive PATH [--env-file PATH] [--json]
   corepack pnpm backup -- restore --archive PATH --replace --yes [options]
 
 Options:
@@ -124,7 +123,8 @@ export function parseArguments(argv) {
       throw new Error(`Unknown argument: ${argument}`);
     }
   }
-  if (!options.envFiles.length) options.envFiles.push(DEFAULT_ENV_FILE);
+  if (!options.envFiles.length && options.command !== "verify")
+    options.envFiles.push(DEFAULT_ENV_FILE);
   if (!options.composeFiles.length)
     options.composeFiles.push(DEFAULT_COMPOSE_FILE);
   return options;
@@ -282,6 +282,21 @@ function assertSafeDockerName(name, label) {
   }
 }
 
+function postgresHelperImage(runtime) {
+  // Deployment state can identify a legacy source. Backup tools must also
+  // understand dumps from the migration target.
+  return resolvePostgresImage(
+    process.env.POSTGRES_IMAGE ?? Object.assign({}, ...runtime).POSTGRES_IMAGE,
+  );
+}
+
+export function verificationHelperImage(options) {
+  // Standalone verification reads only explicitly supplied runtime files.
+  return postgresHelperImage(
+    options.envFiles.map((file) => parseEnvFile(readFileSync(file, "utf8"))),
+  );
+}
+
 export function createContext(options, requireEnvironment = true) {
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const composeFiles = (options.composeFiles || [options.composeFile]).map(
@@ -335,6 +350,7 @@ export function createContext(options, requireEnvironment = true) {
   );
   return {
     repositoryRoot,
+    helperImage: postgresHelperImage(runtime),
     composeFile: composeFiles[0],
     composeFiles,
     envFile: envFiles.at(-1),
@@ -472,7 +488,7 @@ function helperMount(path, target, readOnly = false) {
   return `${resolve(path)}:${target}${readOnly ? ":ro" : ""}`;
 }
 
-function listTar(path, gzip = false) {
+function listTar(path, gzip, helperImage) {
   const inputDirectory = dirname(path);
   const member = basename(path);
   const base = [
@@ -480,7 +496,7 @@ function listTar(path, gzip = false) {
     "--rm",
     "-v",
     helperMount(inputDirectory, "/input", true),
-    HELPER_IMAGE,
+    helperImage,
     "tar",
   ];
   const names = run("docker", [
@@ -496,7 +512,7 @@ function listTar(path, gzip = false) {
   return parseTarListings(names, verbose);
 }
 
-async function extractSelectedTar(path, outputDirectory, members) {
+async function extractSelectedTar(path, outputDirectory, members, helperImage) {
   const inputDirectory = dirname(path);
   for (const member of members) {
     await streamProcess(
@@ -506,7 +522,7 @@ async function extractSelectedTar(path, outputDirectory, members) {
         "--rm",
         "-v",
         helperMount(inputDirectory, "/input", true),
-        HELPER_IMAGE,
+        helperImage,
         "tar",
         "--extract",
         "--to-stdout",
@@ -520,7 +536,7 @@ async function extractSelectedTar(path, outputDirectory, members) {
   }
 }
 
-function validatePostgresDump(path) {
+function validatePostgresDump(path, helperImage) {
   const directory = dirname(path);
   const file = basename(path);
   const prefix = [
@@ -528,7 +544,7 @@ function validatePostgresDump(path) {
     "--rm",
     "-v",
     helperMount(directory, "/work", true),
-    HELPER_IMAGE,
+    helperImage,
     "pg_restore",
   ];
   const list = run("docker", [...prefix, "--list", `/work/${file}`]).stdout;
@@ -545,12 +561,12 @@ function validatePostgresDump(path) {
   return { databaseVersion, dumpVersion, tocEntries };
 }
 
-async function verifyArchive(path, repositoryRoot) {
+async function verifyArchive(path, repositoryRoot, helperImage) {
   const archive = assertAbsoluteArchivePath(path, repositoryRoot, false);
   if (!existsSync(archive) || !statSync(archive).isFile()) {
     throw new Error(`Backup archive is missing: ${archive}`);
   }
-  const outerEntries = listTar(archive, false);
+  const outerEntries = listTar(archive, false, helperImage);
   const format = detectBackupFormat(outerEntries);
   const temporaryDirectory = mkdtempSync(
     join(tmpdir(), "docmost-backup-verify-"),
@@ -559,12 +575,21 @@ async function verifyArchive(path, repositoryRoot) {
     const selected = outerEntries
       .filter((entry) => entry.type === "-")
       .map((entry) => entry.path);
-    await extractSelectedTar(archive, temporaryDirectory, selected);
+    await extractSelectedTar(
+      archive,
+      temporaryDirectory,
+      selected,
+      helperImage,
+    );
     const postgresDump = join(temporaryDirectory, "postgres.dump");
-    const database = validatePostgresDump(postgresDump);
+    const database = validatePostgresDump(postgresDump, helperImage);
     const storageMember = format === "v1" ? "storage.tar.gz" : "storage.tar";
     const storageArchive = join(temporaryDirectory, storageMember);
-    const storageEntries = listTar(storageArchive, format === "v1");
+    const storageEntries = listTar(
+      storageArchive,
+      format === "v1",
+      helperImage,
+    );
     const normalizedStoragePaths = assertSafeTarEntries(storageEntries, {
       legacyStorage: format === "legacy",
     });
@@ -682,7 +707,7 @@ function databaseInventory(context) {
   };
 }
 
-function storageInventory(volume) {
+function storageInventory(volume, helperImage) {
   const result = run(
     "docker",
     [
@@ -690,7 +715,7 @@ function storageInventory(volume) {
       "--rm",
       "-v",
       `${volume}:/source:ro`,
-      HELPER_IMAGE,
+      helperImage,
       "sh",
       "-ceu",
       "cd /source; find . -type f -printf '%P\\0%s\\0'",
@@ -799,7 +824,7 @@ async function createBackup(options, providedContext) {
         "--rm",
         "-v",
         `${volumes.storage}:/source:ro`,
-        HELPER_IMAGE,
+        context.helperImage,
         "tar",
         "--sort=name",
         "--use-compress-program=gzip -n --rsyncable",
@@ -812,8 +837,11 @@ async function createBackup(options, providedContext) {
       { outputPath: storageArchive },
     );
     const inventory = databaseInventory(context);
-    const storage = storageInventory(volumes.storage);
-    const databaseValidation = validatePostgresDump(dumpPath);
+    const storage = storageInventory(volumes.storage, context.helperImage);
+    const databaseValidation = validatePostgresDump(
+      dumpPath,
+      context.helperImage,
+    );
     const manifest = {
       schema: BACKUP_SCHEMA,
       createdAt: new Date().toISOString(),
@@ -868,7 +896,7 @@ async function createBackup(options, providedContext) {
         "--rm",
         "-v",
         helperMount(temporaryDirectory, "/work", true),
-        HELPER_IMAGE,
+        context.helperImage,
         "tar",
         "-cf",
         "-",
@@ -880,7 +908,11 @@ async function createBackup(options, providedContext) {
       ],
       { outputPath: partial },
     );
-    const verified = await verifyArchive(partial, context.repositoryRoot);
+    const verified = await verifyArchive(
+      partial,
+      context.repositoryRoot,
+      context.helperImage,
+    );
     rmSync(verified.temporaryDirectory, { recursive: true, force: true });
     renameSync(partial, archive);
     return {
@@ -952,7 +984,7 @@ function storageRuntimeIdentity(config) {
   return identities[0];
 }
 
-function prepareRestoredStorage(volume, identity) {
+function prepareRestoredStorage(volume, identity, helperImage) {
   run("docker", [
     "run",
     "--rm",
@@ -960,7 +992,7 @@ function prepareRestoredStorage(volume, identity) {
     "none",
     "-v",
     `${volume}:/target`,
-    HELPER_IMAGE,
+    helperImage,
     "sh",
     "-ceu",
     'chown -R "$1" /target; chmod -R u+rwX /target',
@@ -976,7 +1008,7 @@ function prepareRestoredStorage(volume, identity) {
     identity,
     "-v",
     `${volume}:/target`,
-    HELPER_IMAGE,
+    helperImage,
     "sh",
     "-ceu",
     "test -z \"$(find /target -type f ! -readable -print -quit)\"; test -z \"$(find /target -type d '(' ! -writable -o ! -executable ')' -print -quit)\"",
@@ -1117,7 +1149,7 @@ async function restoreDeployment(options, context, verified, resources) {
       helperMount(dirname(verified.storageArchive), "/input", true),
       "-v",
       `${volumes.storage}:/target`,
-      HELPER_IMAGE,
+      context.helperImage,
       "tar",
       "-xzf",
       "/input/storage.tar.gz",
@@ -1126,7 +1158,11 @@ async function restoreDeployment(options, context, verified, resources) {
       "--no-same-owner",
       "--no-same-permissions",
     ]);
-    prepareRestoredStorage(volumes.storage, storageIdentity);
+    prepareRestoredStorage(
+      volumes.storage,
+      storageIdentity,
+      context.helperImage,
+    );
     const actual = databaseInventory(candidate);
     stage = "restored invariants";
     const expected = verified.manifest.database;
@@ -1140,7 +1176,7 @@ async function restoreDeployment(options, context, verified, resources) {
       throw new Error(
         "Restored migration boundary differs from archive manifest",
       );
-    const storage = storageInventory(volumes.storage);
+    const storage = storageInventory(volumes.storage, context.helperImage);
     for (const key of ["fileCount", "totalBytes", "pathSetSha256"])
       if (storage[key] !== verified.manifest.storage[key])
         throw new Error(
@@ -1225,7 +1261,11 @@ async function restoreBackup(options) {
     );
   }
   const context = createContext(options);
-  const verified = await verifyArchive(options.archive, context.repositoryRoot);
+  const verified = await verifyArchive(
+    options.archive,
+    context.repositoryRoot,
+    context.helperImage,
+  );
   try {
     const resources = resolveComposeResources(context, !options.noSnapshot);
     const { volumes } = resources;
@@ -1329,10 +1369,14 @@ async function restoreBackup(options) {
         helperMount(dirname(verified.storageArchive), "/input", true),
         "-v",
         `${volumes.storage}:/target`,
-        HELPER_IMAGE,
+        context.helperImage,
         ...extraction,
       ]);
-      prepareRestoredStorage(volumes.storage, storageIdentity);
+      prepareRestoredStorage(
+        volumes.storage,
+        storageIdentity,
+        context.helperImage,
+      );
       compose(context, ["rm", "-f", "docmost", "collab"]);
       if (!options.noStart) compose(context, ["up", "-d"]);
       return {
@@ -1387,6 +1431,7 @@ async function main() {
     const verified = await verifyArchive(
       options.archive,
       resolve(dirname(fileURLToPath(import.meta.url)), ".."),
+      verificationHelperImage(options),
     );
     try {
       printResult(sanitizedVerification(verified), options.json);

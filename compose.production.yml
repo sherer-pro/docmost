@@ -104,7 +104,7 @@ services:
     # Оператор миграции временно возвращает сюда точный прежний image при rollback.
     # Дефолт остаётся каноническим PostgreSQL 18, поэтому обычный deploy не зависит
     # от state-файла, а физический том PostgreSQL 16 никогда не открывается версией 18.
-    image: "${POSTGRES_IMAGE:-postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636}"
+    image: "${POSTGRES_IMAGE:-postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}"
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-docmost}"
       POSTGRES_USER: "${POSTGRES_USER:-docmost}"
@@ -126,7 +126,7 @@ services:
       - db_data:/var/lib/postgresql
 
   redis:
-    image: redis:8-alpine@sha256:978f0e01593e65eed801f2402944efcd936d43b5027e4908a7897baf88ed6241
+    image: redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75
     command:
       [
         "redis-server",
@@ -212,11 +212,38 @@ services:
     volumes:
       - docmost_storage:/app/data/storage
 
+  pdf-renderer:
+    <<: *app-image
+    command: ["node", "apps/server/dist/apps/server/src/integrations/export/pdf-renderer-main.js"]
+    init: true
+    network_mode: none
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./scripts/pdf-renderer/chromium-seccomp.json
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp/config
+      XDG_CACHE_HOME: /tmp/cache
+      PDF_RENDER_TIMEOUT_MS: "${PDF_RENDER_TIMEOUT_MS:-60000}"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+      - /app/data/storage:ro,size=64k
+    volumes:
+      - pdf_socket:/run/docmost-pdf
+    restart: unless-stopped
+
   docmost:
     <<: *app-image
     environment: *docmost-environment
     secrets: *docmost-secrets
     depends_on:
+      pdf-renderer:
+        condition: service_started
       collab:
         condition: service_healthy
       db-migrate:
@@ -237,8 +264,10 @@ services:
       - edge
     volumes:
       - docmost_storage:/app/data/storage
+      - pdf_socket:/run/docmost-pdf-client:ro
 
 volumes:
+  pdf_socket:
   db_data:
     external: true
     name: "${POSTGRES_VOLUME_NAME:?Set POSTGRES_VOLUME_NAME in the deployment state file}"

@@ -20,18 +20,17 @@ import { registerServiceWorker } from "@/lib/pwa/register-service-worker.ts";
 import { registerStaleClientRecovery } from "@/lib/pwa/stale-client-recovery.ts";
 import APP_ROUTE from "@/lib/app-route.ts";
 import {
-  clearSensitiveClientState,
+  SESSION_END_EVENT,
   registerLogoutSync,
-} from "@/features/auth/utils/client-session-cleanup.ts";
+} from "@/lib/client-session-cleanup.ts";
 import { queryClient } from "@/lib/query-client.ts";
 import { ensureRuntimeConfig } from "@/lib/pwa/runtime-config.ts";
 import RouteError from "@/components/ui/route-error.tsx";
 
 registerStaleClientRecovery();
 
-registerLogoutSync(async () => {
-  queryClient.clear();
-  await clearSensitiveClientState();
+window.addEventListener(SESSION_END_EVENT, () => queryClient.clear());
+registerLogoutSync(() => {
   window.location.replace(APP_ROUTE.AUTH.LOGIN);
 });
 

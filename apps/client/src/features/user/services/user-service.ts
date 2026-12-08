@@ -1,3 +1,4 @@
+import { bindAuthenticatedTab, sessionGeneration } from "@/lib/client-session-cleanup";
 import api from "@/lib/api-client";
 import { ICurrentUser, IUser } from "@/features/user/types/user.types";
 import { ApiResponseEnvelope } from "@docmost/api-contract";
@@ -128,13 +129,25 @@ function normalizeCurrentUserResponse(payload: ICurrentUser): ICurrentUser {
 export async function getMyInfo(options?: {
   skipAuthRedirect?: boolean;
 }): Promise<ICurrentUser> {
-  const req = await api.get<ICurrentUser>("/users/me", {
+  const readProfile = () => api.get<ICurrentUser>("/users/me", {
     headers: {
       "Cache-Control": "no-cache",
       Pragma: "no-cache",
     },
     skipAuthRedirect: options?.skipAuthRedirect,
   });
+  let generation = sessionGeneration();
+  let req = await readProfile();
+  if (generation !== sessionGeneration()) {
+    // Bootstrap can set the initial cookie, or another tab can replace it.
+    // Read the profile again before publishing it under the new generation.
+    generation = sessionGeneration();
+    req = await readProfile();
+    if (generation !== sessionGeneration()) {
+      throw new Error("Session changed while loading the current user");
+    }
+  }
+  bindAuthenticatedTab();
   return normalizeCurrentUserResponse(unwrapResponse<ICurrentUser>(req));
 }
 

@@ -1,3 +1,4 @@
+import { ImportAccessDenied, ImportAccessService } from './import-access.service';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import * as path from 'path';
@@ -11,6 +12,7 @@ import {
 } from '../utils/file.utils';
 import { StorageService } from '../../storage/storage.service';
 import * as tmp from 'tmp-promise';
+import { serialize, deserialize } from 'node:v8';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 import { ImportService } from './import.service';
@@ -18,7 +20,7 @@ import { promises as fs } from 'fs';
 import { generateSlugId } from '../../../common/helpers';
 import { v7 } from 'uuid';
 import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
-import { FileTask, InsertablePage } from '@docmost/db/types/entity.types';
+import { FileTask, InsertableAttachment, InsertablePage } from '@docmost/db/types/entity.types';
 import {
   markdownToHtml,
   stripGeneratedHeadingNumbersFromJson,
@@ -32,7 +34,6 @@ import {
   readDocmostMetadata,
   stripNotionID,
 } from '../utils/import.utils';
-import { executeTx } from '@docmost/db/utils';
 import { BacklinkRepo } from '@docmost/db/repos/backlink/backlink.repo';
 import { ImportAttachmentService } from './import-attachment.service';
 import { PageService } from '../../../core/page/services/page.service';
@@ -65,6 +66,7 @@ export class FileImportTaskService implements FileImportOutboxHandler {
     private readonly importAttachmentService: ImportAttachmentService,
     private eventEmitter: EventEmitter2,
     private readonly docmostArchiveImportService: DocmostArchiveImportService,
+    private readonly access: ImportAccessService,
   ) {}
 
   async processImportFromOutbox(fileTaskId: string): Promise<void> {
@@ -101,12 +103,15 @@ export class FileImportTaskService implements FileImportOutboxHandler {
       const current = await this.getFileTask(fileTaskId);
       if (current?.status === FileTaskStatus.Success) throw error;
 
-      if (claimed.attemptCount >= IMPORT_MAX_ATTEMPTS) {
+      const denied = error instanceof ImportAccessDenied;
+      if (denied || claimed.attemptCount >= IMPORT_MAX_ATTEMPTS) {
         const failed = await this.db
           .updateTable('fileTasks')
           .set({
             status: FileTaskStatus.Failed,
-            errorMessage: 'file_task_processing_failed',
+            errorMessage: denied
+              ? 'file_import_permission_revoked'
+              : 'file_task_processing_failed',
             leaseToken: null,
             leaseExpiresAt: null,
             updatedAt: new Date(),
@@ -164,6 +169,8 @@ export class FileImportTaskService implements FileImportOutboxHandler {
       this.logger.log('Imported task already processed.');
       return;
     }
+
+    await this.access.assertTask(fileTask);
 
     const { path: tmpZipPath, cleanup: cleanupTmpFile } = await tmp.file({
       prefix: 'docmost-import',
@@ -496,117 +503,143 @@ export class FileImportTaskService implements FileImportOutboxHandler {
     const sortedLevels = Array.from(pagesByLevel.keys()).sort((a, b) => a - b);
 
     let importReport: ImportReport | undefined;
+    const prepared = await tmp.dir({ unsafeCleanup: true });
     try {
-      await executeTx(this.db, async (trx) => {
-        // Process pages level by level sequentially within the transaction
-        for (const level of sortedLevels) {
-          const levelPages = pagesByLevel.get(level)!;
+      // Process pages level by level sequentially within the transaction
+      for (const level of sortedLevels) {
+        const levelPages = pagesByLevel.get(level)!;
 
-          for (const [filePath, page] of levelPages) {
-            const absPath = path.join(extractDir, filePath);
-            let content = '';
+        for (const [filePath, page] of levelPages) {
+          const absPath = path.join(extractDir, filePath);
+          let content = '';
 
-            // Check if file exists (placeholder pages won't have physical files)
-            try {
-              await fs.access(absPath);
-              content = await fs.readFile(absPath, 'utf-8');
+          // Check if file exists (placeholder pages won't have physical files)
+          try {
+            await fs.access(absPath);
+            content = await fs.readFile(absPath, 'utf-8');
 
-              if (page.fileExtension.toLowerCase() === '.md') {
-                content = await markdownToHtml(content);
-              }
-            } catch (err: any) {
-              if (err?.code === 'ENOENT') {
-                // Use empty content, title will be the folder name
-                content = '';
-              } else {
-                throw err;
-              }
+            if (page.fileExtension.toLowerCase() === '.md') {
+              content = await markdownToHtml(content);
             }
-
-            const htmlContent =
-              await this.importAttachmentService.processAttachments({
-                html: content,
-                pageRelativePath: page.filePath,
-                extractDir,
-                pageId: page.id,
-                fileTask,
-                attachmentCandidates,
-                trx,
-              });
-
-            const { html, backlinks, pageIcon } = await formatImportHtml({
-              html: htmlContent,
-              currentFilePath: page.filePath,
-              filePathToPageMetaMap: filePathToPageMetaMap,
-              creatorId: fileTask.creatorId,
-              sourcePageId: page.id,
-              workspaceId: fileTask.workspaceId,
-            });
-
-            const pmState = getProsemirrorContent(
-              await this.importService.processHTML(html),
-            );
-
-            const { title, prosemirrorJson: extractedJson } =
-              this.importService.extractTitleAndRemoveHeading(pmState);
-            const importMetadata =
-              docmostMetadata?.pages[encodeFilePath(page.filePath)];
-            const cleanupNumbering =
-              Boolean(importMetadata?.headingNumbersMaterialized) ||
-              Boolean(
-                docmostMetadata &&
-                  !(
-                    docmostMetadata as ExportMetadata & {
-                      schemaVersion?: number;
-                    }
-                  ).schemaVersion,
-              );
-            const cleanedHeadingResult = cleanupNumbering
-              ? stripGeneratedHeadingNumbersFromJson(extractedJson, {
-                  allowSingleHeading: Boolean(
-                    importMetadata?.headingNumbersMaterialized,
-                  ),
-                })
-              : { content: extractedJson, stripped: false };
-            const prosemirrorJson = cleanedHeadingResult.content;
-            if (
-              cleanupNumbering &&
-              !cleanedHeadingResult.stripped &&
-              this.hasNumberedHeadingCandidate(extractedJson)
-            ) {
-              ambiguousNumberingPages.push(title || page.name);
-            }
-
-            const insertablePage: InsertablePage = {
-              id: page.id,
-              slugId: page.slugId,
-              title: title || page.name,
-              icon: page.icon || pageIcon || null,
-              content: prosemirrorJson,
-              textContent: jsonToText(prosemirrorJson),
-              ydoc: await this.importService.createYdoc(prosemirrorJson),
-              position: page.position!,
-              spaceId: fileTask.spaceId,
-              workspaceId: fileTask.workspaceId,
-              creatorId: fileTask.creatorId,
-              lastUpdatedById: fileTask.creatorId,
-              parentPageId: page.parentPageId,
-            };
-
-            await trx.insertInto('pages').values(insertablePage).execute();
-
-            // Track valid page IDs and collect backlinks
-            validPageIds.add(insertablePage.id);
-            allBacklinks.push(...backlinks);
-            totalPagesProcessed++;
-
-            // Log progress periodically
-            if (totalPagesProcessed % 50 === 0) {
-              this.logger.debug(`Processed ${totalPagesProcessed} pages...`);
+          } catch (err: any) {
+            if (err?.code === 'ENOENT') {
+              // Use empty content, title will be the folder name
+              content = '';
+            } else {
+              throw err;
             }
           }
-        }
 
+          const { html: htmlContent, attachments } =
+            await this.importAttachmentService.processAttachments({
+              html: content,
+              pageRelativePath: page.filePath,
+              extractDir,
+              pageId: page.id,
+              fileTask,
+              attachmentCandidates,
+            });
+
+          const { html, backlinks, pageIcon } = await formatImportHtml({
+            html: htmlContent,
+            currentFilePath: page.filePath,
+            filePathToPageMetaMap: filePathToPageMetaMap,
+            creatorId: fileTask.creatorId,
+            sourcePageId: page.id,
+            workspaceId: fileTask.workspaceId,
+          });
+
+          const pmState = getProsemirrorContent(
+            await this.importService.processHTML(html),
+          );
+
+          const { title, prosemirrorJson: extractedJson } =
+            this.importService.extractTitleAndRemoveHeading(pmState);
+          const importMetadata =
+            docmostMetadata?.pages[encodeFilePath(page.filePath)];
+          const cleanupNumbering =
+            Boolean(importMetadata?.headingNumbersMaterialized) ||
+            Boolean(
+              docmostMetadata &&
+                !(
+                  docmostMetadata as ExportMetadata & {
+                    schemaVersion?: number;
+                  }
+                ).schemaVersion,
+            );
+          const cleanedHeadingResult = cleanupNumbering
+            ? stripGeneratedHeadingNumbersFromJson(extractedJson, {
+                allowSingleHeading: Boolean(
+                  importMetadata?.headingNumbersMaterialized,
+                ),
+              })
+            : { content: extractedJson, stripped: false };
+          const prosemirrorJson = cleanedHeadingResult.content;
+          if (
+            cleanupNumbering &&
+            !cleanedHeadingResult.stripped &&
+            this.hasNumberedHeadingCandidate(extractedJson)
+          ) {
+            ambiguousNumberingPages.push(title || page.name);
+          }
+
+          const insertablePage: InsertablePage = {
+            id: page.id,
+            slugId: page.slugId,
+            title: title || page.name,
+            icon: page.icon || pageIcon || null,
+            content: prosemirrorJson,
+            textContent: jsonToText(prosemirrorJson),
+            ydoc: await this.importService.createYdoc(prosemirrorJson),
+            position: page.position!,
+            spaceId: fileTask.spaceId,
+            workspaceId: fileTask.workspaceId,
+            creatorId: fileTask.creatorId,
+            lastUpdatedById: fileTask.creatorId,
+            parentPageId: page.parentPageId,
+          };
+
+          await fs.writeFile(
+            path.join(prepared.path, page.id),
+            serialize({ page: insertablePage, attachments }),
+          );
+
+          // Track valid page IDs and collect backlinks
+          validPageIds.add(insertablePage.id);
+          allBacklinks.push(...backlinks);
+          totalPagesProcessed++;
+
+          // Log progress periodically
+          if (totalPagesProcessed % 50 === 0) {
+            this.logger.debug(`Processed ${totalPagesProcessed} pages...`);
+          }
+        }
+      }
+
+      const transaction = this.db.transaction().setIsolationLevel('read committed');
+      await transaction.execute(async (trx) => {
+        await this.access.assertTask(fileTask, trx);
+        for (const id of validPageIds) {
+          const bytes = await fs.readFile(path.join(prepared.path, id));
+          const { page, attachments } = deserialize(bytes) as {
+            page: InsertablePage;
+            attachments: InsertableAttachment[];
+          };
+          await trx.insertInto('pages').values(page).execute();
+          for (const attachment of attachments) {
+            await trx
+              .insertInto('attachments')
+              .values(attachment)
+              .onConflict((oc) => oc.column('id').doNothing())
+              .execute();
+            await trx
+              .updateTable('fileTaskImportArtifacts')
+              .set({ status: 'attached', completedAt: new Date(), updatedAt: new Date() })
+              .where('fileTaskId', '=', fileTask.id)
+              .where('attachmentId', '=', attachment.id!)
+              .execute();
+          }
+        }
         const filteredBacklinks = allBacklinks.filter(
           ({ sourcePageId, targetPageId }) =>
             validPageIds.has(sourcePageId) && validPageIds.has(targetPageId),
@@ -692,9 +725,8 @@ export class FileImportTaskService implements FileImportOutboxHandler {
           workspaceId: fileTask.workspaceId,
         });
       }
-    } catch (error) {
-      this.logger.error('Failed to import files:', error);
-      throw new Error(`File import failed: ${error?.['message']}`);
+    } finally {
+      await prepared.cleanup();
     }
 
     return importReport;

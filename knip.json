@@ -12,6 +12,7 @@
         "src/main.ts",
         "src/app.module.ts",
         "src/collaboration/server/collab-main.ts",
+        "src/integrations/export/pdf-renderer-main.ts",
         "src/database/migrate-latest.ts",
         "src/database/preflight.ts",
         "src/database/migrations/*.ts",

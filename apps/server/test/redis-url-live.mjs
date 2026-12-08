@@ -4,7 +4,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer as createTlsServer } from 'node:tls';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -67,6 +67,35 @@ if (mode === 'child') {
     } finally {
       await Promise.allSettled([worker.close(), events.close(), queue.close()]);
     }
+    const { RedisHealthIndicator } = load(path.join(root,
+      'apps/server/dist/apps/server/src/integrations/health/redis.health.js'));
+    const healthyUrl = `rediss://synthetic:p%40ss@localhost:${port}/2?family=4`;
+    let probeUrl = healthyUrl;
+    const indicator = new RedisHealthIndicator(
+      { check: () => ({ up: () => 'up', down: () => 'down' }) },
+      { getRedisUrl: () => probeUrl },
+    );
+    const connected = async () => (await client.client('LIST')).trim().split('\n').length;
+    const baseline = await connected();
+    for (let i = 0; i < 3; i++) assert.equal(await indicator.pingCheck('redis'), 'up');
+    const stalled = createServer((socket) => socket.resume());
+    stalled.listen(0, '127.0.0.1');
+    await once(stalled, 'listening');
+    try {
+      probeUrl = `redis://127.0.0.1:${stalled.address().port}`;
+      const start = Date.now();
+      assert.equal(await indicator.pingCheck('redis'), 'down');
+      assert(Date.now() - start < 5000);
+    } finally {
+      await new Promise((resolve) => stalled.close(resolve));
+    }
+    assert.equal(await indicator.pingCheck('redis'), 'down');
+    probeUrl = healthyUrl;
+    assert.equal(await indicator.pingCheck('redis'), 'up');
+    const deadline = Date.now() + 2000;
+    while ((await connected()) !== baseline && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(await connected(), baseline);
     await client.quit();
     const wrong = new Redis({
       ...config,
@@ -140,7 +169,7 @@ sys.stdout.buffer.write(cert.public_bytes(serialization.Encoding.PEM))`;
         'docmost.synthetic=redis-tls',
         '-p',
         '127.0.0.1::6379',
-        'redis:8-alpine',
+        'redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75',
         'redis-server',
         '--save',
         '',
@@ -207,7 +236,7 @@ sys.stdout.buffer.write(cert.public_bytes(serialization.Encoding.PEM))`;
     } finally {
       await writeFile(path.join(output, 'result.json'), JSON.stringify({
         passed: protocolPassed && containerRemoved,
-        protocolPassed, containerRemoved, mode: 'compiled-parser',
+        protocolPassed, containerRemoved, mode: 'compiled-parser-and-readiness',
         privateKeyPersisted: false, checkedAt: new Date().toISOString(),
       }, null, 2));
     }

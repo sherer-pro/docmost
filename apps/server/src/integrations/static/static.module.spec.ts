@@ -41,6 +41,12 @@ describe('getClientStaticCacheControl', () => {
     ).toBe(SERVICE_WORKER_CACHE_CONTROL);
   });
 
+  it.each(['offline.html', 'offline.js'])('permits the neutral offline shell %s', (file) => {
+    expect(getClientStaticCacheControl('/app/apps/client/dist/' + file)).toBe(
+      'public, max-age=86400',
+    );
+  });
+
   it('allows long-lived caching for hashed build assets', () => {
     expect(
       getClientStaticCacheControl(

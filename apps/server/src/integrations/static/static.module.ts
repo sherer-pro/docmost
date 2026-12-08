@@ -35,6 +35,10 @@ export function injectWindowConfigScript(html: string): string {
 export function getClientStaticCacheControl(filePath: string): string | null {
   const fileName = basename(filePath);
 
+  if (fileName === 'offline.html' || fileName === 'offline.js') {
+    return 'public, max-age=86400';
+  }
+
   if (fileName === 'sw.js' || fileName === 'manifest.json') {
     return SERVICE_WORKER_CACHE_CONTROL;
   }

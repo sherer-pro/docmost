@@ -1,3 +1,13 @@
+import * as JSZip from 'jszip';
+import { Readable } from 'node:stream';
+import { buffer as readBuffer } from 'node:stream/consumers';
+import { FileImportTaskService } from '../src/integrations/import/services/file-import-task.service';
+import * as collaborationText from '../src/collaboration/collaboration.util';
+import { ImportService } from '../src/integrations/import/services/import.service';
+import { ImportAttachmentService } from '../src/integrations/import/services/import-attachment.service';
+import { SignupService } from '../src/core/auth/services/signup.service';
+import { ImportAccessDenied, ImportAccessService } from '../src/integrations/import/services/import-access.service';
+import WorkspaceAbilityFactory from '../src/core/casl/abilities/workspace-ability.factory';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -319,6 +329,282 @@ suite('Membership invariant PostgreSQL acceptance', () => {
       reason: { message: error, status: 400 },
     });
   }
+
+  it('commits exactly one initial setup and recovers after a rolled back setup', async () => {
+    const empty = schema + '_setup';
+    await db.schema.createSchema(empty).execute();
+    try {
+      const fixture = db.withSchema(empty);
+      for (const table of ['workspaces', 'users']) {
+        await sql`create table ${sql.id(empty, table)} (like ${sql.id(schema, table)} including all)`.execute(
+          db,
+        );
+      }
+      const create = jest.fn(async (_user, data, trx) =>
+        trx
+          .insertInto('workspaces')
+          .values({ name: data.name })
+          .returningAll()
+          .executeTakeFirstOrThrow(),
+      );
+      const signup = new SignupService(
+        new UserRepo(fixture),
+        { create } as any,
+        null,
+        fixture,
+      );
+      const account = () => ({
+        name: 'Owner',
+        email: `${randomUUID()}@example.test`,
+        password: randomBytes(24).toString('base64url'),
+        workspaceName: 'First setup',
+      });
+      create.mockRejectedValueOnce(new Error('Fixture rollback'));
+      await expect(signup.initialSetup(account())).rejects.toThrow(
+        'Fixture rollback',
+      );
+      expect(
+        await fixture.selectFrom('users').select('id').execute(),
+      ).toHaveLength(0);
+      const outcomes = await Promise.allSettled([
+        signup.initialSetup(account()),
+        signup.initialSetup(account()),
+      ]);
+      expect(
+        outcomes.filter((item) => item.status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(outcomes.find((item) => item.status === 'rejected')).toMatchObject(
+        { reason: { status: 403 } },
+      );
+      expect(
+        await fixture.selectFrom('users').select('role').execute(),
+      ).toEqual([{ role: UserRole.OWNER }]);
+      expect(
+        await fixture.selectFrom('workspaces').select('id').execute(),
+      ).toHaveLength(1);
+    } finally {
+      await db.schema.dropSchema(empty).cascade().execute();
+    }
+  });
+
+  it('validates import grants in the writing transaction after a change of access', async () => {
+    const admin = await user(UserRole.OWNER);
+    const writer = await user();
+    const target = await createSpace(admin, 'importaccess');
+    const spaceRepo = new SpaceRepo(db, new EventEmitter2());
+    const access = new ImportAccessService(
+      new SpaceAbilityFactory(spaceMemberRepo, db),
+      new WorkspaceAbilityFactory(),
+      userRepo,
+      workspaceRepo,
+      spaceRepo,
+    );
+    const task = {
+      workspaceId,
+      spaceId: target.id,
+      creatorId: writer.id,
+      options: null,
+    };
+    const check = () =>
+      db.transaction().execute((trx) => access.assertTask(task, trx));
+    await spaceMembers.addUserToSpace(
+      writer.id,
+      target.id,
+      SpaceRole.WRITER,
+      workspaceId,
+    );
+    await expect(check()).resolves.toBeUndefined();
+    await spaceMembers.removeMemberFromSpace(
+      { spaceId: target.id, userId: writer.id, groupId: undefined },
+      workspaceId,
+    );
+    await expect(check()).rejects.toBeInstanceOf(ImportAccessDenied);
+    const group = await giveGroupRole(target.id, [writer.id], SpaceRole.WRITER);
+    await expect(check()).resolves.toBeUndefined();
+    await groupUsers.removeUserFromGroup(writer.id, group, workspaceId);
+    await expect(check()).rejects.toBeInstanceOf(ImportAccessDenied);
+    await spaceMembers.addUserToSpace(
+      writer.id,
+      target.id,
+      SpaceRole.ADMIN,
+      workspaceId,
+    );
+    await expect(
+      db.transaction().execute((trx) =>
+        access.assertTask(
+          {
+            ...task,
+            options: { applyDictionary: true },
+          },
+          trx,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ImportAccessDenied);
+    await spaceMembers.updateSpaceMemberRole(
+      {
+        spaceId: target.id,
+        userId: writer.id,
+        groupId: undefined,
+        role: SpaceRole.READER,
+      },
+      workspaceId,
+    );
+    await expect(check()).rejects.toBeInstanceOf(ImportAccessDenied);
+    const adminTask = { ...task, creatorId: admin.id };
+    await db
+      .updateTable('spaces')
+      .set({ archivedAt: new Date() })
+      .where('id', '=', target.id)
+      .execute();
+    await expect(
+      db.transaction().execute((trx) => access.assertTask(adminTask, trx)),
+    ).rejects.toBeInstanceOf(ImportAccessDenied);
+    await db
+      .updateTable('spaces')
+      .set({ archivedAt: null })
+      .where('id', '=', target.id)
+      .execute();
+    await db
+      .updateTable('users')
+      .set({ deactivatedAt: new Date() })
+      .where('id', '=', admin.id)
+      .execute();
+    await expect(
+      db.transaction().execute((trx) => access.assertTask(adminTask, trx)),
+    ).rejects.toBeInstanceOf(ImportAccessDenied);
+  });
+
+  it.each([true, false])('commits a prepared import once only with current access (revoked=%s)', async (revoked) => {
+    const owner = await user(UserRole.OWNER);
+    const writer = await user();
+    const target = await createSpace(owner, 'queueimport');
+    await spaceMembers.addUserToSpace(
+      writer.id,
+      target.id,
+      SpaceRole.WRITER,
+      workspaceId,
+    );
+    const archive = new JSZip();
+    archive.file('fixture.html', '<h1>Import fixture</h1><img src="fixture.png">');
+    archive.file('fixture.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
+    const bytes = await archive.generateAsync({ type: 'nodebuffer' });
+    const task = await db
+      .insertInto('fileTasks')
+      .values({
+        type: 'import',
+        source: 'generic',
+        status: 'pending',
+        fileName: 'fixture.zip',
+        filePath: 'fixture.zip',
+        fileExt: 'zip',
+        creatorId: writer.id,
+        spaceId: target.id,
+        workspaceId,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('fileTaskImportArtifacts')
+      .values({
+        fileTaskId: task.id,
+        artifactType: 'archive',
+        sourcePath: 'fixture.zip',
+        filePath: 'fixture.zip',
+        status: 'uploaded',
+      })
+      .execute();
+    const storage = {
+      readStream: jest.fn(() => Readable.from(bytes)),
+      delete: jest.fn(),
+      uploadStream: jest.fn((_key, stream) => readBuffer(stream)),
+    };
+    const position = jest.fn(async () => {
+      if (revoked) await spaceMembers.removeMemberFromSpace(
+        { spaceId: target.id, userId: writer.id, groupId: undefined },
+        workspaceId,
+      );
+      return 'a0';
+    });
+    const events = new EventEmitter2();
+    const access = new ImportAccessService(
+      new SpaceAbilityFactory(spaceMemberRepo, db),
+      new WorkspaceAbilityFactory(),
+      userRepo,
+      workspaceRepo,
+      new SpaceRepo(db, events),
+    );
+    // The PostgreSQL suite substitutes the editor package. Native API acceptance
+    // exercises the HTML and Yjs conversion with the actual editor runtime.
+    const importer = new ImportService(null, storage as any, db);
+    jest.spyOn(importer, 'processHTML').mockResolvedValue({
+      type: 'doc', content: [{ type: 'paragraph' }],
+    });
+    jest.spyOn(importer, 'createYdoc').mockResolvedValue(Buffer.from([0]));
+    jest.spyOn(collaborationText, 'jsonToText').mockReturnValueOnce('Example');
+    const worker = new FileImportTaskService(
+      storage as any,
+      importer,
+      { nextPagePosition: position } as any,
+      null,
+      db,
+      new ImportAttachmentService(storage as any, db, null),
+      events,
+      null,
+      access,
+    );
+    await worker.processImportFromOutbox(task.id);
+    await worker.processImportFromOutbox(task.id);
+    expect(position).toHaveBeenCalledTimes(1);
+    expect(storage.delete).toHaveBeenCalledWith('fixture.zip');
+    expect(
+      await db
+        .selectFrom('fileTasks')
+        .select(['status', 'attemptCount', 'errorMessage'])
+        .where('id', '=', task.id)
+        .executeTakeFirst(),
+    ).toEqual({
+      status: revoked ? 'failed' : 'success',
+      attemptCount: 1,
+      errorMessage: revoked ? 'file_import_permission_revoked' : null,
+    });
+    expect(
+      await db
+        .selectFrom('pages')
+        .select('id')
+        .where('spaceId', '=', target.id)
+        .where('creatorId', '=', writer.id)
+        .execute(),
+    ).toHaveLength(revoked ? 0 : 1);
+    expect(await db.selectFrom('attachments').select('id').where('spaceId', '=', target.id).execute()).toHaveLength(revoked ? 0 : 1);
+    expect(storage.uploadStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('admits concurrent imports in separate spaces while membership is stable', async () => {
+    const owner = await user(UserRole.OWNER);
+    const first = await createSpace(owner, 'firstimport');
+    const second = await createSpace(owner, 'secondimport');
+    const access = new ImportAccessService(
+      new SpaceAbilityFactory(spaceMemberRepo, db),
+      new WorkspaceAbilityFactory(),
+      userRepo,
+      workspaceRepo,
+      new SpaceRepo(db, new EventEmitter2()),
+    );
+    const task = {
+      workspaceId,
+      creatorId: owner.id,
+      spaceId: first.id,
+      options: null,
+    };
+    await db.transaction().execute(async (outer) => {
+      await access.assertTask(task, outer);
+      await db
+        .transaction()
+        .execute((inner) =>
+          access.assertTask({ ...task, spaceId: second.id }, inner),
+        );
+    });
+  });
 
   it('transfers workspace ownership and ignores deactivated or deleted owners', async () => {
     const original = await user(UserRole.OWNER);

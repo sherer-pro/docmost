@@ -88,12 +88,15 @@ from both containers before opening ingress. Compose file-backed secrets retain
 the host file's ownership and permissions; a secret's `mode` setting does not
 repair a bind-mounted source file (see the [Compose secrets specification](https://docs.docker.com/reference/compose-file/services/#secrets)). Never print the key when checking access.
 
-The canonical overlay contains:
+The release summary supplies `TYPESENSE_IMAGE_REPOSITORY` and
+`TYPESENSE_IMAGE_SHA256` for the patched Linux/amd64 image. Set both in the
+runtime environment used by Compose. The overlay always uses a digest. Its
+default selects the upstream 30.2 image for existing installations.
 
 ```yaml
 services:
   typesense:
-    image: typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110
+    image: "${TYPESENSE_IMAGE_REPOSITORY:-typesense/typesense:30.2}@sha256:${TYPESENSE_IMAGE_SHA256:-610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110}"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-

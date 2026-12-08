@@ -47,7 +47,7 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "apps/server",
-        "command": "email dev -p 5019 -d ./src/integrations/transactional/emails"
+        "command": "corepack pnpm run email:dev"
       }
     }
   }

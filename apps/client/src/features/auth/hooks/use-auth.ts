@@ -8,8 +8,6 @@ import {
   verifyUserToken,
 } from "@/features/auth/services/auth-service";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useAtom } from "jotai";
-import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import {
   IForgotPassword,
   ILogin,
@@ -24,7 +22,6 @@ import {
   createWorkspace,
 } from "@/features/workspace/services/workspace-service.ts";
 import APP_ROUTE from "@/lib/app-route.ts";
-import { RESET } from "jotai/utils";
 import { useTranslation } from "react-i18next";
 import { isCloud } from "@/lib/config.ts";
 import { exchangeTokenRedirectUrl } from "@/features/cloud/cloud.utils.ts";
@@ -33,18 +30,12 @@ import {
   getTargetedLoginUrl,
   sanitizeRelativeReturnTo,
 } from "@/features/auth/utils/return-to.ts";
-import {
-  clearSensitiveClientState,
-  notifyOtherTabsAboutLogout,
-} from "@/features/auth/utils/client-session-cleanup.ts";
-import { useQueryClient } from "@tanstack/react-query";
 
 export default function useAuth() {
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const queryClient = useQueryClient();
   const requestedReturnTo = searchParams.get("returnTo");
   const returnTo = sanitizeRelativeReturnTo(requestedReturnTo, APP_ROUTE.HOME);
   const authContextQuery = (() => {
@@ -54,7 +45,6 @@ export default function useAuth() {
     if (returnTo !== APP_ROUTE.HOME) params.set("returnTo", returnTo);
     return params.size ? `?${params}` : "";
   })();
-  const [, setCurrentUser] = useAtom(currentUserAtom);
 
   const handleSignIn = async (data: ILogin) => {
     setIsLoading(true);
@@ -173,12 +163,9 @@ export default function useAuth() {
   };
 
   const handleLogout = async () => {
-    await logout();
-    setCurrentUser(RESET);
-    queryClient.clear();
-    notifyOtherTabsAboutLogout();
-    await clearSensitiveClientState();
-    window.location.replace(APP_ROUTE.AUTH.LOGIN);
+    if (await logout()) {
+      window.location.replace(APP_ROUTE.AUTH.LOGIN);
+    }
   };
 
   const handleForgotPassword = async (data: IForgotPassword) => {

@@ -3,6 +3,61 @@ import {
   isAllowedPdfResourceUrl,
 } from './html-pdf-renderer.service';
 import { MERMAID_SANITIZATION_POLICY } from '@docmost/api-contract';
+import { preparePdfRenderJob } from './pdf-render-job';
+
+describe('isolated PDF job preparation', () => {
+  const id = '77777777-7777-4777-8777-777777777777';
+  const origin = 'https://docs.example.com';
+  const url = origin + '/api/files/public/' + id + '/file.svg';
+  const html = '<img src="' + url + '">';
+  const signal = new AbortController().signal;
+
+  it('resolves a legacy token at the API boundary and sends only the resulting bytes', async () => {
+    const fetchImage = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('<svg/>', {
+          headers: { 'content-type': 'image/svg+xml' },
+        }),
+      );
+    try {
+      const job = await preparePdfRenderJob(
+        html,
+        origin,
+        { attachmentToken: 'synthetic-only' },
+        signal,
+      );
+      expect(fetchImage).toHaveBeenCalledWith(
+        new URL('/api/attachments/files/public/' + id + '/image', origin),
+        {
+          headers: { 'x-attachment-token': 'synthetic-only' },
+          redirect: 'error',
+          signal,
+        },
+      );
+      expect(job.assets[url].data).toEqual(
+        Buffer.from('<svg/>').toString('base64'),
+      );
+      expect(JSON.stringify(job)).not.toContain('synthetic-only');
+    } finally {
+      fetchImage.mockRestore();
+    }
+  });
+
+  it('preserves an explicit empty attachment allowlist even when a legacy token exists', async () => {
+    await expect(
+      preparePdfRenderJob(
+        html,
+        origin,
+        {
+          attachmentToken: 'synthetic-only',
+          attachmentTokens: {},
+        },
+        signal,
+      ),
+    ).rejects.toThrow('PDF attachment is unavailable');
+  });
+});
 
 describe('isAllowedPdfResourceUrl', () => {
   const appUrl = 'https://docs.example.com';
@@ -83,6 +138,7 @@ describe('HtmlPdfRendererService attachment request authorization', () => {
     };
     const service = new HtmlPdfRendererService({
       getPdfRenderTimeoutMs: () => 5_000,
+      getPdfRendererSocket: () => undefined,
     } as any);
     jest.spyOn(service as any, 'launchBrowser').mockResolvedValue(browser);
     jest
@@ -161,7 +217,9 @@ describe('HtmlPdfRendererService attachment request authorization', () => {
 
     await expect(
       (service as any).assertAttachmentImagesLoaded(page),
-    ).rejects.toThrow('PDF export failed to load 2 attachment image resource(s)');
+    ).rejects.toThrow(
+      'PDF export failed to load 2 attachment image resource(s)',
+    );
   });
 });
 
@@ -182,8 +240,6 @@ describe('HtmlPdfRendererService Mermaid sanitization', () => {
     await (service as any).renderMermaidDiagrams(page);
 
     expect(page.evaluate).toHaveBeenCalledTimes(2);
-    expect(page.evaluate.mock.calls[1][1]).toEqual(
-      MERMAID_SANITIZATION_POLICY,
-    );
+    expect(page.evaluate.mock.calls[1][1]).toEqual(MERMAID_SANITIZATION_POLICY);
   });
 });

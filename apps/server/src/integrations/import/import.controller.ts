@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   HttpCode,
   HttpStatus,
   Logger,
@@ -11,16 +10,12 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import SpaceAbilityFactory from '../../core/casl/abilities/space-ability.factory';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/decorators/auth-user.decorator';
 import { User, Workspace } from '@docmost/db/types/entity.types';
-import {
-  SpaceCaslAction,
-  SpaceCaslSubject,
-} from '../../core/casl/interfaces/space-ability.type';
 import { FileInterceptor } from '../../common/interceptors/file.interceptor';
 import * as bytes from 'bytes';
+import { ImportAccessService } from './services/import-access.service';
 import { ImportService } from './services/import.service';
 import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator';
 import { EnvironmentService } from '../environment/environment.service';
@@ -30,11 +25,6 @@ import {
   validateFileExtensionAndSignature,
 } from '../../common/helpers/file-validation';
 import { ConfirmDocmostImportDto, FileTaskIdDto } from './dto/file-task-dto';
-import WorkspaceAbilityFactory from '../../core/casl/abilities/workspace-ability.factory';
-import {
-  WorkspaceCaslAction,
-  WorkspaceCaslSubject,
-} from '../../core/casl/interfaces/workspace-ability.type';
 import { AuthPolicyScope } from '../../common/decorators/auth-policy-scope.decorator';
 
 @Controller('pages')
@@ -43,8 +33,7 @@ export class ImportController {
 
   constructor(
     private readonly importService: ImportService,
-    private readonly spaceAbility: SpaceAbilityFactory,
-    private readonly workspaceAbility: WorkspaceAbilityFactory,
+    private readonly access: ImportAccessService,
     private readonly environmentService: EnvironmentService,
   ) {}
 
@@ -105,11 +94,7 @@ export class ImportController {
       throw new BadRequestException('spaceId is required');
     }
 
-    const ability = await this.spaceAbility.createForUser(user, spaceId);
-    if (ability.cannot(SpaceCaslAction.Edit, SpaceCaslSubject.Page)) {
-      throw new ForbiddenException();
-    }
-
+    await this.access.permissions(user, workspace, spaceId);
     return this.importService.importPage(file, user.id, spaceId, workspace.id);
   }
 
@@ -160,35 +145,7 @@ export class ImportController {
       user.id,
       workspace.id,
     );
-    const spaceAbility = await this.spaceAbility.createForUser(user, spaceId);
-    if (spaceAbility.cannot(SpaceCaslAction.Edit, SpaceCaslSubject.Page)) {
-      throw new ForbiddenException();
-    }
-    const workspaceAbility = this.workspaceAbility.createForUser(
-      user,
-      workspace,
-    );
-    const canManageSpaceSettings = spaceAbility.can(
-      SpaceCaslAction.Manage,
-      SpaceCaslSubject.Settings,
-    );
-    const canImportDictionary = workspaceAbility.can(
-      WorkspaceCaslAction.Manage,
-      WorkspaceCaslSubject.Settings,
-    );
-    if (
-      (dto.applyDocumentFields || dto.applyHeadingNumbering || dto.applyTags) &&
-      !canManageSpaceSettings
-    ) {
-      throw new ForbiddenException(
-        'You cannot apply imported settings to the target space',
-      );
-    }
-    if (dto.applyDictionary && !canImportDictionary) {
-      throw new ForbiddenException(
-        'Only workspace administrators can import dictionary terms',
-      );
-    }
+    await this.access.assertOptions(user, workspace, spaceId, dto);
     return this.importService.confirmDocmostImport(
       dto.fileTaskId,
       {
@@ -288,35 +245,9 @@ export class ImportController {
       throw new BadRequestException('spaceId is required');
     }
 
-    const ability = await this.spaceAbility.createForUser(user, spaceId);
-    if (ability.cannot(SpaceCaslAction.Edit, SpaceCaslSubject.Page)) {
-      throw new ForbiddenException();
-    }
-
+    const permissions = await this.access.permissions(user, workspace, spaceId);
     if (preview) {
-      const workspaceAbility = this.workspaceAbility.createForUser(
-        user,
-        workspace,
-      );
-      const canManageSpaceSettings = ability.can(
-        SpaceCaslAction.Manage,
-        SpaceCaslSubject.Settings,
-      );
-      return this.importService.previewDocmostZip(
-        file,
-        user.id,
-        spaceId,
-        workspace.id,
-        {
-          documentFields: canManageSpaceSettings,
-          headingNumbering: canManageSpaceSettings,
-          tags: canManageSpaceSettings,
-          dictionary: workspaceAbility.can(
-            WorkspaceCaslAction.Manage,
-            WorkspaceCaslSubject.Settings,
-          ),
-        },
-      );
+      return this.importService.previewDocmostZip(file, user.id, spaceId, workspace.id, permissions);
     }
 
     return this.importService.importZip(

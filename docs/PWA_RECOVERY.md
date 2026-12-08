@@ -21,6 +21,25 @@ navigation when the user resumes working. Synthetic input does not clear
 departure. This does not change routes, API authorization, AI context policy
 or the normal active-document recovery limits.
 
+## Private data and offline navigation
+
+Navigations use the network. On connection failure the service worker serves
+the neutral offline document. The installation cache contains its script and
+icons. Runtime caching is limited to local assets, icons and locales. A
+response marked private or no-store evicts the existing resource and its
+timestamp. Activation removes cache namespaces from earlier worker versions.
+
+A confirmed session end closes editors and clears private browser state across
+tabs, including pending local edits. An ordinary API denial triggers one
+shared session probe when needed. Losing connectivity preserves drafts.
+Local Yjs database names include the workspace, user, and local editor
+namespace. Legacy databases named only by page cannot prove ownership and
+are never reopened by a new editor. Logout schedules their deletion.
+A database held by another tab stays queued for removal across navigation.
+Browsers without IndexedDB enumeration can remove registered databases and
+known legacy page names; an unvisited, unregistered legacy database on such
+a browser requires clearing site data to guarantee physical removal.
+
 ## Runtime configuration readiness
 
 The server injects a parser-loaded `/window-config.js` script into the HTML.
@@ -80,7 +99,12 @@ settings. Owned HTTP servers listen on ephemeral loopback ports, and each
 case uses an isolated browser context. Receipts and generated fixtures remain
 under ignored `artifacts/pwa-recovery/<timestamp>`.
 
-The default suite checks six cases in Chromium, Firefox and WebKit:
+The browser privacy fixture uses the real API client, session cleanup and
+service worker in two signed-in tabs and a legacy tab holding an IndexedDB
+connection. It checks logout, revocation, stale responses, cache migration,
+a public-to-private policy change, revoked shares and offline fallback.
+
+The navigation fixture checks six cases in Chromium, Firefox and WebKit:
 
 - Leaving with a pending module request, reaching the destination and Back.
 - Ordinary missing-asset recovery and the existing reload throttle.

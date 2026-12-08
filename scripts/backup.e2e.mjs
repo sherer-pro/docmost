@@ -14,16 +14,20 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve, basename, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolvePostgresImage } from "./production-db.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const root = mkdtempSync(join(tmpdir(), "docmost-backup-e2e-"));
 const project = `docmost-backup-test-${randomUUID().slice(0, 8)}`;
-const postgres =
-  "postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636";
+const postgres = resolvePostgresImage(
+  process.env.DOCMOST_BACKUP_TEST_POSTGRES_IMAGE,
+);
 const redis =
-  "redis:8-alpine@sha256:978f0e01593e65eed801f2402944efcd936d43b5027e4908a7897baf88ed6241";
+  "redis:8.10.4-trixie@sha256:61b05b563092d4dcf03353c73d60e7a3b085c2807dff7491579b886e2f1b0b75";
 const typesense =
+  process.env.DOCMOST_BACKUP_TEST_TYPESENSE_IMAGE ||
   "typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110";
+assert.match(typesense, /^[a-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64}$/u);
 const stateFile = join(root, "state.env");
 const overlay = join(root, "fixture.yml");
 const runtime = join(root, "runtime.env");
@@ -359,6 +363,9 @@ try {
   const runtimeValues = {
     COMPOSE_PROJECT_NAME: project,
     DOCMOST_IMAGE: postgres,
+    POSTGRES_IMAGE: postgres,
+    TYPESENSE_IMAGE_REPOSITORY: typesense.split("@sha256:")[0],
+    TYPESENSE_IMAGE_SHA256: typesense.split("@sha256:")[1],
     APP_URL: "https://fixture.invalid",
     COLLAB_URL: "https://collab.fixture.invalid",
     DRAWIO_URL: "https://drawio.fixture.invalid",
@@ -403,6 +410,14 @@ try {
     tmpfs: [/var/lib/postgresql]
     command: ["sh", "-c", "true"]
     pull_policy: never
+  pdf-renderer:
+    user: "1000:1000"
+    tmpfs: [/var/lib/postgresql]
+    command: ["sh", "-c", "exec sleep infinity"]
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 1s
   docmost:
     user: "1000:1000"
     tmpfs: [/var/lib/postgresql]
@@ -441,6 +456,9 @@ try {
       "fixture must never publish production ports",
     );
   assert.equal(rendered.services.db.environment.POSTGRES_DB, "docmost");
+  assert.equal(rendered.services.db.image, postgres);
+  assert.equal(rendered.services.redis.image, redis);
+  assert.equal(rendered.services.typesense.image, typesense);
   assert.equal(
     rendered.services.docmost.volumes
       .find((v) => v.target === "/fixture-relative-package.json")
@@ -771,6 +789,7 @@ writeFileSync(archive + '.sentinel-path', sentinel, { flag: 'wx', mode: 0o600 })
       publishedPorts: 0,
       sourceVolumesRetained: true,
       candidateRestoreValidated: true,
+      images: { postgres, redis, typesense },
       invariantFailureRollback: true,
       preRestoreSnapshotVerified: true,
       relativePathsAndInputPrecedence: true,
@@ -796,10 +815,23 @@ writeFileSync(archive + '.sentinel-path', sentinel, { flag: 'wx', mode: 0o600 })
       .stdout.trim()
       .split(/\r?\n/u)
       .filter(Boolean);
+    const rendererSocketVolumes = run("docker", [
+      "volume",
+      "ls",
+      "-q",
+      "--filter",
+      `label=com.docker.compose.project=${project}`,
+      "--filter",
+      "label=com.docker.compose.volume=pdf_socket",
+    ])
+      .stdout.trim()
+      .split(/\r?\n/u)
+      .filter(Boolean);
     for (const name of [
       ...Object.values(sourceVolumes),
       typesenseVolume,
       ...candidates,
+      ...rendererSocketVolumes,
     ]) {
       assert.ok(
         name.startsWith(project),
