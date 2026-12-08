@@ -102,7 +102,8 @@ jobs:
             docker push "$image"
             reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
             [[ "$reference" =~ ^shererpro/docmost@sha256:[0-9a-f]{64}$ ]]
-            echo "$service=$reference" >> "$GITHUB_OUTPUT"
+            # GitHub can suppress outputs containing the masked registry username.
+            echo "$service=${reference#*@}" >> "$GITHUB_OUTPUT"
           done
 
   publish:
@@ -113,8 +114,8 @@ jobs:
     env:
       IMAGE: shererpro/docmost@${{ needs.candidate.outputs.digest }}
       VERSION: ${{ needs.candidate.outputs.version }}
-      POSTGRES_IMAGE: ${{ needs.service-images.outputs.postgres }}
-      TYPESENSE_IMAGE: ${{ needs.service-images.outputs.typesense }}
+      POSTGRES_IMAGE: shererpro/docmost@${{ needs.service-images.outputs.postgres }}
+      TYPESENSE_IMAGE: shererpro/docmost@${{ needs.service-images.outputs.typesense }}
     steps:
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3

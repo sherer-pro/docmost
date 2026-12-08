@@ -601,6 +601,13 @@ export function validateReleaseGateContract({
     errors.push("service images must pass the release gates before promotion");
   }
   requireWorkflowCommand(errors, serviceImages, "service-images", 'bash scripts/service-images/smoke.sh "$service" "$image"');
+  if (
+    !serviceImages.includes('echo "$service=${reference#*@}" >> "$GITHUB_OUTPUT"') ||
+    !publish.split("\n").includes("      POSTGRES_IMAGE: shererpro/docmost@${{ needs.service-images.outputs.postgres }}") ||
+    !publish.split("\n").includes("      TYPESENSE_IMAGE: shererpro/docmost@${{ needs.service-images.outputs.typesense }}")
+  ) {
+    errors.push("publish must reconstruct service image references from digest-only outputs");
+  }
   if (/^    if:\s*.*always\(\)/mu.test(publish)) {
     errors.push("publish must not bypass failed gates with always()");
   }

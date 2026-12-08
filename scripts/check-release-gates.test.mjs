@@ -81,6 +81,14 @@ test("requires a successful service image smoke before release promotion", () =>
   assert.ok(errors.some((error) => error.includes("smoke.sh")));
 });
 
+test("rejects full service image references in job outputs", () => {
+  const dockerSourceWithMaskedOutputs = dockerSource
+    .replace('echo "$service=${reference#*@}"', 'echo "$service=$reference"')
+    .replace(/shererpro\/docmost@(?=\$\{\{ needs\.service-images\.outputs\.)/gu, "");
+  const errors = validateReleaseGateContract(inputs({ dockerSource: dockerSourceWithMaskedOutputs }));
+  assert.ok(errors.includes("publish must reconstruct service image references from digest-only outputs"));
+});
+
 test("integration keeps the pinned live Typesense contract", () => {
   const image =
     "typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110";

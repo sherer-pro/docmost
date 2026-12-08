@@ -1,7 +1,7 @@
 {
   "name": "client",
   "private": true,
-  "version": "1.6.2",
+  "version": "1.6.3",
   "scripts": {
     "dev": "vite",
     "build": "tsc && cross-env NODE_ENV=production vite build",
