@@ -135,7 +135,8 @@ test("streaming survives reload and a delayed run can be stopped", async ({
   await add.focus();
   await expect(add).toBeFocused();
   await add.press("Enter");
-  await expect(page.locator('[role="menu"]')).toBeVisible();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
   await expect(
     page.getByRole("menuitem", { name: /Templates|Шаблоны/i }),
   ).toBeVisible();
@@ -149,8 +150,8 @@ test("streaming survives reload and a delayed run can be stopped", async ({
       name: /Search this space|Искать по пространству/i,
     }),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.locator('[role="menu"]')).toBeHidden();
+  await menu.getByRole("menuitem").first().press("Escape");
+  await expect(menu).toBeHidden();
   await expect(add).toBeFocused();
 
   const profileSelector = footer.locator(
@@ -160,12 +161,11 @@ test("streaming survives reload and a delayed run can be stopped", async ({
     await profileSelector.focus();
     await expect(profileSelector).toBeFocused();
     await profileSelector.press("Enter");
-    const menu = page.locator('[role="menu"]');
     await expect(menu).toBeVisible();
     expect(
       await menu.getByTestId("ai-profile-option-description").count(),
     ).toBeGreaterThan(1);
-    await page.keyboard.press("Escape");
+    await menu.getByRole("menuitem").first().press("Escape");
     await expect(menu).toBeHidden();
     await expect(profileSelector).toBeFocused();
   }
