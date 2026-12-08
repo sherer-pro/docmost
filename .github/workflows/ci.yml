@@ -272,11 +272,20 @@ jobs:
             --entrypoint node docmost:ci \
             apps/server/dist/apps/server/src/database/migrate-latest.js
 
+      - name: Start the isolated PDF renderer from the production image
+        run: |
+          docker compose -p docmost-ci-pdf -f docker-compose.yml -f - up --no-deps --no-build -d pdf-renderer <<'YAML'
+          services:
+            pdf-renderer:
+              image: docmost:ci
+          YAML
+
       - name: Start API and collaboration processes from the same image
         run: |
           docker run -d --restart unless-stopped --name docmost-app --network docmost-ci -p 3000:3000 \
             --add-host host.docker.internal:host-gateway \
             -v docmost-ci-storage:/app/data/storage \
+            -v docmost-ci-pdf_pdf_socket:/run/docmost-pdf-client:ro \
             -e NODE_ENV=production \
             -e APP_URL=http://127.0.0.1:3000 \
             -e COLLAB_URL=http://127.0.0.1:3001 \
@@ -306,6 +315,7 @@ jobs:
           docker run -d --restart unless-stopped --name docmost-app-replica --network docmost-ci \
             --add-host host.docker.internal:host-gateway \
             -v docmost-ci-storage:/app/data/storage \
+            -v docmost-ci-pdf_pdf_socket:/run/docmost-pdf-client:ro \
             -e NODE_ENV=production \
             -e APP_URL=http://127.0.0.1:3000 \
             -e COLLAB_URL=http://127.0.0.1:3001 \
@@ -362,6 +372,16 @@ jobs:
             sleep 1
           done
           exit 1
+
+      - name: Verify PDF rendering from both API replicas
+        run: |
+          for api in docmost-app docmost-app-replica; do
+            docker exec "$api" curl --fail --silent --show-error \
+              --unix-socket /run/docmost-pdf-client/renderer.sock \
+              -H 'Content-Type: application/json' --data '{"html":"<p>Release check</p>","assets":{}}' \
+              http://localhost/render > "$RUNNER_TEMP/$api.pdf"
+            test "$(head -c 5 "$RUNNER_TEMP/$api.pdf")" = '%PDF-'
+          done
 
       - name: MCP and collaboration E2E against production processes
         env:
@@ -529,5 +549,6 @@ jobs:
         if: always()
         run: |
           docker rm -f docmost-app docmost-app-replica docmost-collab docmost-open-webui docmost-db docmost-redis 2>/dev/null || true
+          docker compose -p docmost-ci-pdf -f docker-compose.yml down --volumes
           docker network rm docmost-ci 2>/dev/null || true
           docker volume rm docmost-ci-storage 2>/dev/null || true

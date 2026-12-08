@@ -256,7 +256,7 @@ The release source-contract gate validates built-in tags, knowledge projection,
 RAG Sync dictionary sources, portable settings, and migration ordering.
 `verify:release` also opens the administrator guide in both languages through
 the production-like AI browser acceptance suite.
-Follow the [v1.6.1 upgrade and rollback notes](./apps/server/docs/release-notes/v1.6.1.md)
+Follow the [v1.6.2 upgrade and rollback notes](./apps/server/docs/release-notes/v1.6.2.md)
 before deployment.
 
 For backend changes:
