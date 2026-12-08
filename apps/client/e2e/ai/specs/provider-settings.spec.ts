@@ -1,8 +1,8 @@
 import { csrfHeaders, expect, loadState, test } from "../support";
 import type { Page } from "@playwright/test";
 
-async function saveSettings(page: Page, spaceId: string) {
-  await Promise.all([
+async function saveSettings(page: Page, spaceId: string, enabled?: boolean) {
+  const [response] = await Promise.all([
     page.waitForResponse(
       (response) =>
         response.request().method() === "PATCH" &&
@@ -12,6 +12,11 @@ async function saveSettings(page: Page, spaceId: string) {
     ),
     page.getByRole("button", { name: "Сохранить", exact: true }).click(),
   ]);
+  if (enabled !== undefined) {
+    expect(response.request().postDataJSON().enabled).toBe(enabled);
+    const config = await response.json();
+    expect((config.data ?? config).enabled).toBe(enabled);
+  }
 }
 
 test("owner configures, tests, disables and restores the provider through the UI", async ({
@@ -57,14 +62,15 @@ test("owner configures, tests, disables and restores the provider through the UI
   const enabled = page.getByRole("switch", {
     name: /Включить ИИ-помощника/i,
   });
+  await expect(enabled).toBeChecked();
   await enabled.uncheck();
-  await saveSettings(page, state.spaceId);
+  await saveSettings(page, state.spaceId, false);
   await page.reload();
   await expect(
     page.getByRole("switch", { name: /Включить ИИ-помощника/i }),
   ).not.toBeChecked();
   await page.getByRole("switch", { name: /Включить ИИ-помощника/i }).check();
-  await saveSettings(page, state.spaceId);
+  await saveSettings(page, state.spaceId, true);
   await page.reload();
   await expect(
     page.getByRole("switch", { name: /Включить ИИ-помощника/i }),
