@@ -150,6 +150,7 @@ test("streaming survives reload and a delayed run can be stopped", async ({
     }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.locator('[role="menu"]')).toBeHidden();
   await expect(add).toBeFocused();
 
   const profileSelector = footer.locator(
@@ -165,9 +166,12 @@ test("streaming survives reload and a delayed run can be stopped", async ({
       await menu.getByTestId("ai-profile-option-description").count(),
     ).toBeGreaterThan(1);
     await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
     await expect(profileSelector).toBeFocused();
   }
 
+  // Leave the menu trigger through keyboard navigation before resizing.
+  await page.keyboard.press("Tab");
   await setAiPanelWidth(page, originalWidth);
   await expect(
     page.getByText(/generation stopped|Генерация ответа остановлена/i),
