@@ -54,6 +54,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Server editor package boundary
+        run: pnpm test:editor-ext:server
+
       - name: Client bundle budget
         run: pnpm check:client-bundle
 

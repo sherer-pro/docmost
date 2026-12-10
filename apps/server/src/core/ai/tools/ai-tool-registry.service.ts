@@ -17,6 +17,7 @@ import {
   strictJsonToNode,
 } from '../../../collaboration/collaboration.util';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
+import type { DatabaseProperty } from '@docmost/db/types/entity.types';
 import { resolveComputedDatabaseRows } from '@docmost/db/utils/database-resolved-cells';
 import type {
   AiToolExposure,
@@ -56,7 +57,7 @@ import {
 } from '../../../common/helpers/prosemirror/ai-page-operation';
 import { AiCitationCandidate } from '../ai.types';
 import { AI_MCP_TOOL_NAME_PREFIX } from '../mcp/ai-mcp.constants';
-import { MCP_WRITE_TOOLS } from '../../mcp/mcp-write-contract';
+import { isMcpWriteTool, MCP_WRITE_TOOLS } from '../../mcp/mcp-write-contract';
 import { ShareService } from '../../share/share.service';
 import { EnvironmentService } from '../../../integrations/environment/environment.service';
 import SpaceAbilityFactory from '../../casl/abilities/space-ability.factory';
@@ -229,6 +230,7 @@ const WRITE_TOOL_POLICY = {
 export class AiToolRegistryService {
   private readonly logger = new Logger(AiToolRegistryService.name);
   private readonly tools: InternalAiToolDefinition[];
+  private readonly catalog: AiToolDefinition[];
 
   constructor(
     @InjectKysely() private readonly db: KyselyDB,
@@ -251,10 +253,14 @@ export class AiToolRegistryService {
     @Optional() private readonly attachmentReads?: AiAttachmentReadService,
   ) {
     this.tools = this.createTools();
+    this.catalog = [
+      ...this.tools.map(({ execute: _execute, ...definition }) => definition),
+      ...MCP_WRITE_TOOLS,
+    ];
     // The mcp__ prefix is reserved for outbound external MCP tools. Reusing it
     // for a built-in tool would let an external definition shadow a Docmost one
     // in the merged agent tool list.
-    const reserved = this.tools.find((tool) =>
+    const reserved = this.catalog.find((tool) =>
       tool.name.startsWith(AI_MCP_TOOL_NAME_PREFIX),
     );
     if (reserved) {
@@ -264,7 +270,7 @@ export class AiToolRegistryService {
     }
     const names = new Set<string>();
     const capabilities = new Set<string>();
-    for (const tool of this.tools) {
+    for (const tool of this.catalog) {
       const exposures = new Set(tool.exposures);
       if (names.has(tool.name)) {
         throw new Error(`Duplicate built-in AI tool name: ${tool.name}`);
@@ -286,9 +292,6 @@ export class AiToolRegistryService {
           'current_page',
           'current_database',
         ].includes(tool.targetScope) ||
-        !['none', 'current_page_hash', 'database_cell_revisions'].includes(
-          tool.approvalMode,
-        ) ||
         !['read_only', 'write'].includes(tool.writeClass) ||
         tool.exposures.length === 0 ||
         exposures.size !== tool.exposures.length ||
@@ -312,19 +315,7 @@ export class AiToolRegistryService {
           `Invalid result limit for built-in AI tool: ${tool.name}`,
         );
       }
-      if (
-        (tool.writeClass === 'read_only' && tool.approvalMode !== 'none') ||
-        (tool.writeClass === 'write' &&
-          !(
-            (tool.approvalMode === 'current_page_hash' &&
-              tool.targetScope === 'current_page') ||
-            (tool.approvalMode === 'database_cell_revisions' &&
-              tool.targetScope === 'current_database')
-          )) ||
-        (tool.writeClass === 'write' &&
-          (tool.exposures.length !== 1 || tool.exposures[0] !== 'agent')) ||
-        (tool.exposures.includes('mcp') && tool.writeClass !== 'read_only')
-      ) {
+      if (!this.hasValidApprovalPolicy(tool)) {
         throw new Error(
           `Invalid policy metadata for built-in AI tool: ${tool.name}`,
         );
@@ -334,25 +325,42 @@ export class AiToolRegistryService {
     }
   }
 
+  private hasValidApprovalPolicy(tool: AiToolDefinition): boolean {
+    if (isMcpWriteTool(tool.name)) {
+      return (
+        tool.category === 'mcp_write' &&
+        tool.writeClass === 'write' &&
+        tool.approvalMode === 'mcp_preview_revision' &&
+        tool.targetScope ===
+          (tool.name === 'createPage' ? 'current_space' : 'readable_page') &&
+        tool.exposures.length === 1 &&
+        tool.exposures[0] === 'mcp'
+      );
+    }
+    if (tool.category === 'mcp_write') return false;
+    if (tool.writeClass === 'read_only') return tool.approvalMode === 'none';
+    return (
+      tool.exposures.length === 1 &&
+      tool.exposures[0] === 'agent' &&
+      ((tool.approvalMode === 'current_page_hash' &&
+        tool.targetScope === 'current_page') ||
+        (tool.approvalMode === 'database_cell_revisions' &&
+          tool.targetScope === 'current_database'))
+    );
+  }
+
   list(exposure: AiToolExposure): AiToolDefinition[] {
-    const registry = this.tools
+    return this.catalog
       .filter((tool) => tool.exposures.includes(exposure))
-      .map(({ execute: _execute, ...tool }) => tool);
-    return exposure === 'mcp' ? [...registry, ...MCP_WRITE_TOOLS] : registry;
+      .map((tool) => ({ ...tool }));
   }
 
   get(name: string, exposure: AiToolExposure): AiToolDefinition | undefined {
-    const tool = this.tools.find(
+    const tool = this.catalog.find(
       (candidate) =>
         candidate.name === name && candidate.exposures.includes(exposure),
     );
-    if (!tool) {
-      return exposure === 'mcp'
-        ? MCP_WRITE_TOOLS.find((candidate) => candidate.name === name)
-        : undefined;
-    }
-    const { execute: _execute, ...definition } = tool;
-    return definition;
+    return tool && { ...tool };
   }
 
   async execute(
@@ -3214,31 +3222,37 @@ export class AiToolRegistryService {
     };
   }
 
-  private curatedDatabaseProperty(property: any) {
-    const settings =
-      (property.type === 'select' || property.type === 'status') &&
-      property.settings &&
-      typeof property.settings === 'object' &&
-      Array.isArray((property.settings as any).options)
-        ? {
-            options: (property.settings as any).options
-              .slice(0, 100)
-              .map((option: any) => ({
-                label: String(option?.label ?? '').slice(0, 255),
-                value: String(option?.value ?? '').slice(0, 255),
-                ...(typeof option?.color === 'string'
-                  ? { color: option.color.slice(0, 64) }
-                  : {}),
-              })),
-          }
-        : null;
-    return {
-      id: property.id,
-      name: property.name,
-      type: property.type,
-      position: property.position,
-      settings,
-    };
+  private curatedDatabaseProperty({
+    id,
+    name,
+    type,
+    position,
+    settings,
+  }: Pick<DatabaseProperty, 'id' | 'name' | 'type' | 'position' | 'settings'>) {
+    const property = { id, name, type, position };
+    if (
+      !['select', 'multi_select', 'status'].includes(type) ||
+      !settings ||
+      typeof settings !== 'object' ||
+      !('options' in settings) ||
+      !Array.isArray(settings.options)
+    ) {
+      return { ...property, settings: null };
+    }
+    const options = settings.options.slice(0, 100).map((stored) => {
+      const option =
+        stored && typeof stored === 'object' && !Array.isArray(stored)
+          ? stored
+          : {};
+      return {
+        label: String(option.label ?? '').slice(0, 255),
+        value: String(option.value ?? '').slice(0, 255),
+        ...(typeof option.color === 'string'
+          ? { color: option.color.slice(0, 64) }
+          : {}),
+      };
+    });
+    return { ...property, settings: { options } };
   }
 
   private curatedDatabaseCell(cell: any) {

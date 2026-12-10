@@ -12,6 +12,8 @@ import type {
   SearchTagMatchDto,
 } from '../search/dto/search-response.dto';
 
+import { dictionaryDefinitionText } from './dictionary-definition-text';
+
 const DEFAULT_SEARCH_LIMIT = 25;
 const MAX_FETCH_BATCH = 100;
 const DICTIONARY_MATCH_RANK = {
@@ -264,7 +266,7 @@ export class DictionarySearchService {
           : 'form';
     const snippetSource =
       matchedField === 'definition'
-        ? stripMarkdown(row.definitionMarkdown)
+        ? dictionaryDefinitionText(row.definitionMarkdown)
         : row.matchedAlias;
 
     return {
@@ -326,7 +328,10 @@ export function buildDictionaryDefinitionSnippet(
   definitionMarkdown: string,
   query: string,
 ): { text: string; matches: SearchTagMatchDto[] } {
-  return buildDictionarySearchSnippet(stripMarkdown(definitionMarkdown), query);
+  return buildDictionarySearchSnippet(
+    dictionaryDefinitionText(definitionMarkdown),
+    query,
+  );
 }
 
 function findNormalizedMatch(
@@ -370,18 +375,6 @@ function findNormalizedMatch(
 
 function unaccent(value: string): string {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-}
-
-function stripMarkdown(value: string): string {
-  return value
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/[>*_~|-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 export function rankDictionaryCandidate(input: {

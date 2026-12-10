@@ -124,11 +124,11 @@ describe('database-cell-value normalization', () => {
     assert.equal(normalizeDatabaseCheckboxValue('true'), true);
     assert.equal(normalizeDatabaseCheckboxValue('false'), false);
     assert.equal(normalizeDatabaseCheckboxValue('"false"'), false);
-    assert.equal(buildDatabaseCellPayloadValue(checkboxProperty, 'false'), false);
-    assert.equal(
-      getDatabaseCellDisplayValue({ property: checkboxProperty, value: 'false' }),
-      'false',
-    );
+    const no = '\u043d\u0435\u0442';
+    for (const value of ['false', no, JSON.stringify(no), { value: no, rawValueBeforeTypeChange: 'old' }]) {
+      assert.equal(buildDatabaseCellPayloadValue(checkboxProperty, value), false);
+      assert.equal(getDatabaseCellDisplayValue({ property: checkboxProperty, value }), 'false');
+    }
   });
 
   it('unwraps repeatedly serialized text values and preserves line breaks', () => {

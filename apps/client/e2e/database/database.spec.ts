@@ -302,6 +302,42 @@ test("explicit shared save preserves the second client draft on conflict", async
   await other.close();
 });
 
+test("reader checkboxes preserve legacy stored values", async ({ page }) => {
+  const flagId = "50000000-0000-4000-8000-000000000008";
+  const no = "\u043d\u0435\u0442";
+  const values = [
+    { stored: no, checked: false },
+    { stored: JSON.stringify(no), checked: false },
+    { stored: JSON.stringify(JSON.stringify(no)), checked: false },
+    { stored: { value: no, rawValueBeforeTypeChange: "old" }, checked: false },
+    { stored: "\u0434\u0430", checked: true },
+  ];
+  await page.route(/\/api\/databases\/[^/]+\/rows(?:\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const [index, { stored }] of values.entries()) {
+      const row = body.data.items.find(
+        (item: { pageId: string }) => item.pageId === rowId(index),
+      );
+      const cell = row.cells.find(
+        (item: { propertyId: string }) => item.propertyId === flagId,
+      );
+      cell.value = stored;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`${fixtureUrl}?role=reader`);
+  const checkbox = (index: number) =>
+    page.locator(
+      `[data-database-cell-key="${rowId(index)}:${flagId}"] input[type=checkbox]`,
+    );
+  for (const [index, { checked }] of values.entries()) {
+    await expect(checkbox(index)).toBeAttached();
+    await expect(checkbox(index)).toBeChecked({ checked });
+  }
+});
+
 test("reader has no mutation controls and can use view settings", async ({
   page,
 }) => {

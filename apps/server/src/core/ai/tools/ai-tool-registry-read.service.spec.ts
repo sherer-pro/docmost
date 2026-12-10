@@ -451,6 +451,99 @@ describe('extended built-in AI read tools', () => {
     ]);
   });
 
+  it.each(['agent', 'mcp'] as const)(
+    'returns complete select options to %s for both database contexts',
+    async (source) => {
+      const rowPageId = 'option-row';
+      const id = 'database-1';
+      const options = Array.from({ length: 100 }, (_, index) => ({
+        label: 'Option ' + index + 'x'.repeat(240),
+        value: 'value-' + index,
+        color: 'blue',
+      }));
+      const properties = [
+        { id: 'empty', type: 'multi_select', settings: { options: [] } },
+        {
+          id: 'single',
+          type: 'select',
+          settings: { options: options.slice(0, 1) },
+        },
+        {
+          id: 'legacy',
+          type: 'status',
+          settings: { options: options.slice(0, 1) },
+        },
+        {
+          id: 'multiple',
+          type: 'multi_select',
+          settings: {
+            privateField: 'internal',
+            options: options.map((option) => ({
+              ...option,
+              privateField: 'internal',
+            })),
+          },
+        },
+      ].map((property, position) => ({
+        ...property,
+        name: property.id,
+        position,
+      }));
+      const { registry } = buildRegistry({
+        readablePageIds: [PAGE.id, rowPageId],
+        rows: {
+          databases: [
+            {
+              id,
+              pageId: PAGE.id,
+              workspaceId: PAGE.workspaceId,
+              spaceId: PAGE.spaceId,
+            },
+          ],
+          databaseRows: [{ id: 'row-1', databaseId: id, pageId: rowPageId }],
+          databaseProperties: properties,
+          databaseCells: [],
+          pages: [PAGE, { ...PAGE, id: rowPageId }],
+          spaces: [{ slug: 'space' }],
+        },
+      });
+      for (const [tool, input] of [
+        ['getDatabaseContext', { databaseId: id }],
+        ['getDatabaseRowContext', { pageId: rowPageId }],
+      ] as const) {
+        let cursor: string | null = null;
+        const fragments: string[] = [];
+        do {
+          const { content } = await registry.execute(
+            tool,
+            { ...input, ...(cursor && { cursor }) },
+            { ...CONTEXT, source },
+          );
+          const chunk = content as {
+            contextJsonChunk: string;
+            nextCursor: string | null;
+          };
+          expect(typeof chunk.contextJsonChunk).toBe('string');
+          fragments.push(chunk.contextJsonChunk);
+          expect(fragments.length).toBeLessThan(100);
+          if (chunk.nextCursor) expect(chunk.nextCursor).not.toBe(cursor);
+          cursor = chunk.nextCursor;
+        } while (cursor);
+        expect(fragments.length).toBeGreaterThan(1);
+        expect(
+          JSON.parse(fragments.join('')).properties.map(
+            (property) => property.settings,
+          ),
+        ).toEqual([
+          { options: [] },
+          { options: options.slice(0, 1) },
+          { options: options.slice(0, 1) },
+          { options },
+        ]);
+      }
+    },
+  );
+
   it('requires access to the database root before returning database data', async () => {
     const { registry } = buildRegistry({
       pageAccessDenied: true,

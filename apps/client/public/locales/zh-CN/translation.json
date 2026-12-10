@@ -1748,7 +1748,8 @@
             "step10": "调用 inspect，然后用 expectedRevision 和 operationId 调用 preview。核对更改后，使用 previewHash 调用 commit。若响应丢失，请调用 status。",
             "step11": "在 createPage 的 settings 中可指定 assigneeId、status 和 aiRole。在 Markdown 中可插入 ::tag[TODO] 等原生标签。使用 replaceDrawio 时，在预览中核对当前附件版本和模型校验和，提交后分块读取新附件。",
             "step12": "使用 appendDrawio 可在页面末尾添加另一张可编辑的图。对于包含表头和链接的 Markdown 表格，请使用 appendBlock、insertBlock 或 replaceBlock。",
-            "step13": "replaceDrawio 将新旧附件记录到图表历史中。pageHistoryRetentionDays 决定保留期限。当前页面或已保存版本所引用的附件会继续保留。"
+            "step13": "replaceDrawio 将新旧附件记录到图表历史中。pageHistoryRetentionDays 决定保留期限。当前页面或已保存版本所引用的附件会继续保留。",
+            "step14": "在 Agent 和 MCP 中，可使用 getDatabaseContext 或 getDatabaseRowContext 读取 select 和 multi_select 选项的标签及存储值。如果架构分多次响应返回，请先按顺序拼接 contextJsonChunk 片段，再读取选项。"
           },
           "success": "获准的数据可通过后续请求完整读取；被拒绝的能力和其他空间仍不可访问。",
           "rollback": "撤销密钥或 OAuth 连接。退出登录也会终止绑定到该会话的 OAuth 访问。",

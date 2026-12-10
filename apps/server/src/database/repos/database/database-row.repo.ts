@@ -43,6 +43,24 @@ export class DatabaseRowRepo {
     );
   }
 
+  async findReadableRowPageIds(
+    databaseId: string,
+    workspaceId: string,
+    spaceId: string,
+    readablePageIds: string[],
+  ): Promise<string[]> {
+    const rows = await this.createViewQuery(
+      databaseId,
+      workspaceId,
+      spaceId,
+      readablePageIds,
+    )
+      .clearSelect()
+      .select('databaseRows.pageId')
+      .execute();
+    return rows.map(({ pageId }) => pageId);
+  }
+
   private buildRowsQuery(
     databaseId: string,
     workspaceId: string,

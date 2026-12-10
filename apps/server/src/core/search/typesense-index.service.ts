@@ -19,6 +19,8 @@ import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { DatabaseSearchProjectionService } from '../database/services/database-search-projection.service';
 
+import { dictionaryDefinitionText } from '../dictionary/dictionary-definition-text';
+
 export const TYPESENSE_PAGE_ALIAS = 'docmost_pages';
 export const TYPESENSE_ATTACHMENT_ALIAS = 'docmost_attachments';
 export const TYPESENSE_DICTIONARY_ALIAS = 'docmost_dictionary_terms';
@@ -1231,7 +1233,7 @@ export class TypesenseIndexService
       spaceId: row.spaceId,
       term: row.term,
       forms: formsByTerm.get(row.id) ?? [],
-      definitionText: this.stripMarkdown(row.definitionMarkdown),
+      definitionText: dictionaryDefinitionText(row.definitionMarkdown),
       updatedAt: Math.floor(row.updatedAt.getTime() / 1000),
     };
   }
@@ -1258,18 +1260,6 @@ export class TypesenseIndexService
 
   private filterValue(value: string): string {
     return `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
-  }
-
-  private stripMarkdown(value: string): string {
-    return value
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/^#{1,6}\s+/gm, '')
-      .replace(/[>*_~|-]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 
   private getClient(): Client {

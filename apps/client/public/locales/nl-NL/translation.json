@@ -1748,7 +1748,8 @@
             "step10": "Roep inspect aan en daarna preview met expectedRevision en operationId. Bekijk de wijzigingen vóór commit met previewHash. Vraag bij een verloren antwoord status op.",
             "step11": "createPage accepteert assigneeId, status en aiRole in settings. Voeg in Markdown tags in zoals ::tag[TODO]. Controleer bij replaceDrawio de versie van de actieve bijlage en de controlesom van het model in het voorbeeld. Lees daarna de nieuwe bijlage in delen.",
             "step12": "Voeg met appendDrawio een extra bewerkbaar diagram toe aan het einde van de pagina. Gebruik appendBlock, insertBlock of replaceBlock voor Markdown-tabellen met kolomkoppen en links.",
-            "step13": "replaceDrawio neemt de oude en de nieuwe bijlage op in de diagramgeschiedenis. pageHistoryRetentionDays bepaalt de bewaartermijn. Bijlagen waarnaar de huidige pagina of een opgeslagen versie verwijst, blijven beschikbaar."
+            "step13": "replaceDrawio neemt de oude en de nieuwe bijlage op in de diagramgeschiedenis. pageHistoryRetentionDays bepaalt de bewaartermijn. Bijlagen waarnaar de huidige pagina of een opgeslagen versie verwijst, blijven beschikbaar.",
+            "step14": "Gebruik in Agent en MCP getDatabaseContext of getDatabaseRowContext om de labels en opgeslagen waarden van select en multi_select te lezen. Als het schema over meerdere antwoorden is verdeeld, voegt u de contextJsonChunk-fragmenten op volgorde samen voordat u de opties leest."
           },
           "success": "Toegestane gegevens zijn volledig leesbaar via vervolgverzoeken; geweigerde functies en andere ruimtes blijven ontoegankelijk.",
           "rollback": "Trek de sleutel of OAuth-verbinding in. Uitloggen beëindigt ook de sessiegebonden OAuth-toegang.",

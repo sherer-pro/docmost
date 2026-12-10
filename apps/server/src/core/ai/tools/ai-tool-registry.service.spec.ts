@@ -16,6 +16,10 @@ import {
   AI_LEGACY_AGENT_CAPABILITIES,
   normalizeDatabaseViewState,
 } from '@docmost/api-contract';
+import {
+  buildMcpWriteTools,
+  type McpWriteToolName,
+} from '../../mcp/mcp-write-contract';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 
 function buildRegistry(): AiToolRegistryService {
@@ -165,6 +169,41 @@ describe('built-in AI tool names', () => {
     expect(new Set(mcpTools.map((tool) => tool.capability)).size).toBe(
       mcpTools.length,
     );
+  });
+
+  it('keeps write capabilities bound to tool names in a different definition order', () => {
+    const pairs = {
+      createPage: 'page.create',
+      updatePageTitle: 'page.title.write',
+      editPageContent: 'page.content.write',
+      uploadPageImage: 'page.image.upload',
+      replyToComment: 'page.comment.reply',
+      setCommentResolved: 'page.comment.resolve',
+    } as const;
+    const names = Object.keys(pairs) as McpWriteToolName[];
+    const registry = buildRegistry();
+    for (const tool of buildMcpWriteTools(names.reverse())) {
+      expect(tool.capability).toBe(pairs[tool.name]);
+      expect(registry.get(tool.name, 'mcp')).toEqual(tool);
+    }
+  });
+
+  it('rejects a capability shared by an Agent tool and an inbound write', () => {
+    const readTool = buildRegistry()
+      .list('agent')
+      .find((definition) => definition.writeClass === 'read_only')!;
+    const spy = jest
+      .spyOn(AiToolRegistryService.prototype as any, 'createTools')
+      .mockReturnValue([
+        { ...readTool, capability: 'page.create', execute: jest.fn() },
+      ]);
+    try {
+      expect(() => buildRegistry()).toThrow(
+        /Duplicate built-in AI tool capability/,
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps the maximum built-in and external catalogs within the agent cap', () => {

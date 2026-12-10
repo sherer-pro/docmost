@@ -26,18 +26,6 @@ describe('DatabaseService page access enforcement', () => {
       findBySpaceId: jest.fn(async () => [DATABASE]),
     };
     const databaseRowRepo = {
-      findByDatabaseId: jest.fn(async () => [
-        { id: 'row-1', pageId: 'allowed-page', cells: [] },
-        { id: 'row-2', pageId: 'denied-page', cells: [] },
-      ]),
-      findByDatabaseIdPaginated: jest.fn(async () => ({
-        items: [
-          { id: 'row-1', pageId: 'allowed-page', cells: [] },
-          { id: 'row-2', pageId: 'denied-page', cells: [] },
-        ],
-        nextCursor: null,
-        hasMore: false,
-      })),
       findByDatabaseAndPage: jest.fn(),
       findActiveByPageId: jest.fn(async () => ({
         id: 'row-2',
@@ -61,6 +49,23 @@ describe('DatabaseService page access enforcement', () => {
     };
 
     const readable = new Set(readablePageIds);
+    const viewQuery = {
+      validateState: jest.fn((state) => state),
+      list: jest.fn(
+        async ({
+          readablePageIds: eligible,
+        }: {
+          readablePageIds: string[];
+        }) => ({
+          items: [
+            { id: 'row-1', pageId: 'allowed-page', cells: [] },
+            { id: 'row-2', pageId: 'denied-page', cells: [] },
+          ].filter((row) => eligible.includes(row.pageId)),
+          nextCursor: null,
+          hasMore: false,
+        }),
+      ),
+    };
     const pageAccessService = {
       getSidebarAccessSnapshot: jest.fn(async () => ({
         readablePageIds: readable,
@@ -93,9 +98,10 @@ describe('DatabaseService page access enforcement', () => {
       {} as any,
       {} as any,
       {} as any,
+      viewQuery as any,
     );
 
-    return { service, pageAccessService, databaseRowRepo };
+    return { service, pageAccessService, databaseRowRepo, viewQuery };
   }
 
   it('hides rows whose page is denied by a page access rule', async () => {
@@ -107,12 +113,16 @@ describe('DatabaseService page access enforcement', () => {
   });
 
   it('hides denied rows on the paginated read path too', async () => {
-    const { service } = createService(['allowed-page']);
+    const { service, viewQuery } = createService(['allowed-page']);
 
     const result = (await service.listRows('db-1', user, 'ws-1', {
       limit: 50,
     } as any)) as any;
 
+    expect(viewQuery.list).toHaveBeenCalledWith(
+      expect.objectContaining({ readablePageIds: ['allowed-page'] }),
+      { limit: 50 },
+    );
     expect(result.items.map((row: any) => row.id)).toEqual(['row-1']);
   });
 
@@ -159,6 +169,30 @@ describe('DatabaseService page access enforcement', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(pageAccessService.assertCanCreateChild).toHaveBeenCalled();
+  });
+
+  it('projects row context from the selected page of the authorized view', async () => {
+    const { service, viewQuery } = createService([
+      'allowed-page',
+      'denied-page',
+    ]);
+    const result = await service.getRowContextByPage(
+      'denied-page',
+      user,
+      'ws-1',
+    );
+    expect(viewQuery.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        databaseId: DATABASE.id,
+        readablePageIds: ['denied-page'],
+      }),
+      { limit: 1 },
+    );
+    expect(result).toMatchObject({
+      database: DATABASE,
+      row: { pageId: 'denied-page' },
+      cells: [],
+    });
   });
 
   it('refuses to return row context when the row page is denied', async () => {

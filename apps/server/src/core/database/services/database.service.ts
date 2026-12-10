@@ -45,6 +45,8 @@ import {
 } from '../dto/database.dto';
 import {
   normalizeDatabaseValue,
+  normalizeDatabaseCheckboxValue,
+  normalizeSerializedDatabaseString,
   formatDatabaseValue,
   validateDatabaseSettings,
   normalizeDatabaseViewState,
@@ -119,9 +121,6 @@ export interface IListDatabaseRowsResponse<T> {
 }
 
 const MAX_DATABASE_ROW_FILTERS = 10;
-const SERIALIZED_STRING_NORMALIZE_DEPTH = 6;
-const BOOLEAN_TRUE_TOKENS = new Set(['true', '1', 'yes', 'on']);
-const BOOLEAN_FALSE_TOKENS = new Set(['false', '0', 'no', 'off', '']);
 
 @Injectable()
 export class DatabaseService {
@@ -141,13 +140,13 @@ export class DatabaseService {
     @InjectQueue(QueueName.NOTIFICATION_QUEUE)
     private readonly notificationQueue: Queue,
     @InjectKysely() private readonly db: KyselyDB,
+    private readonly viewQuery: DatabaseViewQueryService,
     @Optional()
     private readonly databaseSearchProjection?: DatabaseSearchProjectionService,
     @Optional()
     @InjectQueue(QueueName.SEARCH_QUEUE)
     private readonly searchQueue?: Queue,
     @Optional() private readonly queueOutbox?: QueueOutboxService,
-    @Optional() private readonly viewQuery?: DatabaseViewQueryService,
   ) {}
 
   /**
@@ -682,64 +681,6 @@ export class DatabaseService {
     }));
   }
 
-  private normalizeSerializedRowString(value: string): string {
-    let normalizedValue = value;
-
-    for (
-      let normalizeIteration = 0;
-      normalizeIteration < SERIALIZED_STRING_NORMALIZE_DEPTH;
-      normalizeIteration += 1
-    ) {
-      const trimmedValue = normalizedValue.trim();
-      if (!trimmedValue.startsWith('"') || !trimmedValue.endsWith('"')) {
-        break;
-      }
-
-      try {
-        const parsedValue = JSON.parse(normalizedValue);
-        if (typeof parsedValue !== 'string') {
-          break;
-        }
-
-        normalizedValue = parsedValue;
-      } catch {
-        break;
-      }
-    }
-
-    return normalizedValue;
-  }
-
-  private normalizeCheckboxCellValue(value: unknown): boolean {
-    const currentValue = this.extractCurrentCellValue(value);
-
-    if (typeof currentValue === 'boolean') {
-      return currentValue;
-    }
-
-    if (typeof currentValue === 'string') {
-      const normalizedToken = this.normalizeSerializedRowString(currentValue)
-        .trim()
-        .toLowerCase();
-
-      if (BOOLEAN_TRUE_TOKENS.has(normalizedToken)) {
-        return true;
-      }
-
-      if (BOOLEAN_FALSE_TOKENS.has(normalizedToken)) {
-        return false;
-      }
-
-      return Boolean(normalizedToken);
-    }
-
-    if (currentValue === null || typeof currentValue === 'undefined') {
-      return false;
-    }
-
-    return Boolean(currentValue);
-  }
-
   private extractUserNameFromCellValue(value: unknown): string | null {
     const currentValue = this.extractCurrentCellValue(value);
     if (
@@ -890,7 +831,7 @@ export class DatabaseService {
 
     if (!property) {
       if (typeof currentValue === 'string') {
-        return this.normalizeSerializedRowString(currentValue);
+        return normalizeSerializedDatabaseString(currentValue);
       }
 
       if (currentValue === null || typeof currentValue === 'undefined') {
@@ -957,11 +898,11 @@ export class DatabaseService {
     }
 
     if (normalizedPropertyType === 'checkbox') {
-      return String(this.normalizeCheckboxCellValue(rawCellValue));
+      return String(normalizeDatabaseCheckboxValue(rawCellValue));
     }
 
     if (typeof currentValue === 'string') {
-      return this.normalizeSerializedRowString(currentValue);
+      return normalizeSerializedDatabaseString(currentValue);
     }
 
     if (currentValue === null || typeof currentValue === 'undefined') {
@@ -969,89 +910,6 @@ export class DatabaseService {
     }
 
     return JSON.stringify(currentValue);
-  }
-
-  private matchesRowsFilterCondition(
-    value: string,
-    condition: IDatabaseRowsFilterCondition,
-  ): boolean {
-    const normalizedValue = value.toLowerCase();
-    const normalizedFilter = condition.value.toLowerCase();
-
-    if (condition.operator === 'equals') {
-      return normalizedValue === normalizedFilter;
-    }
-
-    if (condition.operator === 'not_equals') {
-      return normalizedValue !== normalizedFilter;
-    }
-
-    return normalizedValue.includes(normalizedFilter);
-  }
-
-  private applyRowsServerState(params: {
-    rows: any[];
-    filters: IDatabaseRowsFilterCondition[];
-    sortPropertyId?: string;
-    sortDirection?: 'asc' | 'desc';
-    propertiesById: Map<
-      string,
-      { id: string; type: string | null; settings?: unknown }
-    >;
-    pageTitleById: Map<string, string>;
-  }): any[] {
-    const filteredRows = params.rows.filter((row) =>
-      params.filters.every((condition) => {
-        const cellDisplayValue = this.getRowCellDisplayValue({
-          row,
-          propertyId: condition.propertyId,
-          propertiesById: params.propertiesById,
-          pageTitleById: params.pageTitleById,
-        });
-        return this.matchesRowsFilterCondition(cellDisplayValue, condition);
-      }),
-    );
-
-    if (!params.sortPropertyId) {
-      return filteredRows;
-    }
-
-    const sortDirection = params.sortDirection === 'desc' ? 'desc' : 'asc';
-
-    return [...filteredRows].sort((left, right) => {
-      const leftValue = this.getRowCellDisplayValue({
-        row: left,
-        propertyId: params.sortPropertyId,
-        propertiesById: params.propertiesById,
-        pageTitleById: params.pageTitleById,
-      });
-      const rightValue = this.getRowCellDisplayValue({
-        row: right,
-        propertyId: params.sortPropertyId,
-        propertiesById: params.propertiesById,
-        pageTitleById: params.pageTitleById,
-      });
-
-      const result = leftValue.localeCompare(rightValue, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
-
-      if (result !== 0) {
-        return sortDirection === 'asc' ? result : -result;
-      }
-
-      const leftPosition = String(
-        left?.pagePosition ?? left?.page?.position ?? '',
-      );
-      const rightPosition = String(
-        right?.pagePosition ?? right?.page?.position ?? '',
-      );
-      return leftPosition.localeCompare(rightPosition, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
-    });
   }
 
   /**
@@ -1326,6 +1184,7 @@ export class DatabaseService {
     user: User,
     workspaceId: string,
     currentView?: DatabaseExportViewSnapshot,
+    includeRowPageIds = false,
   ): Promise<DatabaseExportTableState> {
     const database = await this.getOrFailDatabase(databaseId, workspaceId);
     const hasWorkspaceAdminAccess =
@@ -1335,44 +1194,43 @@ export class DatabaseService {
     }
     await this.assertCanAccessDatabasePage(database, workspaceId, user);
 
-    const properties =
-      await this.databasePropertyRepo.findByDatabaseId(databaseId);
-    let rows: any[];
-    if (this.viewQuery) {
-      const input = await this.getViewQueryInput(
-        database,
-        user,
-        workspaceId,
-        currentView?.viewState ?? {
-          filters: this.parseRowsFilters(currentView?.filters),
-          sorts: currentView?.sortPropertyId
-            ? [
-                {
-                  propertyId: currentView.sortPropertyId,
-                  direction: currentView.sortDirection ?? 'asc',
-                },
-              ]
-            : [],
-        },
-        currentView?.groupKey,
-        currentView?.viewId,
-      );
-      rows = (await this.viewQuery.list(input, {})).items;
-    } else
-      rows = await this.databaseRowRepo.findByDatabaseId(
-        databaseId,
-        workspaceId,
-        database.spaceId,
-      );
-
-    const normalizedProperties = this.normalizeProperties(properties);
+    const rowsFilters = this.parseRowsFilters(currentView?.filters);
+    const input = await this.getViewQueryInput(
+      database,
+      user,
+      workspaceId,
+      currentView?.viewState ?? {
+        filters: rowsFilters,
+        sorts: currentView?.sortPropertyId
+          ? [
+              {
+                propertyId: currentView.sortPropertyId,
+                direction: currentView.sortDirection ?? 'asc',
+              },
+            ]
+          : [],
+      },
+      currentView?.groupKey,
+      currentView?.viewId,
+    );
+    const [{ items: rows }, allRowPageIds] = await Promise.all([
+      this.viewQuery.list(input, {}),
+      includeRowPageIds
+        ? this.databaseRowRepo.findReadableRowPageIds(
+            database.id,
+            workspaceId,
+            database.spaceId,
+            input.readablePageIds,
+          )
+        : [],
+    ]);
+    const normalizedProperties = input.properties;
     const propertiesById = new Map(
       normalizedProperties.map((property) => [
         property.id,
         { id: property.id, type: property.type, settings: property.settings },
       ]),
     );
-    const rowsFilters = this.parseRowsFilters(currentView?.filters);
     const referencedPropertyIds = new Set([
       ...rowsFilters.map((filter) => filter.propertyId),
       ...(currentView?.sortPropertyId ? [currentView.sortPropertyId] : []),
@@ -1410,17 +1268,6 @@ export class DatabaseService {
       propertiesById,
       workspaceId,
     );
-    const preparedRows =
-      !this.viewQuery && currentView && !currentView.viewState
-        ? this.applyRowsServerState({
-            rows: normalizedRows,
-            filters: rowsFilters,
-            sortPropertyId: currentView.sortPropertyId,
-            sortDirection: currentView.sortDirection,
-            propertiesById,
-            pageTitleById,
-          })
-        : normalizedRows;
     const visiblePropertyIds = currentView?.visiblePropertyIds
       ? new Set(currentView.visiblePropertyIds)
       : null;
@@ -1446,10 +1293,8 @@ export class DatabaseService {
             visiblePropertyIds.has(property.id),
           )
         : orderedProperties,
-      rows: preparedRows,
-      allRowPageIds: new Set(
-        normalizedRows.map((row) => row.pageId).filter(Boolean),
-      ),
+      rows: normalizedRows,
+      allRowPageIds: new Set(allRowPageIds),
       propertiesById,
       pageTitleById,
     };
@@ -1497,6 +1342,11 @@ export class DatabaseService {
             user,
             workspaceId,
             currentView,
+            Boolean(
+              currentView &&
+                includeChildren &&
+                format !== DatabaseExportFormat.CSV,
+            ),
           );
 
     return this.databaseExportService.exportDatabase({
@@ -2286,145 +2136,51 @@ export class DatabaseService {
     await this.assertCanReadDatabasePages(user, database.spaceId);
     await this.assertCanAccessDatabasePage(database, workspaceId, user);
 
-    if (this.viewQuery) {
-      const input = await this.getViewQueryInput(
-        database,
-        user,
-        workspaceId,
-        query?.viewState ?? {
-          filters: this.parseRowsFilters(query?.filters),
-          sorts:
-            query?.sortPropertyId || query?.sortField === 'title'
-              ? [
-                  {
-                    propertyId: query.sortPropertyId ?? 'title',
-                    direction: query.sortDirection ?? 'asc',
-                  },
-                ]
-              : [],
-        },
-        query?.groupKey,
-        query?.viewId,
-      );
-      const result = await this.viewQuery.list(
-        {
-          ...input,
-          positionDirection:
-            query?.sortDirection === 'desc' && query?.sortField === 'position'
-              ? 'desc'
-              : 'asc',
-        },
-        query ?? {},
-      );
-      const users = new Set(
-        input.properties
-          .filter((p) => p.type === 'user' || p.type === 'updated_by')
-          .map((p) => p.id),
-      );
-      const items = await this.enrichRowsWithUserNames(
-        result.items,
-        users,
-        workspaceId,
-      );
-      const writable = new Set(input.writablePageIds);
-      const projected = items.map((row) => ({
-        ...row,
-        canWrite: writable.has(row.pageId),
-      }));
-      return query?.limit ? { ...result, items: projected } : projected;
-    }
-
-    const properties =
-      await this.databasePropertyRepo.findByDatabaseId(databaseId);
-    const normalizedProperties = this.normalizeProperties(properties);
-    const propertiesById = new Map(
-      normalizedProperties.map((property) => [property.id, property]),
-    );
-    const rowsFilters = this.parseRowsFilters(query?.filters);
-    const hasServerRowsState =
-      rowsFilters.length > 0 || Boolean(query?.sortPropertyId);
-
-    const userPropertyIds = new Set(
-      normalizedProperties
-        .filter((property) => property.type === 'user')
-        .map((property) => property.id),
-    );
-
-    if (!query?.limit) {
-      const rows = await this.filterRowsByPageAccess(
-        await this.databaseRowRepo.findByDatabaseId(
-          databaseId,
-          workspaceId,
-          database.spaceId,
-        ),
-        user,
-        database.spaceId,
-      );
-      const normalizedRows = await this.enrichRowsWithUserNames(
-        rows,
-        userPropertyIds,
-        workspaceId,
-      );
-
-      if (!hasServerRowsState) {
-        return normalizedRows;
-      }
-
-      const pageTitleById = await this.resolvePageTitlesById(
-        normalizedRows,
-        propertiesById,
-        workspaceId,
-      );
-      return this.applyRowsServerState({
-        rows: normalizedRows,
-        filters: rowsFilters,
-        sortPropertyId: query?.sortPropertyId,
-        sortDirection: query?.sortDirection,
-        propertiesById,
-        pageTitleById,
-      });
-    }
-
-    const accessSnapshot =
-      await this.pageAccessService.getSidebarAccessSnapshot(
-        user,
-        database.spaceId,
-      );
-    const paginatedRows = await this.databaseRowRepo.findByDatabaseIdPaginated(
-      databaseId,
+    const input = await this.getViewQueryInput(
+      database,
+      user,
       workspaceId,
-      database.spaceId,
-      {
-        limit: query.limit,
-        readablePageIds: Array.from(accessSnapshot.readablePageIds),
-        cursor: query.cursor,
-        sortField: query.sortField,
-        sortDirection: query.sortDirection,
-        sortPropertyId: query.sortPropertyId,
-        filters: rowsFilters,
-        properties: normalizedProperties.map((property) => ({
-          id: property.id,
-          type: property.type,
-          settings: property.settings,
-        })),
+      query?.viewState ?? {
+        filters: this.parseRowsFilters(query?.filters),
+        sorts:
+          query?.sortPropertyId || query?.sortField === 'title'
+            ? [
+                {
+                  propertyId: query.sortPropertyId ?? 'title',
+                  direction: query.sortDirection ?? 'asc',
+                },
+              ]
+            : [],
       },
+      query?.groupKey,
+      query?.viewId,
     );
-
-    const normalizedRows = await this.enrichRowsWithUserNames(
-      await this.filterRowsByPageAccess(
-        paginatedRows.items,
-        user,
-        database.spaceId,
-      ),
-      userPropertyIds,
+    const result = await this.viewQuery.list(
+      {
+        ...input,
+        positionDirection:
+          query?.sortDirection === 'desc' && query?.sortField === 'position'
+            ? 'desc'
+            : 'asc',
+      },
+      query ?? {},
+    );
+    const users = new Set(
+      input.properties
+        .filter((p) => p.type === 'user' || p.type === 'updated_by')
+        .map((p) => p.id),
+    );
+    const items = await this.enrichRowsWithUserNames(
+      result.items,
+      users,
       workspaceId,
     );
-
-    return {
-      items: normalizedRows,
-      nextCursor: paginatedRows.nextCursor,
-      hasMore: paginatedRows.hasMore,
-    };
+    const writable = new Set(input.writablePageIds);
+    const projected = items.map((row) => ({
+      ...row,
+      canWrite: writable.has(row.pageId),
+    }));
+    return query?.limit ? { ...result, items: projected } : projected;
   }
 
   /**
@@ -2615,50 +2371,31 @@ export class DatabaseService {
       'read',
     );
 
-    const [properties, cells] = await Promise.all([
-      this.databasePropertyRepo.findByDatabaseId(database.id),
-      this.databaseCellRepo.findByDatabaseAndPage(database.id, pageId),
-    ]);
-
-    if (this.viewQuery) {
-      const input = await this.getViewQueryInput(
-        database,
-        user,
-        workspaceId,
-        {},
-      );
-      const result = await this.viewQuery.list(
-        {
-          ...input,
-          readablePageIds: input.readablePageIds.filter((id) => id === pageId),
-        },
-        { limit: 1 },
-      );
-      const enriched = await this.enrichRowsWithUserNames(
-        result.items,
-        new Set(
-          properties
-            .filter(
-              (property) =>
-                property.type === 'user' || property.type === 'updated_by',
-            )
-            .map((property) => property.id),
-        ),
-        workspaceId,
-      );
-      return {
-        database,
-        row,
-        properties: this.normalizeProperties(properties),
-        cells: enriched[0]?.cells ?? [],
-      };
-    }
-
+    const input = await this.getViewQueryInput(database, user, workspaceId, {});
+    const result = await this.viewQuery.list(
+      {
+        ...input,
+        readablePageIds: input.readablePageIds.filter((id) => id === pageId),
+      },
+      { limit: 1 },
+    );
+    const enriched = await this.enrichRowsWithUserNames(
+      result.items,
+      new Set(
+        input.properties
+          .filter(
+            (property) =>
+              property.type === 'user' || property.type === 'updated_by',
+          )
+          .map((property) => property.id),
+      ),
+      workspaceId,
+    );
     return {
       database,
       row,
-      properties: this.normalizeProperties(properties),
-      cells,
+      properties: input.properties,
+      cells: enriched[0]?.cells ?? [],
     };
   }
 

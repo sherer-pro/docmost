@@ -5,6 +5,8 @@ import {
   partitionTypesenseDocuments,
 } from './typesense-index.service';
 
+import { buildDictionaryDefinitionSnippet } from '../dictionary/dictionary-search.service';
+
 describe('TypesenseIndexService bounded batching', () => {
   function createService(db: any = {}) {
     const environment = {
@@ -19,6 +21,31 @@ describe('TypesenseIndexService bounded batching', () => {
       .mockResolvedValue(undefined);
     return service;
   }
+
+  it('indexes the same readable definition that the dictionary snippet shows', () => {
+    const markdown = [
+      '# Term',
+      '[Link](https://example.test) ![image](image.png)',
+      '`code` **bold**',
+      '```js',
+      'hidden',
+      '```',
+    ].join('\n');
+    const expected = 'Term Link image code bold';
+    const row = {
+      id: 'term-1',
+      workspaceId: 'ws',
+      spaceId: 'space',
+      term: 'Term',
+      definitionMarkdown: markdown,
+      updatedAt: new Date(0),
+    };
+    const indexed = createService()['toDictionaryDocument'](row, new Map());
+    expect(indexed.definitionText).toBe(expected);
+    expect(buildDictionaryDefinitionSnippet(markdown, 'Link').text).toBe(
+      expected,
+    );
+  });
 
   it('partitions imports by document count and four MiB payload size', () => {
     const documents = Array.from({ length: 205 }, (_, index) => ({

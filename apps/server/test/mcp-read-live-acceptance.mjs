@@ -368,6 +368,23 @@ export async function runMcpReadAcceptance({
     });
     await sql`insert into database_rows(database_id,workspace_id,page_id,created_by_id,updated_by_id) values (${database.id},${workspaceId},${rowPage.id},${actors.admin.id},${actors.admin.id})`;
     await sql`insert into database_cells(database_id,workspace_id,page_id,property_id,value) values (${database.id},${workspaceId},${rowPage.id},${property.id},${sql.json(unicode)})`;
+    await test('MCP reads multi-select options from both database contexts', async () => {
+      const options = [{ label: 'Blue', value: 'blue', color: 'blue' }];
+      const selection = await api(actors.admin, `/databases/${database.id}/properties`, 'POST', {
+        name: 'Labels', type: 'multi_select', settings: { options },
+      });
+      const { token } = await key();
+      for (const [tool, args] of [
+        ['getDatabaseContext', { databaseId: database.id }],
+        ['getDatabaseRowContext', { pageId: rowPage.id }],
+      ]) {
+        const first = await read(token, tool, args);
+        const context = first.contextJsonChunk === undefined
+          ? first
+          : JSON.parse(await collect(token, tool, args, 'contextJsonChunk'));
+        assert.deepEqual(context.properties.find((item) => item.id === selection.id)?.settings, { options });
+      }
+    });
     await test('MCP database discovery and oversized cells preserve the first row and complete value', async () => {
       const { token } = await key();
       assert.equal(

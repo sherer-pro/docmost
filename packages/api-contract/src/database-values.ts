@@ -89,6 +89,66 @@ export function unwrapDatabaseValue(value: unknown): unknown {
   return value;
 }
 
+const SERIALIZED_STRING_NORMALIZE_DEPTH = 6;
+
+/**
+ * Unwraps malformed values that were JSON-stringified one or more times.
+ *
+ * Example: "\"\\\"hello\\nworld\\\"\"" -> "hello\nworld"
+ */
+export function normalizeSerializedDatabaseString(value: string): string {
+  let normalizedValue = value;
+
+  for (
+    let normalizeIteration = 0;
+    normalizeIteration < SERIALIZED_STRING_NORMALIZE_DEPTH;
+    normalizeIteration += 1
+  ) {
+    const trimmedValue = normalizedValue.trim();
+    if (!trimmedValue.startsWith('"') || !trimmedValue.endsWith('"')) {
+      break;
+    }
+
+    try {
+      const parsedValue = JSON.parse(normalizedValue);
+      if (typeof parsedValue !== "string") {
+        break;
+      }
+
+      normalizedValue = parsedValue;
+    } catch {
+      break;
+    }
+  }
+
+  return normalizedValue;
+}
+
+function parseCheckboxToken(value: string): boolean | undefined {
+  switch (value.trim().toLowerCase()) {
+    case "true":
+    case "1":
+    case "yes":
+    case "on":
+    case "\u0434\u0430":
+      return true;
+    case "false":
+    case "0":
+    case "no":
+    case "off":
+    case "\u043d\u0435\u0442":
+      return false;
+  }
+}
+
+/** Reads stored checkbox values, including historical conversion and string encodings. */
+export function normalizeDatabaseCheckboxValue(input: unknown): boolean {
+  const value = unwrapDatabaseValue(input);
+  if (typeof value !== "string") return Boolean(value);
+  const decoded = normalizeSerializedDatabaseString(value).trim();
+  return parseCheckboxToken(decoded) ?? Boolean(decoded);
+}
+
 const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
 const timestamp =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -163,18 +223,8 @@ export function normalizeDatabaseValue(
   if (type === "checkbox") {
     if (typeof value === "boolean") return value;
     if (typeof value === "string") {
-      if (
-        ["true", "1", "yes", "on", "\u0434\u0430"].includes(
-          value.trim().toLowerCase(),
-        )
-      )
-        return true;
-      if (
-        ["false", "0", "no", "off", "\u043d\u0435\u0442"].includes(
-          value.trim().toLowerCase(),
-        )
-      )
-        return false;
+      const parsed = parseCheckboxToken(value);
+      if (parsed !== undefined) return parsed;
     }
     throw new Error("Invalid checkbox");
   }

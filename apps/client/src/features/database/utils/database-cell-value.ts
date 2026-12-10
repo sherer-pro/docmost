@@ -1,5 +1,8 @@
 import {
   normalizeDatabaseValue,
+  normalizeDatabaseCheckboxValue,
+  normalizeSerializedDatabaseString,
+  unwrapDatabaseValue as extractCurrentDatabaseCellValue,
   formatDatabaseValue,
 } from "@docmost/api-contract";
 import {
@@ -8,85 +11,13 @@ import {
   IDatabaseSelectPropertySettings,
 } from "@/features/database/types/database.types";
 
-interface LegacyCellValueContainer {
-  value: unknown;
-  rawValueBeforeTypeChange: unknown;
-  rawTypeBeforeTypeChange?: string | null;
-}
+export { extractCurrentDatabaseCellValue, normalizeDatabaseCheckboxValue };
 
 interface DatabaseCellDisplayValueParams {
   locale?: string;
   property?: IDatabaseProperty;
   value: unknown;
   pageTitleById?: Record<string, string>;
-}
-
-const SERIALIZED_STRING_NORMALIZE_DEPTH = 6;
-const LEGACY_RU_TRUE_TOKEN = "\u0434\u0430";
-const LEGACY_RU_FALSE_TOKEN = "\u043d\u0435\u0442";
-const BOOLEAN_TRUE_TOKENS = new Set([
-  "true",
-  "1",
-  "yes",
-  "on",
-  LEGACY_RU_TRUE_TOKEN,
-]);
-const BOOLEAN_FALSE_TOKENS = new Set([
-  "false",
-  "0",
-  "no",
-  "off",
-  LEGACY_RU_FALSE_TOKEN,
-  "",
-]);
-
-/**
- * Unwraps malformed values that were JSON-stringified one or more times.
- *
- * Example: "\"\\\"hello\\nworld\\\"\"" -> "hello\nworld"
- */
-function normalizeSerializedDatabaseString(value: string): string {
-  let normalizedValue = value;
-
-  for (
-    let normalizeIteration = 0;
-    normalizeIteration < SERIALIZED_STRING_NORMALIZE_DEPTH;
-    normalizeIteration += 1
-  ) {
-    const trimmedValue = normalizedValue.trim();
-    if (!trimmedValue.startsWith('"') || !trimmedValue.endsWith('"')) {
-      break;
-    }
-
-    try {
-      const parsedValue = JSON.parse(normalizedValue);
-      if (typeof parsedValue !== "string") {
-        break;
-      }
-
-      normalizedValue = parsedValue;
-    } catch {
-      break;
-    }
-  }
-
-  return normalizedValue;
-}
-
-function normalizeDatabaseBooleanToken(value: string): boolean | null {
-  const normalizedToken = normalizeSerializedDatabaseString(value)
-    .trim()
-    .toLowerCase();
-
-  if (BOOLEAN_TRUE_TOKENS.has(normalizedToken)) {
-    return true;
-  }
-
-  if (BOOLEAN_FALSE_TOKENS.has(normalizedToken)) {
-    return false;
-  }
-
-  return null;
 }
 
 function extractDatabaseUserId(value: unknown): string | null {
@@ -151,23 +82,6 @@ function extractDatabaseUserName(value: unknown): string | null {
 }
 
 /**
- * Returns current cell value from fallback container
- * used after property type conversion.
- */
-export function extractCurrentDatabaseCellValue(value: unknown): unknown {
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-
-  const candidate = value as Partial<LegacyCellValueContainer>;
-  if (!("value" in candidate) || !("rawValueBeforeTypeChange" in candidate)) {
-    return value;
-  }
-
-  return candidate.value;
-}
-
-/**
  * Normalizes string cell values, including legacy escape cleanup.
  */
 export function normalizeDatabaseStringValue(value: unknown): string {
@@ -186,34 +100,6 @@ export function normalizeDatabaseStringValue(value: unknown): string {
  */
 export function normalizeDatabaseUserId(value: unknown): string | null {
   return extractDatabaseUserId(extractCurrentDatabaseCellValue(value));
-}
-
-/**
- * Normalizes checkbox values to a strict boolean.
- * Supports legacy string payloads (`"true"`, `"false"`) and serialized forms.
- */
-export function normalizeDatabaseCheckboxValue(value: unknown): boolean {
-  const currentValue = extractCurrentDatabaseCellValue(value);
-
-  if (typeof currentValue === "boolean") {
-    return currentValue;
-  }
-
-  if (typeof currentValue === "string") {
-    const normalizedToken = normalizeDatabaseBooleanToken(currentValue);
-
-    if (normalizedToken !== null) {
-      return normalizedToken;
-    }
-
-    return Boolean(normalizeSerializedDatabaseString(currentValue).trim());
-  }
-
-  if (currentValue === null || typeof currentValue === "undefined") {
-    return false;
-  }
-
-  return Boolean(currentValue);
 }
 
 /**
@@ -366,7 +252,7 @@ export function getDatabaseCellDisplayValue({
   }
 
   if (property.type === "checkbox") {
-    return String(normalizeDatabaseCheckboxValue(currentValue));
+    return String(normalizeDatabaseCheckboxValue(value));
   }
 
   if (typeof currentValue === "string") {
@@ -419,7 +305,7 @@ export function buildDatabaseCellPayloadValue(
   }
 
   if (property.type === "checkbox") {
-    return normalizeDatabaseCheckboxValue(currentValue);
+    return normalizeDatabaseCheckboxValue(value);
   }
 
   if (property.type === "user") {

@@ -1,5 +1,5 @@
 {
-  "version": 54,
+  "version": 55,
   "anchors": [
     "assistant",
     "retrieval",
@@ -11,6 +11,11 @@
     "troubleshooting"
   ],
   "requiredFacts": [
+    {
+      "id": "database-selection-options",
+      "key": "scenario.inboundMcp.steps.step14",
+      "needles": ["getDatabaseContext", "getDatabaseRowContext", "multi_select", "contextJsonChunk"]
+    },
     {
       "id": "inbound-mcp-diagram-history",
       "key": "scenario.inboundMcp.steps.step13",
@@ -523,6 +528,7 @@
     "scenario.inboundMcp.steps.step10",
     "scenario.inboundMcp.steps.step11",
     "scenario.inboundMcp.steps.step12",
-    "scenario.inboundMcp.steps.step13"
+    "scenario.inboundMcp.steps.step13",
+    "scenario.inboundMcp.steps.step14"
   ]
 }

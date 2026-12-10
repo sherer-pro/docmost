@@ -1748,7 +1748,8 @@
             "step10": "Ejecute inspect y luego preview con expectedRevision y operationId. Revise los cambios antes de usar commit con previewHash. Si se pierde la respuesta, consulte status.",
             "step11": "createPage admite assigneeId, status y aiRole en settings. En Markdown puede insertar etiquetas como ::tag[TODO]. Con replaceDrawio, compruebe la versión del adjunto activo y la suma de verificación del modelo en la vista previa. Lea el nuevo adjunto por partes.",
             "step12": "Use appendDrawio para añadir otro diagrama editable al final de la página. Para tablas Markdown con encabezados y enlaces, use appendBlock, insertBlock o replaceBlock.",
-            "step13": "replaceDrawio registra el archivo anterior y el nuevo en el historial del diagrama. pageHistoryRetentionDays define la retención. Se conservan los archivos utilizados por la página actual o por una versión guardada."
+            "step13": "replaceDrawio registra el archivo anterior y el nuevo en el historial del diagrama. pageHistoryRetentionDays define la retención. Se conservan los archivos utilizados por la página actual o por una versión guardada.",
+            "step14": "En Agent y MCP, use getDatabaseContext o getDatabaseRowContext para consultar las etiquetas y los valores almacenados de select y multi_select. Si el esquema llega en varias respuestas, una los fragmentos contextJsonChunk en orden antes de leer las opciones."
           },
           "success": "Los datos autorizados se leen completos mediante continuaciones; las capacidades denegadas y otros espacios siguen inaccesibles.",
           "rollback": "Revoque la clave o conexión OAuth. Cerrar sesión también termina el acceso OAuth vinculado a ella.",

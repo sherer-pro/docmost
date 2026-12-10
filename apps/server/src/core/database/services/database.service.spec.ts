@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from './database.service';
 import { DatabaseExportService } from './database-export.service';
+import { DatabaseViewQueryService } from './database-view-query.service';
 import * as JSZip from 'jszip';
 import { DatabaseExportFormat } from '../dto/database.dto';
 import { ExportFormat } from '../../../integrations/export/dto/export-dto';
@@ -29,7 +30,7 @@ describe('DatabaseService mixed tree flows', () => {
   const databaseRowRepo = {
     findByDatabaseAndPage: jest.fn(),
     findByDatabaseId: jest.fn(),
-    findByDatabaseIdPaginated: jest.fn(),
+    findReadableRowPageIds: jest.fn(),
     archiveByPageIds: jest.fn(),
     archiveByDatabaseId: jest.fn(),
     softDetachRowLink: jest.fn(),
@@ -77,7 +78,7 @@ describe('DatabaseService mixed tree flows', () => {
   };
   // Default fixture grants full page access; the access-filtering behaviour is
   // asserted separately in database.service.page-access.spec.ts.
-  const allowAllPageIds = { has: () => true } as unknown as Set<string>;
+  const allowAllPageIds = new Set<string>();
   const pageAccessService = {
     assertCanReadPage: jest.fn(async () => undefined),
     assertCanWritePage: jest.fn(async () => undefined),
@@ -111,6 +112,20 @@ describe('DatabaseService mixed tree flows', () => {
     })),
   };
 
+  const viewQuery = new DatabaseViewQueryService(
+    db as any,
+    databaseRowRepo as any,
+  );
+  const listViewRows = jest.spyOn(viewQuery, 'list');
+  function givenViewRows(
+    items: Array<{ pageId?: string; [key: string]: unknown }>,
+  ) {
+    for (const row of items) {
+      if (row.pageId) allowAllPageIds.add(row.pageId);
+    }
+    listViewRows.mockResolvedValue({ items, nextCursor: null, hasMore: false });
+  }
+
   const service = new DatabaseService(
     databaseRepo as any,
     databaseRowRepo as any,
@@ -126,6 +141,7 @@ describe('DatabaseService mixed tree flows', () => {
     pageHistoryRecorder as any,
     notificationQueue as any,
     db as any,
+    viewQuery,
     undefined,
     undefined,
     notificationOutbox as any,
@@ -225,11 +241,10 @@ describe('DatabaseService mixed tree flows', () => {
       Buffer.from('%PDF-1.7 mock'),
     );
     databaseRowRepo.findByDatabaseId.mockResolvedValue([]);
-    databaseRowRepo.findByDatabaseIdPaginated.mockResolvedValue({
-      items: [],
-      nextCursor: null,
-      hasMore: false,
-    });
+    allowAllPageIds.clear();
+    allowAllPageIds.add('db-root-page');
+    givenViewRows([]);
+    databaseRowRepo.findReadableRowPageIds.mockResolvedValue([]);
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([]);
     databaseCellRepo.findByDatabaseAndPage.mockResolvedValue([]);
     userRepo.findById.mockResolvedValue(null);
@@ -626,6 +641,46 @@ describe('DatabaseService mixed tree flows', () => {
     expect(exportService.exportPages).not.toHaveBeenCalled();
   });
 
+  it('renders stored checkbox encodings consistently in Markdown and CSV', async () => {
+    const no = '\u043d\u0435\u0442';
+    const cases: Array<[string, unknown, boolean]> = [
+      ['false', false, false],
+      ['no', no, false],
+      ['quoted', JSON.stringify(no), false],
+      ['nested', JSON.stringify(JSON.stringify(no)), false],
+      ['wrapper', { value: no, rawValueBeforeTypeChange: 'old' }, false],
+      ['empty', '', false],
+      ['null', null, false],
+      ['unknown', 'old-token', true],
+      ['yes', '\u0434\u0430', true],
+      ['true', true, true],
+    ];
+    databasePropertyRepo.findByDatabaseId.mockResolvedValue([
+      { id: 'flag', name: 'Flag', type: 'checkbox' },
+    ]);
+    givenViewRows(
+      cases.map(([title, value]) => ({
+        pageId: title,
+        pageTitle: title,
+        cells: [{ propertyId: 'flag', value }],
+      })),
+    );
+    const markdown = await service.buildDatabaseMarkdown('db-1', user, 'ws-1');
+    const file = await service.exportDatabase(
+      'db-1',
+      DatabaseExportFormat.CSV,
+      user,
+      'ws-1',
+    );
+    const csv = (
+      await streamToBuffer(file.fileStream as NodeJS.ReadableStream)
+    ).toString('utf8');
+    for (const [title, , expected] of cases) {
+      expect(markdown).toContain('| ' + title + ' | ' + expected + ' |');
+      expect(csv).toContain('"' + title + '","' + expected + '"');
+    }
+  });
+
   it('renders readable table values in database summary PDF html', async () => {
     const assigneeId = '019c8501-f413-737d-8d18-536a9f78d347';
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([
@@ -640,7 +695,7 @@ describe('DatabaseService mixed tree flows', () => {
       { id: 'prop-user', name: 'Assignee', type: 'user', settings: {} },
       { id: 'prop-checkbox', name: 'Done', type: 'checkbox', settings: {} },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
+    givenViewRows([
       {
         id: 'row-1',
         pageTitle: 'Task 1',
@@ -686,16 +741,7 @@ describe('DatabaseService mixed tree flows', () => {
         settings: {},
       },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
-      {
-        id: 'row-a',
-        pageId: 'row-page-a',
-        pageTitle: 'Visible A',
-        cells: [
-          { propertyId: codePropertyId, value: 'KEEP-A' },
-          { propertyId: ownerPropertyId, value: 'Hidden owner A' },
-        ],
-      },
+    givenViewRows([
       {
         id: 'row-b',
         pageId: 'row-page-b',
@@ -706,14 +752,20 @@ describe('DatabaseService mixed tree flows', () => {
         ],
       },
       {
-        id: 'row-hidden',
-        pageId: 'row-page-hidden',
-        pageTitle: 'Filtered out',
+        id: 'row-a',
+        pageId: 'row-page-a',
+        pageTitle: 'Visible A',
         cells: [
-          { propertyId: codePropertyId, value: 'DROP' },
-          { propertyId: ownerPropertyId, value: 'Hidden owner C' },
+          { propertyId: codePropertyId, value: 'KEEP-A' },
+          { propertyId: ownerPropertyId, value: 'Hidden owner A' },
         ],
       },
+    ]);
+    allowAllPageIds.add('row-page-hidden');
+    databaseRowRepo.findReadableRowPageIds.mockResolvedValue([
+      'row-page-a',
+      'row-page-b',
+      'row-page-hidden',
     ]);
     pageRepo.getPageAndDescendants.mockResolvedValue([
       { id: 'db-root-page', parentPageId: null },
@@ -745,6 +797,28 @@ describe('DatabaseService mixed tree flows', () => {
       },
     );
 
+    expect(listViewRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          filter: expect.objectContaining({
+            conditions: [
+              expect.objectContaining({
+                propertyId: codePropertyId,
+                value: 'KEEP',
+              }),
+            ],
+          }),
+          sorts: [{ propertyId: codePropertyId, direction: 'desc' }],
+        }),
+      }),
+      {},
+    );
+    expect(databaseRowRepo.findReadableRowPageIds).toHaveBeenCalledWith(
+      'db-1',
+      'ws-1',
+      'space-1',
+      [...allowAllPageIds],
+    );
     const payload = exportService.renderPdfFromHtmlDocument.mock.calls[0][0];
     expect(payload.bodyHtml).toContain('<th>Code</th>');
     expect(payload.bodyHtml).not.toContain('<th>Owner</th>');
@@ -771,7 +845,7 @@ describe('DatabaseService mixed tree flows', () => {
         settings: {},
       },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
+    givenViewRows([
       {
         id: 'row-a',
         pageId: 'row-page-a',
@@ -1074,7 +1148,7 @@ describe('DatabaseService mixed tree flows', () => {
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([
       { id: 'prop-user', type: 'user' },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
+    givenViewRows([
       {
         id: 'row-1',
         pageId: 'row-page-1',
@@ -1115,7 +1189,7 @@ describe('DatabaseService mixed tree flows', () => {
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([
       { id: 'prop-user', type: 'user' },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue(
+    givenViewRows(
       userIds.map((id, index) => ({
         id: `row-${index}`,
         pageId: `row-page-${index}`,
@@ -1142,7 +1216,7 @@ describe('DatabaseService mixed tree flows', () => {
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([
       { id: 'prop-user', type: 'user' },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
+    givenViewRows([
       {
         id: 'row-1',
         pageId: 'row-page-1',
@@ -1172,7 +1246,7 @@ describe('DatabaseService mixed tree flows', () => {
     databasePropertyRepo.findByDatabaseId.mockResolvedValue([
       { id: 'prop-user', type: 'user' },
     ]);
-    databaseRowRepo.findByDatabaseId.mockResolvedValue([
+    givenViewRows([
       {
         id: 'row-1',
         pageId: 'row-page-1',
@@ -1198,53 +1272,71 @@ describe('DatabaseService mixed tree flows', () => {
     });
   });
 
-  it('uses paginated repository flow for listRows when limit is provided', async () => {
-    databaseRowRepo.findByDatabaseIdPaginated.mockResolvedValue({
+  it('passes legacy filters, sorting and pagination to the registered view query', async () => {
+    const propertyId = '11111111-1111-4111-8111-111111111112';
+    databasePropertyRepo.findByDatabaseId.mockResolvedValue([
+      { id: propertyId, type: 'multiline_text' },
+    ]);
+    allowAllPageIds.add('row-page-1');
+    const page = {
       items: [{ id: 'row-1', pageId: 'row-page-1', cells: [] }],
       nextCursor: 'cursor-next',
       hasMore: true,
-    });
-
-    const result = await service.listRows('db-1', user, 'ws-1', {
+    };
+    listViewRows.mockResolvedValue(page);
+    const filters = [{ propertyId, operator: 'contains', value: 'hello' }];
+    const query = {
       limit: 25,
       cursor: 'cursor-current',
-      sortField: 'title',
-      sortDirection: 'desc',
-      sortPropertyId: '00000000-0000-0000-0000-000000000001',
-      filters: JSON.stringify([
-        {
-          propertyId: '11111111-1111-4111-8111-111111111112',
-          operator: 'contains',
-          value: 'hello',
-        },
-      ]),
-    } as any);
-
-    expect(databaseRowRepo.findByDatabaseId).not.toHaveBeenCalled();
-    expect(databaseRowRepo.findByDatabaseIdPaginated).toHaveBeenCalledWith(
-      'db-1',
-      'ws-1',
-      'space-1',
+      sortDirection: 'desc' as const,
+      sortPropertyId: propertyId,
+      filters: JSON.stringify(filters),
+    };
+    const result = await service.listRows('db-1', user, 'ws-1', query);
+    expect(listViewRows).toHaveBeenCalledWith(
       expect.objectContaining({
-        limit: 25,
-        cursor: 'cursor-current',
-        sortField: 'title',
-        sortDirection: 'desc',
-        sortPropertyId: '00000000-0000-0000-0000-000000000001',
-        filters: [
-          {
-            propertyId: '11111111-1111-4111-8111-111111111112',
-            operator: 'contains',
-            value: 'hello',
-          },
-        ],
+        databaseId: 'db-1',
+        workspaceId: 'ws-1',
+        spaceId: 'space-1',
+        readablePageIds: [...allowAllPageIds],
+        state: expect.objectContaining({
+          filter: expect.objectContaining({ conditions: filters }),
+          sorts: [{ propertyId, direction: 'desc' }],
+        }),
       }),
+      query,
     );
     expect(result).toEqual({
-      items: [{ id: 'row-1', pageId: 'row-page-1', cells: [] }],
-      nextCursor: 'cursor-next',
-      hasMore: true,
+      ...page,
+      items: [{ ...page.items[0], canWrite: true }],
     });
+  });
+
+  it('passes saved view identity, grouping and state on an unpaginated read', async () => {
+    const id = '11111111-1111-4111-8111-111111111112';
+    databasePropertyRepo.findByDatabaseId.mockResolvedValue([
+      { id, type: 'checkbox' },
+    ]);
+    databaseViewRepo.findById.mockResolvedValue({
+      id: 'view-1',
+      databaseId: 'db-1',
+    });
+    const query = {
+      viewId: 'view-1',
+      groupKey: 'false',
+      viewState: JSON.stringify({ groupBy: id }),
+    };
+    await expect(
+      service.listRows('db-1', user, 'ws-1', query),
+    ).resolves.toEqual([]);
+    expect(listViewRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        groupKey: 'false',
+        viewId: 'view-1',
+        state: expect.objectContaining({ groupBy: id }),
+      }),
+      query,
+    );
   });
 
   it('throws BadRequestException for invalid rows filters', async () => {
@@ -1262,7 +1354,7 @@ describe('DatabaseService mixed tree flows', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(databaseRowRepo.findByDatabaseId).not.toHaveBeenCalled();
-    expect(databaseRowRepo.findByDatabaseIdPaginated).not.toHaveBeenCalled();
+    expect(listViewRows).not.toHaveBeenCalled();
   });
 
   it('throws BadRequestException for rows filters with non-uuid propertyId', async () => {
@@ -1280,7 +1372,7 @@ describe('DatabaseService mixed tree flows', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(databaseRowRepo.findByDatabaseId).not.toHaveBeenCalled();
-    expect(databaseRowRepo.findByDatabaseIdPaginated).not.toHaveBeenCalled();
+    expect(listViewRows).not.toHaveBeenCalled();
   });
 
   it('keeps linked page slug unchanged when renaming database', async () => {

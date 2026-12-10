@@ -1748,7 +1748,8 @@
             "step10": "Run inspect, then preview with expectedRevision and operationId. Review the changes before calling commit with previewHash. If the response is lost, call status.",
             "step11": "createPage accepts assigneeId, status and aiRole in settings. Insert native ::tag[TODO] tags in Markdown. For replaceDrawio, preview the active attachment version and model checksum, then read the new attachment in chunks.",
             "step12": "Use appendDrawio to add another editable diagram at the end of the page. For a Markdown table with headings and links, use appendBlock, insertBlock or replaceBlock.",
-            "step13": "replaceDrawio records the old and new attachments in the block’s diagram history. pageHistoryRetentionDays governs retention, with protection for attachments used by the current page or a saved page version."
+            "step13": "replaceDrawio records the old and new attachments in the block’s diagram history. pageHistoryRetentionDays governs retention, with protection for attachments used by the current page or a saved page version.",
+            "step14": "Use getDatabaseContext or getDatabaseRowContext to read the labels and stored values for select and multi_select in Agent or MCP. If the schema spans several responses, join the contextJsonChunk fragments in order before reading the options."
           },
           "success": "Allowed reads return complete data through continuation; forbidden capabilities and other spaces remain inaccessible.",
           "rollback": "Revoke the key or OAuth connection. Logging out also invalidates session-bound OAuth access.",

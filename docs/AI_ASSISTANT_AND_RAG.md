@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 54 -->
+<!-- ai-admin-guide-contract-version: 55 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -571,6 +571,8 @@ adds `getWorkspaceContext`, `getSpaceContext`, `getDatabaseContext`,
 deployment-gated by `AI_BUILTIN_TOOL_EXTENSIONS_ENABLED=false` and is never
 granted to an existing workspace, space, Agent run, or MCP key merely because a
 tool was added to a category.
+
+The catalog includes the six inbound write tools in startup validation. Each write definition declares its capability by name. Reordering definitions preserves the permission associated with each operation.
 
 Each registry definition has a stable capability ID, UI category, target
 scope, approval mode, per-tool byte limit, and MCP-safe annotations. The
@@ -1787,7 +1789,7 @@ Use `getDatabaseCellContent` with its page/property identifiers to reconstruct
 `valueJsonChunk` as JSON. An exceptionally wide row may return `cells=[]` with
 `cellsTruncated=true` and `cellContentTool`; discover properties through
 `getDatabaseContext`. Oversized database/row contexts return `contextJsonChunk`
-with a version-bound cursor; concatenate and parse this complete JSON context.
+with a version-bound cursor. Concatenate and parse this complete JSON context. Both `getDatabaseContext` and `getDatabaseRowContext` include the configured options for `select` and `multi_select`. Each option contains its label, stored value and optional color. Database Markdown and CSV exports use the same checkbox interpretation as the table, including localized text values retained from earlier versions.
 
 A comment with unusually large selection/actor metadata returns complete
 `commentJsonChunk` JSON fragments instead of silently shortening that metadata.

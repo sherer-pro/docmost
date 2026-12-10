@@ -290,6 +290,7 @@ suite('Database tables PostgreSQL acceptance', () => {
       } as any,
       {} as any,
       db as any,
+      queryService,
       undefined,
       undefined,
       new QueueOutboxService(
@@ -303,7 +304,6 @@ suite('Database tables PostgreSQL acceptance', () => {
         {} as any,
         {} as any,
       ),
-      queryService,
     );
     queryCount = 0;
     const start = performance.now();
@@ -327,6 +327,13 @@ suite('Database tables PostgreSQL acceptance', () => {
       [propertyIds[0]]: 'sum',
       [propertyIds[2]]: 'earliest',
     };
+    const rowPageIds = await rowRepo.findReadableRowPageIds(
+      databaseId,
+      workspaceId,
+      spaceId,
+      [ids[101], ids[103], randomUUID()],
+    );
+    expect(rowPageIds.sort()).toEqual([ids[101], ids[103]].sort());
     const page = await queryService.list(view, { limit: 100 });
     expect(page.items).toHaveLength(100);
     expect(page.items[0].pageId).toBe(ids[100]);
@@ -334,6 +341,47 @@ suite('Database tables PostgreSQL acceptance', () => {
     expect(summary.count).toBe(900);
     expect(summary.values[propertyIds[0]]).toBe(494550);
     expect(summary.values[propertyIds[2]]).toBe('2026-10-12');
+  });
+
+  it('returns the same authorized rows through legacy filters, view pagination and row context', async () => {
+    const filter = { propertyId: propertyIds[0], operator: 'lt', value: 102 };
+    const viewState = JSON.stringify({
+      filter: { conjunction: 'and', conditions: [filter] },
+    });
+    const all = await service.listRows(databaseId, actor, workspaceId, {
+      viewState,
+    });
+    expect(all).toMatchObject([
+      { pageId: ids[100], canWrite: true },
+      { pageId: ids[101], canWrite: true },
+    ]);
+    const first = await service.listRows(databaseId, actor, workspaceId, {
+      limit: 1,
+      viewState,
+    });
+    if (Array.isArray(first)) throw new Error('Expected paginated rows');
+    expect(first.items).toMatchObject([{ pageId: ids[100], canWrite: true }]);
+    expect(first.hasMore).toBe(true);
+    const second = await service.listRows(databaseId, actor, workspaceId, {
+      limit: 1,
+      cursor: first.nextCursor,
+      viewState,
+    });
+    expect(second).toMatchObject({
+      items: [{ pageId: ids[101] }],
+      hasMore: false,
+    });
+    const legacy = await service.listRows(databaseId, actor, workspaceId, {
+      filters: JSON.stringify([
+        { propertyId: propertyIds[7], operator: 'equals', value: 'Value 100' },
+      ]),
+    });
+    expect(legacy).toMatchObject([{ pageId: ids[100], canWrite: true }]);
+    const context = await service.getRowContextByPage(ids[100], actor, workspaceId);
+    expect(context.row.pageId).toBe(ids[100]);
+    expect(context.cells).toContainEqual(
+      expect.objectContaining({ propertyId: propertyIds[0] }),
+    );
   });
 
   it('keeps denied and AI-excluded row identifiers out of legacy AI pagination', async () => {

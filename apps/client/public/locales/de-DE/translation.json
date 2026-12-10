@@ -1748,7 +1748,8 @@
             "step10": "Rufen Sie zuerst inspect und danach preview mit expectedRevision und operationId auf. Prüfen Sie die Änderungen vor commit mit previewHash. Bei verlorener Antwort hilft status.",
             "step11": "createPage akzeptiert assigneeId, status und aiRole in settings. Verwenden Sie native Tags wie ::tag[TODO] in Markdown. Prüfen Sie bei replaceDrawio die aktive Anhangsversion und die Modellprüfsumme in der Vorschau und lesen Sie den neuen Anhang in Teilen.",
             "step12": "Mit appendDrawio fügen Sie am Seitenende ein weiteres bearbeitbares Diagramm ein. Für Markdown-Tabellen mit Kopfzeilen und Links verwenden Sie appendBlock, insertBlock oder replaceBlock.",
-            "step13": "replaceDrawio erfasst die alte und die neue Anlage im Versionsverlauf des Diagramms. pageHistoryRetentionDays bestimmt die Aufbewahrung. Anlagen der aktuellen Seite und gespeicherter Seitenversionen bleiben erhalten."
+            "step13": "replaceDrawio erfasst die alte und die neue Anlage im Versionsverlauf des Diagramms. pageHistoryRetentionDays bestimmt die Aufbewahrung. Anlagen der aktuellen Seite und gespeicherter Seitenversionen bleiben erhalten.",
+            "step14": "Mit getDatabaseContext oder getDatabaseRowContext können Sie in Agent und MCP die Bezeichnungen und gespeicherten Werte für select und multi_select lesen. Erstreckt sich das Schema über mehrere Antworten, fügen Sie die contextJsonChunk-Fragmente der Reihe nach zusammen, bevor Sie die Optionen lesen."
           },
           "success": "Erlaubte Daten sind über Fortsetzungen vollständig lesbar; gesperrte Funktionen und fremde Bereiche bleiben unzugänglich.",
           "rollback": "Widerrufen Sie Schlüssel oder OAuth-Verbindung. Abmelden beendet auch den sitzungsgebundenen OAuth-Zugriff.",

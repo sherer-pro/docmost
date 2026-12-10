@@ -23,6 +23,7 @@ const drawioPayload = {
 
 const definitions = {
   createPage: {
+    capability: 'page.create',
     description:
       'Create a page under an explicit parent or at the space root. Optional settings set the active space assignee, document status and AI role.',
     target: { parentPageId: { anyOf: [uuid, { type: 'null' }] } },
@@ -40,11 +41,13 @@ const definitions = {
     },
   },
   updatePageTitle: {
+    capability: 'page.title.write',
     description: 'Rename an existing page.',
     target: { pageId: uuid },
     payload: { title: string(250) },
   },
   editPageContent: {
+    capability: 'page.content.write',
     description:
       'Edit a text run or Markdown block, including native inline tags and pipe tables, or append an attached image. appendDrawio adds an independent editable diagram at the end of the page. Both Draw.io edits require image upload permission, an uncompressed UTF-8 mxfile, its SHA-256 and a matching first-sheet PNG. replaceDrawio also requires the active node ID, attachment ID and attachment version.',
     target: { pageId: uuid },
@@ -81,6 +84,7 @@ const definitions = {
     },
   },
   uploadPageImage: {
+    capability: 'page.image.upload',
     description:
       'Upload one page attachment as PNG, JPEG, GIF or WebP, up to 2 MiB. Submit canonical base64 and SHA-256.',
     target: { pageId: uuid },
@@ -91,16 +95,26 @@ const definitions = {
     },
   },
   replyToComment: {
+    capability: 'page.comment.reply',
     description: 'Add a plain-text reply to an existing root comment thread.',
     target: { pageId: uuid, threadId: uuid },
     payload: { text: string(4096) },
   },
   setCommentResolved: {
+    capability: 'page.comment.resolve',
     description: 'Resolve or reopen an existing root comment thread.',
     target: { pageId: uuid, threadId: uuid },
     payload: { resolved: { type: 'boolean' } },
   },
-} as const;
+} as const satisfies Record<
+  string,
+  {
+    capability: (typeof MCP_WRITE_CAPABILITIES)[number];
+    description: string;
+    target: Record<string, unknown>;
+    payload: Record<string, unknown>;
+  }
+>;
 
 function editSchema(kind: string, properties: Record<string, unknown>) {
   return {
@@ -120,62 +134,78 @@ export function isMcpWriteTool(name: string): name is McpWriteToolName {
   return hasOwn(definitions, name);
 }
 
-export const MCP_WRITE_TOOLS: Array<
+export function buildMcpWriteTools(names: readonly McpWriteToolName[]): Array<
   AiBuiltinToolCatalogEntry & {
+    name: McpWriteToolName;
     description: string;
     inputSchema: Record<string, unknown>;
   }
-> = Object.entries(definitions).map(([name, tool], index) => ({
-  name,
-  description: `${tool.description} Inspect the target revision first. Preview the exact payload with expectedRevision and operationId. Commit with the same input and previewHash. Use status to recover a lost response.`,
-  writeClass: 'write',
-  exposures: ['mcp'],
-  capability: MCP_WRITE_CAPABILITIES[index],
-  category: 'mcp_write',
-  targetScope: name === 'createPage' ? 'current_space' : 'readable_page',
-  approvalMode: 'mcp_preview_revision',
-  maxResultBytes: 24 * 1024,
-  annotations: {
-    idempotent: true,
-    destructive: name === 'editPageContent',
-    openWorld: false,
-  },
-  inputSchema: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['mode', 'spaceId', ...Object.keys(tool.target)],
-    properties: {
-      mode: { enum: ['inspect', 'preview', 'commit', 'status'] },
-      spaceId: uuid,
-      ...tool.target,
-      expectedRevision: hash,
-      operationId: uuid,
-      previewHash: hash,
-      ...tool.payload,
-    },
-    oneOf: [
-      { properties: { mode: { const: 'inspect' } } },
-      { properties: { mode: { const: 'status' } }, required: ['operationId'] },
-      {
-        properties: { mode: { const: 'preview' } },
-        required: [
-          'expectedRevision',
-          'operationId',
-          ...(name === 'createPage' ? ['title'] : Object.keys(tool.payload)),
+> {
+  return names.map((name) => {
+    const tool = definitions[name];
+    return {
+      name,
+      description: `${tool.description} Inspect the target revision first. Preview the exact payload with expectedRevision and operationId. Commit with the same input and previewHash. Use status to recover a lost response.`,
+      writeClass: 'write',
+      exposures: ['mcp'],
+      capability: tool.capability,
+      category: 'mcp_write',
+      targetScope: name === 'createPage' ? 'current_space' : 'readable_page',
+      approvalMode: 'mcp_preview_revision',
+      maxResultBytes: 24 * 1024,
+      annotations: {
+        idempotent: true,
+        destructive: name === 'editPageContent',
+        openWorld: false,
+      },
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['mode', 'spaceId', ...Object.keys(tool.target)],
+        properties: {
+          mode: { enum: ['inspect', 'preview', 'commit', 'status'] },
+          spaceId: uuid,
+          ...tool.target,
+          expectedRevision: hash,
+          operationId: uuid,
+          previewHash: hash,
+          ...tool.payload,
+        },
+        oneOf: [
+          { properties: { mode: { const: 'inspect' } } },
+          {
+            properties: { mode: { const: 'status' } },
+            required: ['operationId'],
+          },
+          {
+            properties: { mode: { const: 'preview' } },
+            required: [
+              'expectedRevision',
+              'operationId',
+              ...(name === 'createPage'
+                ? ['title']
+                : Object.keys(tool.payload)),
+            ],
+          },
+          {
+            properties: { mode: { const: 'commit' } },
+            required: [
+              'expectedRevision',
+              'operationId',
+              'previewHash',
+              ...(name === 'createPage'
+                ? ['title']
+                : Object.keys(tool.payload)),
+            ],
+          },
         ],
       },
-      {
-        properties: { mode: { const: 'commit' } },
-        required: [
-          'expectedRevision',
-          'operationId',
-          'previewHash',
-          ...(name === 'createPage' ? ['title'] : Object.keys(tool.payload)),
-        ],
-      },
-    ],
-  },
-}));
+    };
+  });
+}
+
+export const MCP_WRITE_TOOLS = buildMcpWriteTools(Object.keys(definitions) as McpWriteToolName[]);
+
 
 type Schema = {
   type?: string;
