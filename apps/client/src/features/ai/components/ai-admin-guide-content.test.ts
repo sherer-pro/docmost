@@ -13,35 +13,12 @@ import {
 
 describe("AI administrator guide contract", () => {
   it("keeps stable anchors and context-sensitive routes", () => {
-    expect(AI_ADMIN_GUIDE_CONTRACT_VERSION).toBe(54);
     expect(AI_ADMIN_GUIDE_CONTRACT_VERSION).toBe(guideContract.version);
     expect(AI_ADMIN_GUIDE_ANCHORS).toEqual(guideContract.anchors);
-    expect(
-      AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "inbound-mcp")
-        ?.stepKeys,
-    ).toEqual([
-      "step1",
-      "step2",
-      "step3",
-      "step4",
-      "step5",
-      "step6",
-      "step7",
-      "step8",
-      "step9",
-      "step10",
-      "step11",
-      "step12",
-      "step13",
-    ]);
     expect(
       AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "rag-api")
         ?.projectionNoteKey,
     ).toBe("ai.adminGuide.scenario.ragApi.pageLists");
-    expect(
-      AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "rag-sync")
-        ?.stepKeys,
-    ).toEqual(["step1", "step2", "step3", "step4"]);
     expect(getAiAdminGuideAnchorFromHash("#rag-api")).toBe("rag-api");
     expect(getAiAdminGuideAnchorFromHash("#missing")).toBeNull();
     expect(getAiAdminGuidePanelFromHash("")).toBe("overview");
@@ -54,38 +31,24 @@ describe("AI administrator guide contract", () => {
       "/settings/keys/mcp",
       "/settings/ai/external-tools",
     ]);
-    expect(AI_ADMIN_GUIDE_SCENARIOS[0].stepKeys).toEqual([
-      "step1",
-      "step2",
-      "step3",
-      "step4",
-      "step5",
-      "step6",
-      "step7",
-      "step8",
-      "step9",
-      "step10",
-      "step11",
-      "step12",
-      "step13",
-      "step14",
-      "step15",
-      "step16",
-    ]);
-    expect(
-      AI_ADMIN_GUIDE_SCENARIOS.find((item) => item.anchor === "retrieval")
-        ?.stepKeys,
-    ).toEqual([
-      "step1",
-      "step2",
-      "step3",
-      "step4",
-      "step5",
-      "step6",
-      "step7",
-      "step8",
-    ]);
   });
+
+  it.each(AI_ADMIN_GUIDE_SCENARIOS)(
+    "lists every $anchor step from the guide manifest in order",
+    ({ contentKey, stepKeys }) => {
+      const prefix = `${contentKey}.steps.`;
+      const manifestKeys = guideContract.requiredKeys
+        .map((key) => `ai.adminGuide.${key}`)
+        .filter((key) => key.startsWith(prefix));
+      const steps = stepKeys ?? ["step1", "step2", "step3"];
+
+      expect(manifestKeys.length).toBeGreaterThan(0);
+      expect(new Set(steps.map((step) => `${prefix}${step}`))).toEqual(
+        new Set(manifestKeys),
+      );
+      expect(steps).toEqual(manifestKeys.map((_, index) => `step${index + 1}`));
+    },
+  );
 
   it("escapes localized Mermaid labels without losing readable text", () => {
     expect(escapeMermaidLabel('  One [unsafe] "label"\n<script>  ')).toBe(
