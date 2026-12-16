@@ -109,16 +109,35 @@ export class CollaborationHandler {
                 message: 'The live document changed',
               });
             }
-            const { next } = applyMcpContentEdit(current, edit);
+            const { next, after, drawioPatch } = applyMcpContentEdit(
+              current,
+              edit,
+            );
             const nextNode = strictJsonToNode(next as any);
             nextNode.check();
-            if (
-              hashProseMirrorJson(prosemirrorNodeToYJson(nextNode)) !==
-              intent.afterHash
-            ) {
+            const result = drawioPatch ? next : prosemirrorNodeToYJson(nextNode);
+            if (hashProseMirrorJson(result) !== intent.afterHash) {
               throw new ConflictException('The edit differs from the preview');
             }
             const fragment = doc.getXmlFragment('default');
+            if (drawioPatch) {
+              const { fromIndex, toIndex } = drawioPatch;
+              const existing = fromIndex === undefined
+                ? undefined
+                : fragment.get(fromIndex);
+              if (fromIndex !== undefined &&
+                !(existing instanceof Y.XmlElement && existing.nodeName === 'drawio')) {
+                throw diagramConflict();
+              }
+              // Keep the Yjs identities and relative positions of all other blocks.
+              const node = existing?.clone() ?? prosemirrorNodeToYElement(after);
+              doc.transact(() => {
+                if (fromIndex !== undefined) fragment.delete(fromIndex, 1);
+                fragment.insert(toIndex, [node]);
+                mcpContentIntents.set(doc, intent);
+              });
+              return;
+            }
             doc.transact(() => {
               updateYFragment(doc, fragment, nextNode, {
                 mapping: new Map(),
@@ -128,9 +147,16 @@ export class CollaborationHandler {
             });
           },
         );
-        if (edit.kind === 'replaceDrawio') {
-          if (!this.drawioSource || !intent.diagram?.source) throw new Error('Draw.io source verification unavailable');
-          await this.drawioSource.withCurrentSource(intent.diagram.source, mutate);
+        if (edit.kind === 'replaceDrawio' || edit.kind === 'moveDrawio') {
+          const source = edit.kind === 'replaceDrawio'
+            ? intent.diagram?.source
+            : intent.moveDrawioSource;
+          if (!this.drawioSource || !source ||
+            source.attachmentId !== edit.attachmentId ||
+            documentName !== `page.${source.pageId}`) {
+            throw new Error('Draw.io source verification unavailable');
+          }
+          await this.drawioSource.withCurrentSource(source, mutate);
         } else await mutate();
       },
       updatePageContent: async (

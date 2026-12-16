@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 55 -->
+<!-- ai-admin-guide-contract-version: 56 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1935,11 +1935,27 @@ JSON. Enabled document fields appear in `customFields` and `assignee.id`.
   accept the same input. Header and body cells preserve inline links and tags.
 - `{kind:"appendDrawio",modelBase64,modelSha256,pngBase64}` appends an
   independent editable diagram at the end of the page. Append a heading in
-  a separate edit if desired. Both Draw.io operations require
+  a separate edit if desired. Draw.io operations that upload a new file require
   `page.content.write` and `page.image.upload` and use the same payload limits,
   revision check, preview, receipt and chunked readback described below.
   For an append, `before` is null and `after.attrs.attachmentId` identifies the
   new attachment. The other diagrams on the page keep their attachments.
+- `{kind:"insertDrawio",anchorNodeId,position,modelBase64,modelSha256,pngBase64}`
+  creates an editable Draw.io block before or after a top-level heading or
+  paragraph. Use its stable `id` from `getOutline` and `position:"before"` or
+  `position:"after"`. The payload, permissions and attachment receipt match
+  `appendDrawio`. The preview also includes the resulting top-level index in
+  `placement.toIndex` (zero-based).
+- `{kind:"moveDrawio",anchorNodeId,position,attachmentId,attachmentVersion}`
+  moves one top-level Draw.io block relative to the same kind of anchor. Read
+  the block's active attachment ID from `getNode` and its file version from
+  `getAttachmentFileChunk` (`page.attachments.file.read`). The attachment must
+  identify exactly one active diagram on the target page. A diagram without a
+  node ID can be moved by its attachment. Moving requires `page.content.write`
+  and preserves the diagram's file, node attributes and diagram history. The
+  preview includes `placement.fromIndex` and `placement.toIndex`, both zero-based.
+  A stale page or file version, missing or ambiguous anchor or source, and a
+  move that leaves the diagram in the same position return an error.
 - In block Markdown, `::tag[TBD]`, `::tag[TODO]` and `::tag[DONE]` create inline
   editor nodes with lowercase values. Code spans and fenced blocks retain literal text.
 - `{kind:"replaceDrawio",nodeId,attachmentId,attachmentVersion,modelBase64,modelSha256,pngBase64}`

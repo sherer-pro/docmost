@@ -1,5 +1,5 @@
 {
-  "version": 55,
+  "version": 56,
   "anchors": [
     "assistant",
     "retrieval",
@@ -25,6 +25,11 @@
       "id": "inbound-mcp-diagram-and-table-insertion",
       "key": "scenario.inboundMcp.steps.step12",
       "needles": ["appendDrawio", "appendBlock", "insertBlock", "replaceBlock"]
+    },
+    {
+      "id": "inbound-mcp-positioned-diagrams",
+      "key": "scenario.inboundMcp.steps.step15",
+      "needles": ["insertDrawio", "moveDrawio", "anchorNodeId", "attachmentId", "attachmentVersion"]
     },
     {
       "id": "inbound-mcp-page-publication",
@@ -529,6 +534,7 @@
     "scenario.inboundMcp.steps.step11",
     "scenario.inboundMcp.steps.step12",
     "scenario.inboundMcp.steps.step13",
-    "scenario.inboundMcp.steps.step14"
+    "scenario.inboundMcp.steps.step14",
+    "scenario.inboundMcp.steps.step15"
   ]
 }

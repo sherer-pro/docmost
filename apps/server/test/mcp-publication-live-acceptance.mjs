@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DOMParser } from '@xmldom/xmldom';
+import { chromium, expect } from '../../client/e2e/database/api-context.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const cells =
@@ -40,13 +41,14 @@ export async function runMcpPublicationAcceptance({
   test,
   output,
   createKey,
+  baseURL,
 }) {
   const read = (name, args) => success(writer, name, args);
-  const readJson = async (name, args, field) => {
+  const readJson = async (name, args, field, key = writer) => {
     let json = '',
       cursor;
     do {
-      const part = await read(name, { ...args, ...(cursor && { cursor }) });
+      const part = await success(key, name, { ...args, ...(cursor && { cursor }) });
       if (name === 'getNode' && part.node) return part.node;
       assert.equal(typeof part[field], 'string');
       json += part[field];
@@ -55,13 +57,13 @@ export async function runMcpPublicationAcceptance({
     } while (cursor);
     return JSON.parse(json);
   };
-  const readFile = async (attachmentId) => {
+  const readFile = async (attachmentId, key = writer) => {
     let cursor,
       offset = 0,
       version;
     const chunks = [];
     do {
-      const part = await read('getAttachmentFileChunk', {
+      const part = await success(key, 'getAttachmentFileChunk', {
         attachmentId,
         ...(cursor && { cursor }),
       });
@@ -76,6 +78,182 @@ export async function runMcpPublicationAcceptance({
     } while (cursor);
     return { version, bytes: Buffer.concat(chunks) };
   };
+  await test('MCP positions native Draw.io blocks without changing their files or adjacent content', async () => {
+    const diagramWriter = await createKey(editor, [
+      'page.content.write', 'page.image.upload', 'page.outline.read', 'page.node.read',
+      'page.attachments.file.read',
+    ]);
+    const read = (tool, args) => success(diagramWriter, tool, args);
+    const attachmentFile = (id) => readFile(id, diagramWriter);
+    const page = await api(editor, '/pages', 'POST', {
+      spaceId: space.id, parentPageId: parent.id, title: 'Positioned diagrams',
+    });
+    const target = { pageId: page.id };
+    const block = (type, text, attrs = {}, marks = []) => ({
+      type, attrs: { id: randomUUID(), ...attrs },
+      content: [{ type: 'text', text, ...(marks.length ? { marks } : {}) }],
+    });
+    const comment = await api(editor, '/comments/actions/create', 'POST', {
+      ...target, type: 'inline', content: JSON.stringify({
+        type: 'doc', content: [block('paragraph', 'Preserve this discussion')],
+      }),
+    });
+    const heading = block('heading', 'Goods path', { level: 2 });
+    const handoff = block('paragraph', 'Apartment handoff', {}, [
+      { type: 'link', attrs: { href: 'https://example.test/handoff' } },
+      { type: 'comment', attrs: { commentId: comment.id } },
+    ]);
+    const collection = block('paragraph', 'Collect the order');
+    const nested = block('paragraph', 'Nested anchor');
+    const closing = block('paragraph', 'Closing');
+    const put = (content) => api(editor, '/pages/actions/update', 'POST', {
+      ...target, operation: 'replace', format: 'json', content: { type: 'doc', content },
+    });
+    await put([heading, handoff, collection, { type: 'blockquote', content: [nested] }, closing]);
+
+    const positionedModel = Buffer.from(model.toString().replace(/<!--[\s\S]*?-->/, ''));
+    const file = { modelBase64: positionedModel.toString('base64'), modelSha256: sha(positionedModel), pngBase64 };
+    const insert = (anchorNodeId, position) => ({ kind: 'insertDrawio', anchorNodeId, position, ...file });
+    const plan = (edit, key = diagramWriter) => prepare(key, 'editPageContent', target, { edit });
+    const outline = () => read('getOutline', target);
+    const revision = async () => (await read('editPageContent', { ...target, mode: 'inspect' })).revision;
+    const readNode = (nodeId) => readJson('getNode', { ...target, nodeId }, 'nodeJsonChunk', diagramWriter);
+    const document = async () => (await api(editor, `/pages/info?pageId=${page.id}`)).content.content;
+    const attachmentRows = () => sql`select id from attachments where page_id=${page.id} order by id`;
+    const versionRows = () => sql`select node_id, attachment_id from diagram_versions where page_id=${page.id} order by node_id, attachment_id`;
+    const reject = async (args, code, key = diagramWriter) => {
+      const result = await call(key, 'editPageContent', args);
+      assert.equal(result.isError, true);
+      if (code) assert.equal(result.structuredContent.code, code);
+    };
+    const browser = process.argv.includes('--api-only') ? null : await chromium.launch();
+    try {
+      let tab, editorBody;
+      const url = `/s/${space.slug}/p/${page.slugId}`;
+      if (browser) {
+        const context = await browser.newContext({ baseURL, storageState: await editor.api.storageState() });
+        tab = await context.newPage();
+        await tab.route((url) => url.searchParams.get('proto') === 'json' && url.searchParams.get('embed') === '1',
+          (route) => route.fulfill({ contentType: 'text/html', body: `<ul></ul><script>
+            window.addEventListener('message', (event) => {
+              if (event.source !== parent) return;
+              const { action, xml } = JSON.parse(event.data);
+              if (action !== 'load') return;
+              const parse = (input) => new DOMParser().parseFromString(input, 'application/xml');
+              const source = parse(xml);
+              const embedded = source.documentElement.getAttribute('content');
+              const model = embedded ? parse(embedded.startsWith('%') ? decodeURIComponent(embedded) : embedded) : source;
+              for (const sheet of model.querySelectorAll('mxfile > diagram')) {
+                const item = document.createElement('li');
+                item.textContent = sheet.getAttribute('name');
+                document.querySelector('ul').append(item);
+              }
+            });
+            parent.postMessage(JSON.stringify({ event: 'init' }), '*');
+          </script>` }));
+        await tab.goto(url);
+        editorBody = tab.locator('.tiptap.ProseMirror[contenteditable="true"]').filter({ hasText: 'Goods path' });
+        await expect(editorBody.getByText('Collect the order', { exact: true })).toBeVisible();
+      }
+      const assertOpenEditor = async (expectedIds) => {
+        if (!editorBody) return;
+        await expect.poll(() => editorBody.evaluate((editor) => Array.from(editor.children, (node) => {
+          const image = node.querySelector('img[src*="/attachments/files/"]');
+          return image ? new URL(image.src).pathname.split('/').at(-2) : node.textContent.trim();
+        }))).toEqual(expectedIds);
+      };
+
+      const initial = await outline();
+      assert.equal(initial.items.find(({ text }) => text === 'Goods path').id, heading.attrs.id);
+      const firstEdit = insert(heading.attrs.id, 'after');
+      for (const anchor of [randomUUID(), nested.attrs.id, '#0']) {
+        await reject({ ...target, mode: 'preview', operationId: randomUUID(), expectedRevision: await revision(), edit: insert(anchor, 'after') });
+      }
+      assert.equal((await attachmentRows()).length, 0);
+      const editOnly = await createKey(editor, ['page.content.write']);
+      const firstPlan = await plan(firstEdit);
+      await reject(firstPlan, 'MCP_HTTP_403', editOnly);
+      await reject({ ...firstPlan, previewHash: '0'.repeat(64) });
+      const firstReceipt = await read('editPageContent', firstPlan);
+      assert.deepEqual(await read('editPageContent', firstPlan), firstReceipt);
+      const firstId = firstReceipt.result.attachmentId;
+      await assertOpenEditor(['Goods path', firstId, 'Apartment handoff', 'Collect the order', 'Nested anchor', 'Closing']);
+
+      const secondEdit = insert(collection.attrs.id, 'before');
+      const staleInsert = await plan(secondEdit);
+      if (tab) {
+        const paragraph = editorBody.getByText('Closing', { exact: true });
+        await paragraph.click();
+        await tab.keyboard.press('End');
+        await tab.keyboard.insertText(' updated');
+        await expect.poll(revision).not.toBe(staleInsert.expectedRevision);
+      } else {
+        await read('editPageContent', await plan({ kind: 'editText', nodeId: closing.attrs.id, oldText: 'Closing', newText: 'Closing updated' }));
+      }
+      await reject(staleInsert, 'MCP_WRITE_STALE');
+      assert.equal((await recover(diagramWriter, 'editPageContent', target, staleInsert.operationId)).status, 'previewed');
+      assert.deepEqual(Array.from(await attachmentRows(), ({ id }) => id), [firstId]);
+      const secondReceipt = await read('editPageContent', await plan(secondEdit));
+      const secondId = secondReceipt.result.attachmentId;
+      await assertOpenEditor(['Goods path', firstId, 'Apartment handoff', secondId, 'Collect the order', 'Nested anchor', 'Closing updated']);
+
+      const before = await document();
+      const [first, second] = before.filter((node) => node.type === 'drawio');
+      const filesBefore = await Promise.all([attachmentFile(firstId), attachmentFile(secondId)]);
+      const historyBefore = await versionRows();
+      const move = {
+        kind: 'moveDrawio', anchorNodeId: collection.attrs.id, position: 'after',
+        attachmentId: firstId, attachmentVersion: filesBefore[0].version,
+      };
+      const rejectMove = async (edit, code) => reject({ ...target, mode: 'preview', operationId: randomUUID(), expectedRevision: await revision(), edit }, code);
+      await rejectMove({ ...move, attachmentVersion: '0'.repeat(64) }, 'MCP_SOURCE_CHANGED');
+      await rejectMove({ ...move, attachmentId: randomUUID() });
+      await rejectMove({ ...move, anchorNodeId: nested.attrs.id });
+
+      const movePlan = await plan(move, editOnly);
+      const movePreview = await success(editOnly, 'editPageContent', { ...movePlan, mode: 'preview', previewHash: undefined });
+      assert.deepEqual(movePreview.placement, { fromIndex: 1, toIndex: 4 });
+      const moveReceipt = await success(editOnly, 'editPageContent', movePlan);
+      assert.deepEqual(await success(editOnly, 'editPageContent', movePlan), moveReceipt);
+      await reject({ ...movePlan, edit: { ...move, position: 'before' } }, 'MCP_OPERATION_MISMATCH', editOnly);
+
+      const reordered = await document();
+      assert.deepEqual(reordered, [before[0], before[2], second, before[4], first, ...before.slice(5)]);
+      assert.deepEqual(await readNode(first.attrs.id), first);
+      assert.equal((await outline()).items.filter((node) => node.type === 'drawio').at(-1).id, first.attrs.id);
+      assert.deepEqual(await Promise.all([attachmentFile(firstId), attachmentFile(secondId)]), filesBefore);
+      assert.deepEqual(await versionRows(), historyBefore);
+      assert.equal((await attachmentRows()).length, 2);
+
+      const expectedOrder = ['Goods path', 'Apartment handoff', secondId, 'Collect the order', firstId, 'Nested anchor', 'Closing updated'];
+      await assertOpenEditor(expectedOrder);
+      if (tab) {
+        await tab.reload();
+        await assertOpenEditor(expectedOrder);
+        await editorBody.locator(`img[src*="${firstId}"]`).evaluate((image) => {
+          image.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+        });
+        const frame = tab.frameLocator('iframe.diagrams-iframe');
+        await expect(frame.getByRole('listitem')).toHaveText(['First', 'Second']);
+        await tab.screenshot({ path: path.join(output, 'mcp-positioned-drawio-editor.png') });
+        await tab.close();
+      }
+
+      const withoutId = { ...second, attrs: { ...second.attrs, id: undefined } };
+      await put(reordered.map((node) => node.attrs?.id === second.attrs.id ? withoutId : node));
+      assert.equal((await readNode('#2')).attrs.id ?? null, null);
+      const beforeLegacyMove = await document();
+      await success(editOnly, 'editPageContent', await plan({
+        ...move, anchorNodeId: heading.attrs.id, position: 'before', attachmentId: secondId, attachmentVersion: filesBefore[1].version,
+      }, editOnly));
+      assert.deepEqual(await document(), [beforeLegacyMove[2], ...beforeLegacyMove.slice(0, 2), ...beforeLegacyMove.slice(3)]);
+      assert.deepEqual(await versionRows(), historyBefore);
+      assert.deepEqual(await Promise.all([attachmentFile(firstId), attachmentFile(secondId)]), filesBefore);
+    } finally {
+      await browser?.close();
+    }
+  });
+
   let pageId;
   await test('MCP creates document fields atomically and reads them back with the same space key', async () => {
     const target = { parentPageId: parent.id };

@@ -104,9 +104,9 @@ export class McpController {
         const name = call.params.name;
         const args = call.params.arguments ?? {};
         const editKind = (args.edit as { kind?: unknown } | undefined)?.kind;
-        const writesDrawio = name === 'editPageContent' &&
-          (editKind === 'replaceDrawio' || editKind === 'appendDrawio');
-        if (writesDrawio)
+        const uploadsDrawio = name === 'editPageContent' &&
+          (editKind === 'replaceDrawio' || editKind === 'appendDrawio' || editKind === 'insertDrawio');
+        if (uploadsDrawio)
           await this.toolPolicy.assertMcpToolAllowed(
             principal,
             'uploadPageImage',
@@ -145,7 +145,7 @@ export class McpController {
                 );
               }
               await this.toolPolicy.assertMcpToolAllowed(live.mcpScope, name);
-              if (writesDrawio)
+              if (uploadsDrawio)
                 await this.toolPolicy.assertMcpToolAllowed(
                   live.mcpScope,
                   'uploadPageImage',

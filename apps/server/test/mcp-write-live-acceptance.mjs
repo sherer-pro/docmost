@@ -153,10 +153,16 @@ export async function runMcpWriteAcceptance({
         ).isError,
         true,
       );
-      const names = (await rpc(writer, 'tools/list')).tools.map(
+      const tools = (await rpc(writer, 'tools/list')).tools;
+      const names = tools.map(
         ({ name }) => name,
       );
       assert(WRITE_TOOLS.every((tool) => names.includes(tool)));
+      const kinds = tools.find(({ name }) => name === 'editPageContent')
+        .inputSchema.properties.edit.oneOf.map(({ properties }) => properties.kind.const);
+      for (const kind of ['appendDrawio', 'replaceDrawio', 'insertDrawio', 'moveDrawio']) {
+        assert(kinds.includes(kind), `Missing editPageContent operation ${kind}`);
+      }
       assert.equal(
         (
           await call(writer, 'createPage', {
@@ -467,6 +473,7 @@ export async function runMcpWriteAcceptance({
       test,
       output,
       createKey,
+      baseURL,
     });
     await test('MCP checks current page ACL, administrator policy and revocation on writes', async () => {
       const edit = await prepare(writer, 'updatePageTitle', target, {

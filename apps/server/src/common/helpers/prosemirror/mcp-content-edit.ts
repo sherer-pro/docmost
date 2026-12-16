@@ -4,6 +4,10 @@ import {
   assertUniqueNodeIds,
   type ProseMirrorJson,
 } from './ai-page-operation';
+import { findDiagramNode } from './diagram-node';
+
+type DrawioAnchor = { anchorNodeId: string; position: 'before' | 'after' };
+type DrawioPatch = { fromIndex?: number; toIndex: number };
 
 export type McpContentEdit =
   | { kind: 'editText'; nodeId: string; oldText: string; newText: string }
@@ -15,6 +19,8 @@ export type McpContentEdit =
       node: ProseMirrorJson;
     }
   | { kind: 'deleteBlock'; nodeId: string }
+  | ({ kind: 'insertDrawio'; node: ProseMirrorJson } & DrawioAnchor)
+  | ({ kind: 'moveDrawio'; attachmentId: string } & DrawioAnchor)
   | {
       kind: 'replaceDrawio';
       nodeId: string;
@@ -64,12 +70,72 @@ function anchorConflict(): never {
   });
 }
 
+function matchesDrawioAttachment(node: ProseMirrorJson, attachmentId: string) {
+  const src = node.attrs?.src;
+  return (
+    node.type === 'drawio' &&
+    node.attrs?.attachmentId === attachmentId &&
+    typeof src === 'string' &&
+    /^\/(?:api\/)?(?:attachments\/files|files)\/([0-9a-f-]{36})\//i.exec(src)?.[1] === attachmentId
+  );
+}
+
+function positionDrawio(
+  next: ProseMirrorJson,
+  edit: Extract<McpContentEdit, DrawioAnchor>,
+) {
+  const blocks = next.content!;
+  if (!edit.anchorNodeId || /^#\d+$/.test(edit.anchorNodeId)) {
+    throw new BadRequestException('Supply a stable anchorNodeId from getOutline');
+  }
+  const [anchorIndex, ...nestedPath] = resolveNodePath(next, edit.anchorNodeId);
+  const anchor = blocks[anchorIndex];
+  if (
+    nestedPath.length > 0 ||
+    anchor?.attrs?.id !== edit.anchorNodeId ||
+    !['heading', 'paragraph'].includes(anchor.type ?? '')
+  ) {
+    throw new ConflictException('Select a top-level heading or paragraph by its stable ID');
+  }
+  let toIndex = anchorIndex + Number(edit.position === 'after');
+  if (edit.kind === 'insertDrawio') {
+    blocks.splice(toIndex, 0, edit.node);
+    return { next, before: null, after: edit.node, drawioPatch: { toIndex } };
+  }
+
+  const diagram = findDiagramNode(next, 'attachmentId', edit.attachmentId);
+  const fromIndex = diagram ? blocks.indexOf(diagram) : -1;
+  if (!diagram || fromIndex < 0 || !matchesDrawioAttachment(diagram, edit.attachmentId)) {
+    throw new ConflictException('Select an active top-level Draw.io attachment on this page');
+  }
+  if (fromIndex < toIndex) toIndex -= 1;
+  blocks.splice(fromIndex, 1);
+  blocks.splice(toIndex, 0, diagram);
+  return { next, before: diagram, after: diagram, drawioPatch: { fromIndex, toIndex } };
+}
+
+function resolveNodePath(document: ProseMirrorJson, nodeId: string): number[] {
+  try {
+    return getAiPageNodePath(document, nodeId);
+  } catch {
+    throw new ConflictException('The selected node is missing or ambiguous');
+  }
+}
+
 export function applyMcpContentEdit(
   document: ProseMirrorJson,
   edit: McpContentEdit,
-) {
+): {
+  next: ProseMirrorJson;
+  before: ProseMirrorJson | null;
+  after: ProseMirrorJson | null;
+  drawioPatch?: DrawioPatch;
+} {
   const next = structuredClone(document);
   next.content ??= [];
+  if (edit.kind === 'insertDrawio' || edit.kind === 'moveDrawio') {
+    return positionDrawio(next, edit);
+  }
   if (
     'node' in edit &&
     (edit.kind === 'appendBlock' || edit.kind === 'appendImage' || edit.kind === 'appendDrawio')
@@ -81,12 +147,7 @@ export function applyMcpContentEdit(
   if (!('nodeId' in edit))
     throw new BadRequestException('Invalid content edit');
 
-  let path: number[];
-  try {
-    path = getAiPageNodePath(next, edit.nodeId);
-  } catch {
-    throw new ConflictException('The selected node is missing or ambiguous');
-  }
+  const path = resolveNodePath(next, edit.nodeId);
   const parent = path.slice(0, -1).reduce((node, index) => {
     const child = node.content![index];
     if (
@@ -102,18 +163,7 @@ export function applyMcpContentEdit(
   const before = structuredClone(target);
 
   if (edit.kind === 'replaceDrawio') {
-    const src = target.attrs?.src;
-    const referencedId =
-      typeof src === 'string'
-        ? /^\/(?:api\/)?(?:attachments\/files|files)\/([0-9a-f-]{36})\//i.exec(
-            src,
-          )?.[1]
-        : undefined;
-    if (
-      target.type !== 'drawio' ||
-      target.attrs?.attachmentId !== edit.attachmentId ||
-      referencedId !== edit.attachmentId
-    ) {
+    if (!matchesDrawioAttachment(target, edit.attachmentId)) {
       throw new ConflictException('The selected Draw.io attachment changed');
     }
     if (target.marks?.some((mark) => mark.type === 'comment')) anchorConflict();

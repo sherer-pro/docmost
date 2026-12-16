@@ -23,6 +23,7 @@ export type DiagramVersionCommand = {
 };
 
 export type McpContentCommand = {
+  moveDrawioSource?: DrawioSource;
   diagram?: {
     source?: DrawioSource;
     attachmentId: string;

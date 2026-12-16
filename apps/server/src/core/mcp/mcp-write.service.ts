@@ -54,7 +54,11 @@ import {
 } from '../../common/helpers/prosemirror/mcp-content-edit';
 import { PAGE_TREE_LOCK_NAMESPACE } from '../../common/config/page-tree.constants';
 import { EnvironmentService } from '../../integrations/environment/environment.service';
-import { DrawioSourceService } from '../../collaboration/services/drawio-source.service';
+import { StorageService } from '../../integrations/storage/storage.service';
+import {
+  DrawioSourceService,
+  type DrawioSource,
+} from '../../collaboration/services/drawio-source.service';
 import type { McpContentCommand } from '../../collaboration/collaboration-document.port';
 import { DRAWIO_FILE_NAME, makeDrawioSvg } from './mcp-drawio';
 import { QueueOutboxService } from '../../integrations/queue/outbox/queue-outbox.service';
@@ -95,6 +99,7 @@ type ImagePlan = {
 };
 type Plan = {
   diagram?: { command: NonNullable<McpContentCommand['diagram']>; svg: Buffer };
+  moveDrawioSource?: DrawioSource;
   preview: Record<string, unknown>;
   content?: ContentPlan;
   image?: ImagePlan;
@@ -122,6 +127,7 @@ export class McpWriteService {
     private readonly environment: EnvironmentService,
     private readonly outbox: QueueOutboxService,
     private readonly drawioSource: DrawioSourceService,
+    private readonly storage: StorageService,
   ) {}
 
   async execute(
@@ -226,6 +232,21 @@ export class McpWriteService {
       return preview;
     }
     if (tool === 'editPageContent') {
+      if (input.edit?.kind === 'insertDrawio' || input.edit?.kind === 'moveDrawio') {
+        // Serialize retries with cleanup after a definitive collaboration rejection.
+        return this.db.transaction().execute(async (trx) => {
+          const lock = `mcp-position-drawio:${keyId}:${binding.operationId}`;
+          const { rows } = await sql<{ locked: boolean }>`
+            select pg_try_advisory_xact_lock(hashtextextended(${lock}, 0)) as locked
+          `.execute(trx);
+          if (!rows[0].locked) {
+            throw new ServiceUnavailableException(
+              'The edit is pending. Check status or retry the same operation.',
+            );
+          }
+          return this.commitContent(input, target, context, existing!);
+        });
+      }
       return this.commitContent(input, target, context, existing!);
     }
     const outcome = await this.db.transaction().execute(async (trx) => {
@@ -498,17 +519,25 @@ export class McpWriteService {
     const rawEdit = input.edit!;
     let edit: McpContentEdit;
     let diagram: Plan['diagram'];
+    let moveDrawioSource: DrawioSource | undefined;
     let previewEdit: Record<string, unknown> = rawEdit;
-    if (rawEdit.kind === 'replaceDrawio' || rawEdit.kind === 'appendDrawio') {
-      const source = rawEdit.kind === 'replaceDrawio'
-        ? {
-            pageId: page.id,
-            spaceId: page.spaceId,
-            workspaceId: page.workspaceId,
-            attachmentId: rawEdit.attachmentId,
-            attachmentVersion: rawEdit.attachmentVersion,
-          }
-        : undefined;
+    const source = rawEdit.kind === 'replaceDrawio' || rawEdit.kind === 'moveDrawio'
+      ? {
+          pageId: page.id,
+          spaceId: page.spaceId,
+          workspaceId: page.workspaceId,
+          attachmentId: rawEdit.attachmentId,
+          attachmentVersion: rawEdit.attachmentVersion,
+        }
+      : undefined;
+    if (rawEdit.kind === 'moveDrawio') {
+      moveDrawioSource = source;
+      const { anchorNodeId, position, attachmentId } = rawEdit;
+      edit = { kind: 'moveDrawio', anchorNodeId, position, attachmentId };
+    } else if (
+      rawEdit.kind === 'replaceDrawio' || rawEdit.kind === 'appendDrawio' ||
+      rawEdit.kind === 'insertDrawio'
+    ) {
       if (source) await this.drawioSource.check(source);
       const { svg, modelBytes, sheets, svgSha256 } = makeDrawioSvg(rawEdit);
       if (svg.length > bytes(this.environment.getFileUploadSizeLimit()))
@@ -529,19 +558,25 @@ export class McpWriteService {
         svg,
       };
       const src = this.attachmentUrl(id, DRAWIO_FILE_NAME);
-      edit = rawEdit.kind === 'appendDrawio'
-        ? {
-            kind: 'appendDrawio',
-            node: { type: 'drawio', attrs: { id, attachmentId: id, src, size: svg.length } },
-          }
-        : {
-            kind: 'replaceDrawio',
-            nodeId: rawEdit.nodeId,
-            attachmentId: rawEdit.attachmentId,
-            replacementId: id,
-            src,
-            size: svg.length,
-          };
+      const node = { type: 'drawio', attrs: { id, attachmentId: id, src, size: svg.length } };
+      if (rawEdit.kind === 'replaceDrawio') {
+        edit = {
+          kind: 'replaceDrawio',
+          nodeId: rawEdit.nodeId,
+          attachmentId: rawEdit.attachmentId,
+          replacementId: id,
+          src,
+          size: svg.length,
+        };
+      } else if (rawEdit.kind === 'insertDrawio') {
+        const { anchorNodeId, position } = rawEdit;
+        const normalizedNode = prosemirrorNodeToYJson(
+          strictJsonToNode({ type: 'doc', content: [node] }),
+        ).content![0];
+        edit = { kind: 'insertDrawio', anchorNodeId, position, node: normalizedNode };
+      } else {
+        edit = { kind: 'appendDrawio', node };
+      }
       previewEdit = {
         kind: rawEdit.kind,
         ...(rawEdit.kind === 'replaceDrawio'
@@ -551,6 +586,9 @@ export class McpWriteService {
               attachmentVersion: rawEdit.attachmentVersion,
             }
           : { attachmentId: id }),
+        ...(rawEdit.kind === 'insertDrawio' && {
+          anchorNodeId: rawEdit.anchorNodeId, position: rawEdit.position,
+        }),
         modelSha256: rawEdit.modelSha256,
         modelBytes,
         sheets,
@@ -597,12 +635,13 @@ export class McpWriteService {
     } else {
       edit = rawEdit;
     }
-    const { next, before, after } = applyMcpContentEdit(document, edit);
+    const { next, before, after, drawioPatch } = applyMcpContentEdit(document, edit);
+    if (moveDrawioSource) await this.drawioSource.check(moveDrawioSource);
     let normalized: ProseMirrorJson;
     try {
       const node = strictJsonToNode(next as any);
       node.check();
-      normalized = prosemirrorNodeToYJson(node);
+      normalized = drawioPatch ? next : prosemirrorNodeToYJson(node);
     } catch {
       throw new BadRequestException(
         'The content edit does not fit the document schema',
@@ -615,12 +654,14 @@ export class McpWriteService {
       preview: {
         target: target.state,
         edit: previewEdit,
+        ...(drawioPatch && { placement: drawioPatch }),
         before,
         after,
         afterHash,
       },
       content: { edit, afterHash },
       diagram,
+      moveDrawioSource,
     };
   }
 
@@ -686,39 +727,43 @@ export class McpWriteService {
       if (current?.result) return this.status(current);
       throw error;
     }
-    await this.db.transaction().execute(async (trx) => {
-      const current = await this.findReceipt(
-        receipt.keyId,
-        receipt.operationId,
-        trx,
-      );
-      if (!current || current.previewHash !== receipt.previewHash)
-        this.operationMismatch();
-      if (current.startedAt || current.result) return;
-      if (plan.diagram)
-        await this.attachments.uploadToDrive(
-          plan.diagram.command.filePath,
-          plan.diagram.svg,
-        );
-      await trx
-        .updateTable('mcpWriteOperations')
-        .set({ startedAt: new Date() })
-        .where('keyId', '=', receipt.keyId)
-        .where('operationId', '=', receipt.operationId)
-        .execute();
-    });
-    const user = await context.reauthorize();
-    const liveTarget = await this.loadTarget('editPageContent', input, {
-      ...context,
-      user,
-    });
-    const { edit, afterHash } = plan.content!;
+    let startedPositionedEdit = false;
+    let stagedFilePath: string | undefined;
     try {
+      await this.db.transaction().execute(async (trx) => {
+        const current = await this.findReceipt(
+          receipt.keyId,
+          receipt.operationId,
+          trx,
+        );
+        if (!current || current.previewHash !== receipt.previewHash)
+          this.operationMismatch();
+        if (current.startedAt || current.result) return;
+        startedPositionedEdit = input.edit?.kind === 'insertDrawio' || input.edit?.kind === 'moveDrawio';
+        if (plan.diagram) {
+          const { filePath } = plan.diagram.command;
+          if (input.edit?.kind === 'insertDrawio') stagedFilePath = filePath;
+          await this.attachments.uploadToDrive(filePath, plan.diagram.svg);
+        }
+        await trx
+          .updateTable('mcpWriteOperations')
+          .set({ startedAt: new Date() })
+          .where('keyId', '=', receipt.keyId)
+          .where('operationId', '=', receipt.operationId)
+          .execute();
+      });
+      const user = await context.reauthorize();
+      const liveTarget = await this.loadTarget('editPageContent', input, {
+        ...context,
+        user,
+      });
+      const { edit, afterHash } = plan.content!;
       await this.collaboration.applyMcpContentEdit(
         `page.${liveTarget.page!.id}`,
         {
           edit,
           diagram: plan.diagram?.command,
+          moveDrawioSource: plan.moveDrawioSource,
           afterHash,
           baseHash: receipt.expectedRevision,
           keyId: receipt.keyId,
@@ -733,6 +778,19 @@ export class McpWriteService {
         receipt.operationId,
       );
       if (current?.result) return this.status(current);
+      if (
+        startedPositionedEdit &&
+        (error instanceof ConflictException || error instanceof BadRequestException ||
+          error instanceof ForbiddenException || error instanceof NotFoundException)
+      ) {
+        // A definitive rejection did not mutate the document. Ambiguous delivery stays retryable.
+        if (stagedFilePath) await this.storage.delete(stagedFilePath);
+        await this.db.updateTable('mcpWriteOperations')
+          .set({ startedAt: null })
+          .where('keyId', '=', receipt.keyId)
+          .where('operationId', '=', receipt.operationId)
+          .execute();
+      }
       throw error;
     }
     const current = await this.findReceipt(receipt.keyId, receipt.operationId);

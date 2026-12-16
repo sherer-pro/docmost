@@ -49,7 +49,7 @@ const definitions = {
   editPageContent: {
     capability: 'page.content.write',
     description:
-      'Edit a text run or Markdown block, including native inline tags and pipe tables, or append an attached image. appendDrawio adds an independent editable diagram at the end of the page. Both Draw.io edits require image upload permission, an uncompressed UTF-8 mxfile, its SHA-256 and a matching first-sheet PNG. replaceDrawio also requires the active node ID, attachment ID and attachment version.',
+      'Edit a text run or Markdown block, including native inline tags and pipe tables, append an attached image, or edit a native Draw.io diagram. appendDrawio adds a diagram at the end. insertDrawio inserts before or after a top-level heading or paragraph with a stable anchorNodeId from getOutline. moveDrawio uses the same anchor and position plus the active attachmentId and attachmentVersion from getNode and getAttachmentFileChunk. Moving a diagram keeps its file and history. appendDrawio, insertDrawio and replaceDrawio require image upload permission, an uncompressed UTF-8 mxfile, its SHA-256 and a matching first-sheet PNG. replaceDrawio also requires the active node ID, attachment ID and attachment version.',
     target: { pageId: uuid },
     payload: {
       edit: {
@@ -73,6 +73,17 @@ const definitions = {
           editSchema('appendBlock', { markdown: string(4096) }),
           editSchema('appendImage', { attachmentId: uuid, alt: string(250) }),
           editSchema('appendDrawio', drawioPayload),
+          editSchema('insertDrawio', {
+            anchorNodeId: string(128),
+            position: { enum: ['before', 'after'] },
+            ...drawioPayload,
+          }),
+          editSchema('moveDrawio', {
+            anchorNodeId: string(128),
+            position: { enum: ['before', 'after'] },
+            attachmentId: uuid,
+            attachmentVersion: hash,
+          }),
           editSchema('replaceDrawio', {
             nodeId: string(128),
             attachmentId: uuid,
@@ -277,8 +288,16 @@ type Edit =
     }
   | { kind: 'deleteBlock'; nodeId: string }
   | { kind: 'appendBlock'; markdown: string }
+  | {
+      kind: 'moveDrawio';
+      anchorNodeId: string;
+      position: 'before' | 'after';
+      attachmentId: string;
+      attachmentVersion: string;
+    }
   | ((
       | { kind: 'appendDrawio' }
+      | { kind: 'insertDrawio'; anchorNodeId: string; position: 'before' | 'after' }
       | {
           kind: 'replaceDrawio';
           nodeId: string;
