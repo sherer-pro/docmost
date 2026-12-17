@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 56 -->
+<!-- ai-admin-guide-contract-version: 57 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1187,12 +1187,18 @@ the key or lease identity.
 
 ### Recovery and diagnostics
 
-- PostgreSQL is authoritative for AI runs. The lifecycle reconciler delivers
-  missing deterministic BullMQ jobs, fails undeliverable queued runs after five
-  minutes, and terminalizes a running attempt after twelve minutes without a
-  heartbeat. A stale attempt with a recorded cancellation request becomes
-  `cancelled`; every other stale attempt fails with `worker_lost`. The
-  reconciler never repeats a stale provider call automatically.
+- PostgreSQL is authoritative for AI runs. After persistence, the dedicated
+  producer spends at most two seconds per BullMQ delivery or removal attempt.
+  It does not buffer commands offline. The worker keeps its own retry policy.
+  If a send returns `queued`, restore Redis and follow the same run ID.
+  The reconciler checks every 15 seconds and retries missing deterministic jobs
+  for chat, editor actions, titles and chat file extraction.
+- An undeliverable chat run can fail with `queue_unavailable` after five
+  minutes. After twelve minutes without a heartbeat, a running chat attempt
+  with a cancellation request becomes `cancelled`. Otherwise it fails with
+  `worker_lost`. The final update rechecks the expected state and cutoff for
+  chat and auxiliary runs, including fallback titles. A concurrent claim or
+  heartbeat renewal wins over a stale scan. No stale provider call is replayed.
 - Private chat file uploads hold a conversation-scoped PostgreSQL advisory lock
   across the storage write. Repeating the same multipart request and
   `Idempotency-Key` after a process failure resumes the reserved batch and its

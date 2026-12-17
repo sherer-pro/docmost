@@ -660,18 +660,26 @@ test("bounded agent mode lifecycle, concurrency, recovery, policies, limits and 
     })).payload;
     const redisRevision = await contextRevision(admin, redisConversation.id);
     await setProxy("redis", false);
-    const redisSent = (await api<any>(admin, "POST", `/api/ai/conversations/${redisConversation.id}/messages`, {
-      content: "AGENT_AUDIT:redis-recovery",
-      clientRequestId: randomUUID(),
-      contextRevision: redisRevision,
-      documentSnapshot: "redis recovery",
-      snapshotHash: createHash("sha256").update("redis recovery").digest("hex"),
-      documentHeadings: [],
-      useSpaceSearch: false,
-    })).payload;
-    expect(redisSent.run.status).toBe("queued");
-    await setProxy("redis", true);
-    const redisRecovered = await waitRun(admin, redisSent.run.id, ["completed"], 120_000);
+    const sentAt = Date.now();
+    let redisRunId: string;
+    try {
+      const redisSent = (await api<any>(admin, "POST", `/api/ai/conversations/${redisConversation.id}/messages`, {
+        content: "AGENT_AUDIT:redis-recovery",
+        clientRequestId: randomUUID(),
+        contextRevision: redisRevision,
+        documentSnapshot: "redis recovery",
+        snapshotHash: createHash("sha256").update("redis recovery").digest("hex"),
+        documentHeadings: [],
+        useSpaceSearch: false,
+      })).payload;
+      expect(redisSent.run.status).toBe("queued");
+      redisRunId = redisSent.run.id;
+      // The producer gets two seconds, with room for authentication and SQL.
+      expect(Date.now() - sentAt).toBeLessThan(5_000);
+    } finally {
+      await setProxy("redis", true);
+    }
+    const redisRecovered = await waitRun(admin, redisRunId, ["completed"], 120_000);
     expect(redisRecovered.status).toBe("completed");
 
     const postgresFault = await startRun(admin, page.id, "postgres-fault");

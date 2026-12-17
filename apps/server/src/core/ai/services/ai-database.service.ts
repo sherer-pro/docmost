@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import { validate as isUuid } from 'uuid';
 import {
   AI_DATABASE_LIMITS,
@@ -270,7 +271,7 @@ export class AiDatabaseService {
       .select('value')
       .where('databaseId', '=', input.databaseId)
       .where('workspaceId', '=', input.workspaceId)
-      .where('pageId', 'in', input.readablePageIds)
+      .where('pageId', '=', anyUuid(input.readablePageIds))
       .where(
         'propertyId',
         'in',

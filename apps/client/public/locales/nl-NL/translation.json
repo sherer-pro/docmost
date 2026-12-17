@@ -1894,6 +1894,10 @@
             "signal": "503 Dienst niet beschikbaar",
             "action": "Herstel eerst Redis, de provider of het externe doel. Toegang mislukt gesloten wanneer Redis de grenzen niet kan beschermen. Controleer bij rediss:// de ACL-gebruiker, procentgecodeerde inloggegevens en de vertrouwde certificaathostnaam; laat TLS-verificatie ingeschakeld."
           },
+          "aiQueue": {
+            "signal": "queued / queue_unavailable / worker_lost",
+            "action": "Herstel bij queued de verbinding met Redis zonder het bericht opnieuw te verzenden. Docmost wacht maximaal 2 seconden en probeert de taak opnieuw af te leveren. Na 5 minuten kan queue_unavailable verschijnen. Controleer bij worker_lost de worker en het laatste teken van activiteit (12 minuten)."
+          },
           "leaseLost": {
             "signal": "Redis huurcontract verloren",
             "action": "Behandel het actieve verzoek als afgebroken, controleer de stabiliteit van de Redis en de eigendomsafscheiding en probeer het vervolgens opnieuw idempotent."

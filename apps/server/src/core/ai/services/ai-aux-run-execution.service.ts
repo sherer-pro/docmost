@@ -14,6 +14,7 @@ import {
 } from '../utils/ai-title.util';
 import { AiContentPolicyService } from '../../ai-content-policy/ai-content-policy.service';
 import { AiSourceAccessChangedError } from './ai-source-access.service';
+import { AiRunRecovery, aiRunStateGuard } from './ai-run-recovery';
 
 class AiAuxRunCancelledError extends Error {}
 
@@ -63,12 +64,12 @@ export class AiAuxRunExecutionService {
     await this.executeConversationTitle(run);
   }
 
-  async recover(runId: string, errorCode: string): Promise<void> {
+  async recover(runId: string, recovery: AiRunRecovery): Promise<void> {
     const run = await this.db
       .selectFrom('aiAuxRuns')
       .selectAll()
       .where('id', '=', runId)
-      .where('status', 'in', ['queued', 'running'])
+      .where(aiRunStateGuard(recovery))
       .executeTakeFirst();
     if (!run) return;
     if (run.kind === 'conversation_title') {
@@ -80,10 +81,11 @@ export class AiAuxRunExecutionService {
           inputTokens: 0,
           outputTokens: 0,
         },
+        recovery,
       );
       return;
     }
-    await this.fail(run, errorCode);
+    await this.fail(run, recovery.reason, '', recovery);
   }
 
   private async executeEditorAction(run: AiAuxRun): Promise<void> {
@@ -313,6 +315,7 @@ export class AiAuxRunExecutionService {
     title: string,
     fallback: boolean,
     usage: { inputTokens: number; outputTokens: number },
+    recovery?: AiRunRecovery,
   ): Promise<void> {
     const now = new Date();
     const result = await this.db.transaction().execute(async (trx) => {
@@ -329,7 +332,7 @@ export class AiAuxRunExecutionService {
           updatedAt: now,
         })
         .where('id', '=', run.id)
-        .where('status', 'in', ['queued', 'running'])
+        .where(aiRunStateGuard(recovery))
         .returningAll()
         .executeTakeFirst();
       if (!completed || !run.conversationId) {
@@ -414,7 +417,11 @@ export class AiAuxRunExecutionService {
     return !row || row.status === 'cancelled' || Boolean(row.cancelRequestedAt);
   }
 
-  private async cancel(run: AiAuxRun, content: string): Promise<void> {
+  private async cancel(
+    run: AiAuxRun,
+    content: string,
+    recovery?: AiRunRecovery,
+  ): Promise<void> {
     const now = new Date();
     const cancelled = await this.db
       .updateTable('aiAuxRuns')
@@ -426,7 +433,7 @@ export class AiAuxRunExecutionService {
         updatedAt: now,
       })
       .where('id', '=', run.id)
-      .where('status', '=', 'running')
+      .where(aiRunStateGuard(recovery))
       .returningAll()
       .executeTakeFirst();
     if (cancelled) this.events.emitEditorStatus(cancelled, 'cancelled');
@@ -436,6 +443,7 @@ export class AiAuxRunExecutionService {
     run: AiAuxRun,
     errorCode: string,
     content = '',
+    recovery?: AiRunRecovery,
   ): Promise<void> {
     if (errorCode === 'source_access_changed') {
       content = '';
@@ -452,14 +460,14 @@ export class AiAuxRunExecutionService {
         updatedAt: now,
       })
       .where('id', '=', run.id)
-      .where('status', 'in', ['queued', 'running'])
+      .where(aiRunStateGuard(recovery))
       .where('cancelRequestedAt', 'is', null)
       .returningAll()
       .executeTakeFirst();
     if (failed) {
       this.events.emitEditorStatus(failed, 'failed', errorCode);
     } else if (await this.isCancelled(run.id)) {
-      await this.cancel(run, content);
+      await this.cancel(run, content, recovery);
     }
   }
 

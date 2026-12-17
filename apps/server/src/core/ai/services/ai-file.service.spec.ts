@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import * as JSZip from 'jszip';
+import { AiQueueProducer } from './ai-queue-producer';
 import { AiFileService } from './ai-file.service';
 
 jest.mock('./ai-conversation.service', () => ({
@@ -101,7 +102,7 @@ describe('AiFileService upload recovery', () => {
     const metrics = { observeFileLifecycle: jest.fn() };
     const service = new AiFileService(
       db as any,
-      queue as any,
+      new AiQueueProducer(queue as any),
       storage as any,
       {
         getOwnedEntity: jest.fn(async () => ({

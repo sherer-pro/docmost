@@ -1,6 +1,7 @@
 jest.mock('lib0/decoding.js', () => ({ readVarString: jest.fn() }));
 
 import { AiRunService } from './ai-run.service';
+import { AiQueueProducer } from './ai-queue-producer';
 import { AiSourceAccessChangedError } from './ai-source-access.service';
 
 describe('AiRunService', () => {
@@ -12,7 +13,7 @@ describe('AiRunService', () => {
     };
     return new AiRunService(
       db ?? ({ updateTable: jest.fn(() => query) } as any),
-      queue,
+      new AiQueueProducer(queue),
       {} as any,
       {} as any,
       {} as any,
@@ -78,6 +79,34 @@ describe('AiRunService', () => {
     await expect(
       service.enqueue({ id: 'run-id', status: 'queued' } as any),
     ).resolves.toBe(false);
+  });
+
+  it('bounds a stalled lookup and lets reconciliation deliver without a late duplicate', async () => {
+    jest.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const queue = {
+        getJob: jest.fn().mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              finish = resolve;
+            }),
+        ),
+        add: jest.fn(),
+      };
+      const service = createService(queue);
+      const run = { id: 'durable', status: 'queued' } as any;
+      const stalled = service.enqueue(run);
+      await jest.advanceTimersByTimeAsync(2000);
+      await expect(stalled).resolves.toBe(false);
+      await expect(service.enqueue(run)).resolves.toBe(true);
+      finish();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(queue.add).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('uses a canonical request fingerprint for idempotent retries', () => {
@@ -404,7 +433,7 @@ describe('AiRunService', () => {
     const events = { emitStatus: jest.fn() };
     const service = new AiRunService(
       db as any,
-      queue as any,
+      new AiQueueProducer(queue as any),
       {} as any,
       {} as any,
       {} as any,
@@ -493,7 +522,7 @@ describe('AiRunService', () => {
           execute: (callback: (transaction: any) => unknown) => callback(trx),
         })),
       } as any,
-      { getJob: jest.fn(async () => undefined) } as any,
+      new AiQueueProducer({ getJob: jest.fn(async () => undefined) } as any),
       {} as any,
       {} as any,
       {} as any,

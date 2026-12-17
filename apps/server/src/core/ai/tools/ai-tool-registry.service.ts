@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import type { JSONContent } from '@tiptap/core';
 import {
   prosemirrorNodeToYJson,
@@ -1511,7 +1512,7 @@ export class AiToolRegistryService {
           .where('workspaceId', '=', context.workspaceId)
           .where('spaceId', '=', context.spaceId)
           .where('deletedAt', 'is', null)
-          .where('id', 'in', readable)
+          .where('id', '=', anyUuid(readable))
           .orderBy('id', 'asc')
           .execute()
       : [];
@@ -1574,7 +1575,7 @@ export class AiToolRegistryService {
             .where('spaceId', '=', context.spaceId)
             .where('parentPageId', '=', pageId)
             .where('deletedAt', 'is', null)
-            .where('id', 'in', readable)
+            .where('id', '=', anyUuid(readable))
             .orderBy('position', 'asc')
             .orderBy('id', 'asc')
             .execute()
@@ -2938,7 +2939,7 @@ export class AiToolRegistryService {
       .where('page.templateKind', 'is not', null)
       .where('page.templateArchivedAt', 'is', null)
       .where('page.deletedAt', 'is', null)
-      .where('page.id', 'in', readablePageIds)
+      .where('page.id', '=', anyUuid(readablePageIds))
       .where((eb) =>
         eb.not(
           eb.exists(
@@ -3049,7 +3050,7 @@ export class AiToolRegistryService {
             .where('page.workspaceId', '=', context.workspaceId)
             .where('page.spaceId', '=', context.spaceId)
             .where('page.deletedAt', 'is', null)
-            .where('page.id', 'in', readablePageIds)
+            .where('page.id', '=', anyUuid(readablePageIds))
             .orderBy('page.updatedAt', 'desc')
             .execute();
     const items = rows.slice(0, limit);

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import { resolveComputedDatabaseRows } from '@docmost/db/utils/database-resolved-cells';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import { DatabaseRepo } from '@docmost/db/repos/database/database.repo';
@@ -93,13 +94,9 @@ export class RagContentExportService {
    * API key would read pages its own creator is denied, turning the key into a
    * privilege-escalation primitive.
    */
-  private async getStructuralReadablePageIds(
+  private async getPageAccessCandidates(
     scope: RagReadContext,
-  ): Promise<Set<string>> {
-    const excluded = await this.contentPolicy.getExcludedPageIds(
-      scope.space.id,
-      scope.workspace.id,
-    );
+  ): Promise<Iterable<string>> {
     if (this.isSystemContext(scope)) {
       const pages = await this.db
         .selectFrom('pages')
@@ -109,45 +106,65 @@ export class RagContentExportService {
         .where('deletedAt', 'is', null)
         .where('templateKind', 'is', null)
         .execute();
-      return new Set(
-        pages.map((page) => page.id).filter((pageId) => !excluded.has(pageId)),
-      );
+      return pages.map((page) => page.id);
     }
 
     const snapshot = await this.pageAccessService.getSidebarAccessSnapshot(
       scope.user,
       scope.space.id,
     );
-    return new Set(
-      [...snapshot.readablePageIds].filter((pageId) => !excluded.has(pageId)),
-    );
+    return snapshot.readablePageIds;
   }
 
-  private async getReadablePageIds(
-    scope: RagReadContext,
-  ): Promise<Set<string>> {
-    const [structuralReadablePageIds, policy] = await Promise.all([
-      this.getStructuralReadablePageIds(scope),
+  private async getPageAccess(scope: RagReadContext) {
+    // Both streams use one ACL and policy decision. Recheck on each new read.
+    const [candidates, policy] = await Promise.all([
+      this.getPageAccessCandidates(scope),
       this.contentPolicy.getRagSearchPolicy(scope.space.id, scope.workspace.id),
     ]);
-    if (!policy.ragSearchDoneOnly) {
-      return structuralReadablePageIds;
-    }
+    const excluded = new Set(policy.excludedPageIds);
     const statusBlockedPageIds = new Set(policy.statusBlockedPageIds);
-    return new Set(
-      [...structuralReadablePageIds].filter(
-        (pageId) => !statusBlockedPageIds.has(pageId),
-      ),
+    const structuralReadablePageIds = new Set<string>();
+    const readablePageIds = policy.ragSearchDoneOnly
+      ? new Set<string>()
+      : structuralReadablePageIds;
+    for (const id of candidates) {
+      if (excluded.has(id)) continue;
+      structuralReadablePageIds.add(id);
+      if (policy.ragSearchDoneOnly && !statusBlockedPageIds.has(id)) {
+        readablePageIds.add(id);
+      }
+    }
+    return {
+      policy,
+      structuralReadablePageIds,
+      readablePageIds,
+      statusBlockedPageIds,
+    };
+  }
+
+  private async getReadablePageIds(scope: RagReadContext) {
+    return (await this.getPageAccess(scope)).readablePageIds;
+  }
+
+  private async getScopeAccess(scope: RagReadContext) {
+    if (!this.isSystemContext(scope)) return this.getPageAccess(scope);
+    // The embedded sync handles system updates without a per-user page filter.
+    const policy = await this.contentPolicy.getRagSearchPolicy(
+      scope.space.id,
+      scope.workspace.id,
     );
+    return {
+      policy,
+      structuralReadablePageIds: null,
+      readablePageIds: null,
+      statusBlockedPageIds: new Set(policy.statusBlockedPageIds),
+    };
   }
 
   async getScope(scope: RagReadContext) {
-    const systemContext = this.isSystemContext(scope);
-    const [policy, readablePageIds, aiConfig] = await Promise.all([
-      this.contentPolicy.getRagSearchPolicy(scope.space.id, scope.workspace.id),
-      systemContext
-        ? Promise.resolve(undefined)
-        : this.getReadablePageIds(scope),
+    const [{ policy, readablePageIds }, aiConfig] = await Promise.all([
+      this.getScopeAccess(scope),
       this.db
         .selectFrom('aiSpaceConfigs')
         .select([
@@ -538,7 +555,7 @@ export class RagContentExportService {
               'content',
               'updatedAt',
             ])
-            .where('id', 'in', rowPageIds)
+            .where('id', '=', anyUuid(rowPageIds))
             .where('spaceId', '=', scope.space.id)
             .execute()
         : [];
@@ -642,16 +659,8 @@ export class RagContentExportService {
     pagination: RagFeedPagination = {},
   ) {
     const documentFields = this.getDocumentFieldsConfig(scope.space);
-    const [readablePageIds, structuralReadablePageIds, policy] =
-      await Promise.all([
-        this.getReadablePageIds(scope),
-        this.getStructuralReadablePageIds(scope),
-        this.contentPolicy.getRagSearchPolicy(
-          scope.space.id,
-          scope.workspace.id,
-        ),
-      ]);
-    const statusBlockedPageIds = new Set(policy.statusBlockedPageIds);
+    const { readablePageIds, structuralReadablePageIds, statusBlockedPageIds } =
+      await this.getPageAccess(scope);
     const snapshot = await this.prepareFeedSnapshot(
       scope,
       'pages',
@@ -681,7 +690,7 @@ export class RagContentExportService {
       .$if(includeContent, (qb) => qb.select('pages.content'))
       .where('pages.workspaceId', '=', scope.workspace.id)
       .where('pages.spaceId', '=', scope.space.id)
-      .where('pages.id', 'in', [...readablePageIds])
+      .where('pages.id', '=', anyUuid([...readablePageIds]))
       .where('pages.deletedAt', 'is', null)
       .where('pages.templateKind', 'is', null)
       .where(pageUpdatedAtMs, '<=', new Date(snapshot.snapshotUpperBoundMs))
@@ -728,7 +737,7 @@ export class RagContentExportService {
       .where('databases.spaceId', '=', scope.space.id)
       .where('databases.deletedAt', 'is', null)
       .where('pages.deletedAt', 'is', null)
-      .where('pages.id', 'in', [...structuralReadablePageIds])
+      .where('pages.id', '=', anyUuid([...structuralReadablePageIds]))
       .where(
         databaseUpdatedAtMs,
         '<=',
@@ -1089,19 +1098,8 @@ export class RagContentExportService {
     pagination: RagFeedPagination = {},
   ) {
     const updatedSince = new Date(updatedSinceMs);
-    const systemContext = this.isSystemContext(scope);
-    const [policy, readablePageIds, structuralReadablePageIds] =
-      await Promise.all([
-        this.contentPolicy.getRagSearchPolicy(
-          scope.space.id,
-          scope.workspace.id,
-        ),
-        systemContext ? Promise.resolve(null) : this.getReadablePageIds(scope),
-        systemContext
-          ? Promise.resolve(null)
-          : this.getStructuralReadablePageIds(scope),
-      ]);
-    const statusBlockedPageIds = new Set(policy.statusBlockedPageIds);
+    const { readablePageIds, structuralReadablePageIds, statusBlockedPageIds } =
+      await this.getScopeAccess(scope);
     const snapshot = await this.prepareFeedSnapshot(
       scope,
       'updates',
@@ -1133,7 +1131,7 @@ export class RagContentExportService {
       .where(pageUpdatedAtMs, '>=', updatedSince)
       .where(pageUpdatedAtMs, '<=', new Date(snapshot.snapshotUpperBoundMs))
       .$if(Boolean(readablePageIds), (qb) =>
-        qb.where('pages.id', 'in', [...readablePageIds!]),
+        qb.where('pages.id', '=', anyUuid([...readablePageIds!])),
       )
       .where(({ not, exists, selectFrom }) =>
         not(
@@ -1265,7 +1263,11 @@ export class RagContentExportService {
       .where('databases.deletedAt', 'is', null)
       .where('databasePages.deletedAt', 'is', null)
       .$if(Boolean(structuralReadablePageIds), (qb) =>
-        qb.where('databasePages.id', 'in', [...structuralReadablePageIds!]),
+        qb.where(
+          'databasePages.id',
+          '=',
+          anyUuid([...structuralReadablePageIds!]),
+        ),
       )
       .where(lastChangedAtExpression, '>=', updatedSince)
       .where(
@@ -1599,7 +1601,7 @@ export class RagContentExportService {
       .where('attachmentPages.deletedAt', 'is', null)
       .where(this.ragAttachmentPredicate())
       .$if(Boolean(readablePageIds), (qb) =>
-        qb.where('attachments.pageId', 'in', [...readablePageIds!]),
+        qb.where('attachments.pageId', '=', anyUuid([...readablePageIds!])),
       )
       .where('attachments.deletedAt', 'is', null)
       .where('attachments.updatedAt', '>=', new Date(updatedSinceMs))

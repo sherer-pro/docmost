@@ -8,9 +8,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
 import { InjectKysely } from 'nestjs-kysely';
-import { Queue } from 'bullmq';
+import { AiQueueProducer } from './ai-queue-producer';
 import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
@@ -27,7 +26,7 @@ import {
   AiRunTrigger,
   SendAiMessageResponse,
 } from '@docmost/api-contract';
-import { QueueJob, QueueName } from '../../../integrations/queue/constants';
+import { QueueJob } from '../../../integrations/queue/constants';
 import { AiRunActionDto, SendAiMessageDto } from '../dto/ai.dto';
 import { AiConfigService } from './ai-config.service';
 import { AiConversationService } from './ai-conversation.service';
@@ -51,8 +50,7 @@ import {
 export class AiRunService {
   constructor(
     @InjectKysely() private readonly db: KyselyDB,
-    @InjectQueue(QueueName.AI_CHAT_QUEUE)
-    private readonly queue: Queue,
+    private readonly queue: AiQueueProducer,
     private readonly conversations: AiConversationService,
     private readonly configs: AiConfigService,
     private readonly pageAccessService: PageAccessService,
@@ -598,8 +596,7 @@ export class AiRunService {
 
     if (terminalEvent) {
       await this.queue
-        .getJob(this.runJobId(updated.id))
-        .then((job) => job?.remove())
+        .removeRun(this.runJobId(updated.id))
         .catch(() => undefined);
       this.events.emitStatus(updated, updated.sequence, 'cancelled', {
         finishReason: 'cancelled',
@@ -666,26 +663,12 @@ export class AiRunService {
   async enqueue(run: AiRunEntity): Promise<boolean> {
     if (run.status !== 'queued') return false;
     try {
-      const jobId = this.runJobId(run.id);
-      const existingJob = await this.queue.getJob(jobId);
-      if (existingJob) {
-        const state = await existingJob.getState();
-        if (state === 'failed' || state === 'completed') {
-          await existingJob.remove();
-        } else {
-          return true;
-        }
-      }
-      await this.queue.add(
+      const result = await this.queue.enqueueRun(
         QueueJob.AI_CHAT_RUN,
-        { runId: run.id },
-        {
-          jobId,
-          attempts: 1,
-          removeOnComplete: 1000,
-          removeOnFail: 1000,
-        },
+        run.id,
+        this.runJobId(run.id),
       );
+      if (result === 'existing') return true;
       await this.db
         .updateTable('aiRuns')
         .set({ enqueuedAt: new Date(), updatedAt: new Date() })

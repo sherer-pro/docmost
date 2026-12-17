@@ -1894,6 +1894,10 @@
             "signal": "503 서비스를 사용할 수 없습니다.",
             "action": "Redis, 공급자 또는 외부 대상을 먼저 복원하십시오. Redis가 한계를 보호할 수 없으면 승인이 실패합니다. rediss://에서는 ACL 사용자, 퍼센트 인코딩된 자격 증명 및 신뢰할 수 있는 인증서의 호스트 이름을 확인하고 TLS 검증을 활성화 상태로 유지하세요."
           },
+          "aiQueue": {
+            "signal": "queued / queue_unavailable / worker_lost",
+            "action": "queued 상태에서는 메시지를 다시 보내지 말고 Redis를 복구하세요. Docmost는 최대 2초간 기다린 후 전송을 재시도합니다. 5분이 지나면 queue_unavailable이 표시될 수 있습니다. worker_lost가 표시되면 워커와 마지막 하트비트(12분)를 확인하세요."
+          },
           "leaseLost": {
             "signal": "Redis 임대 손실",
             "action": "활성 요청을 중단된 것으로 처리하고 Redis 안정성과 소유권 펜싱을 확인한 다음 멱등적으로 재시도합니다."

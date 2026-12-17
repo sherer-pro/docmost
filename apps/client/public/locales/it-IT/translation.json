@@ -1894,6 +1894,10 @@
             "signal": "503 Servizio non disponibile",
             "action": "Ripristinare prima Redis, il provider o la destinazione esterna. L'ammissione non viene chiusa quando Redis non è in grado di proteggere i limiti. Per rediss://, verificate l’utente ACL, le credenziali con codifica percentuale e il nome del certificato attendibile; mantenete attiva la verifica TLS."
           },
+          "aiQueue": {
+            "signal": "queued / queue_unavailable / worker_lost",
+            "action": "Se lo stato è queued, ripristina Redis senza inviare di nuovo il messaggio. Docmost attende fino a 2 secondi e ritenta la consegna. Dopo 5 minuti può apparire queue_unavailable. Per worker_lost, controlla il processo e il suo ultimo segnale di attività (12 minuti)."
+          },
           "leaseLost": {
             "signal": "Contratto di locazione Redis perso",
             "action": "Considera la richiesta attiva come interrotta, verifica la stabilità di Redis e la limitazione della proprietà, quindi riprova in modo idempotente."

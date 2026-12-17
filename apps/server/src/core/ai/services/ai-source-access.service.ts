@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
 import { User } from '@docmost/db/types/entity.types';
 import { PAGE_CUSTOM_FIELD_STATUS } from '@docmost/api-contract';
@@ -71,7 +72,7 @@ export class AiSourceAccessService {
     let liveQuery = this.db
       .selectFrom('pages')
       .select('id')
-      .where('id', 'in', candidates)
+      .where('id', '=', anyUuid(candidates))
       .where('workspaceId', '=', params.workspaceId)
       .where('spaceId', '=', params.spaceId)
       .where('deletedAt', 'is', null);

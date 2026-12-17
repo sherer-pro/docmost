@@ -1,5 +1,5 @@
 {
-  "version": 56,
+  "version": 57,
   "anchors": [
     "assistant",
     "retrieval",
@@ -487,6 +487,8 @@
     "troubleshooting.rows.429.signal",
     "troubleshooting.rows.503.action",
     "troubleshooting.rows.503.signal",
+    "troubleshooting.rows.aiQueue.action",
+    "troubleshooting.rows.aiQueue.signal",
     "troubleshooting.rows.cleanupRequired.action",
     "troubleshooting.rows.cleanupRequired.signal",
     "troubleshooting.rows.consentRevoked.action",

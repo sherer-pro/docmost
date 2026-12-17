@@ -27,6 +27,8 @@ import { AiFileService } from './services/ai-file.service';
 import { AiOperationalMetricsService } from './services/ai-operational-metrics.service';
 import { AiPromptBuilderService } from './services/ai-prompt-builder.service';
 import { AiQueueReconcilerService } from './services/ai-queue-reconciler.service';
+import { AiQueueProducer } from './services/ai-queue-producer';
+import { EnvironmentService } from '../../integrations/environment/environment.service';
 import { AiRetrievalUrlPolicyService } from './services/ai-retrieval-url-policy.service';
 import { AiRunExecutionService } from './services/ai-run-execution.service';
 import { AiRunEventService } from './services/ai-run-event.service';
@@ -115,6 +117,11 @@ import { StorageModule } from '../../integrations/storage/storage.module';
     AiFileService,
     AiOperationalMetricsService,
     AiPromptBuilderService,
+    {
+      provide: AiQueueProducer,
+      useFactory: AiQueueProducer.connect,
+      inject: [EnvironmentService],
+    },
     AiQueueReconcilerService,
     AiRetrievalUrlPolicyService,
     AiRetrievalService,

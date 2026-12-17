@@ -140,7 +140,7 @@ describe('AiQueueReconcilerService lifecycle', () => {
 
     await (service as any).reconcileRuns();
 
-    expect(cancelRun).toHaveBeenCalledWith('cancelled-run');
+    expect(cancelRun).toHaveBeenCalledWith('cancelled-run', expect.any(Date));
     expect(failRun).not.toHaveBeenCalled();
   });
 
@@ -161,7 +161,7 @@ describe('AiQueueReconcilerService lifecycle', () => {
     expect(cancelRun).not.toHaveBeenCalled();
     expect(failRun).toHaveBeenCalledWith(
       'lost-run',
-      'worker_lost',
+      { reason: 'worker_lost', cutoff: expect.any(Date) },
       'AI generation worker stopped responding',
     );
   });
@@ -202,8 +202,9 @@ describe('AiQueueReconcilerService lifecycle', () => {
     const events = { emitStatus: jest.fn() };
     const service = createService(db, events);
 
-    await (service as any).cancelRun('run-id');
-    await (service as any).cancelRun('run-id');
+    const cutoff = new Date();
+    await (service as any).cancelRun('run-id', cutoff);
+    await (service as any).cancelRun('run-id', cutoff);
 
     expect(runPatch).toMatchObject({
       status: 'cancelled',
@@ -252,7 +253,7 @@ describe('AiQueueReconcilerService lifecycle', () => {
 
     await (service as any).failRun(
       'run-id',
-      'worker_lost',
+      { reason: 'worker_lost', cutoff: new Date() },
       'AI generation worker stopped responding',
     );
 

@@ -1,6 +1,7 @@
 jest.mock('lib0/decoding.js', () => ({ readVarString: jest.fn() }));
 
 import { AiAuxRunService } from './ai-aux-run.service';
+import { AiQueueProducer } from './ai-queue-producer';
 import { AI_CONCURRENCY_LIMITS } from '../ai.constants';
 
 describe('AiAuxRunService', () => {
@@ -32,10 +33,10 @@ describe('AiAuxRunService', () => {
     updateQuery.execute = jest.fn().mockResolvedValue(undefined);
     const service = new AiAuxRunService(
       { updateTable: jest.fn(() => updateQuery) } as any,
-      {
+      new AiQueueProducer({
         getJob: jest.fn().mockResolvedValue(undefined),
         add,
-      } as any,
+      } as any),
       {} as any,
       {} as any,
       {} as any,
@@ -61,12 +62,12 @@ describe('AiAuxRunService', () => {
     const add = jest.fn();
     const service = new AiAuxRunService(
       {} as any,
-      {
+      new AiQueueProducer({
         getJob: jest.fn().mockResolvedValue({
           getState: jest.fn().mockResolvedValue('waiting'),
         }),
         add,
-      } as any,
+      } as any),
       {} as any,
       {} as any,
       {} as any,

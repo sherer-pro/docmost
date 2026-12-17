@@ -6,10 +6,9 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
 import { InjectKysely } from 'nestjs-kysely';
 import { MultipartFile } from '@fastify/multipart';
-import { Queue } from 'bullmq';
+import { AiQueueProducer } from './ai-queue-producer';
 import pLimit from 'p-limit';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
@@ -28,7 +27,6 @@ import {
   AiListResponse,
 } from '@docmost/api-contract';
 import { StorageService } from '../../../integrations/storage/storage.service';
-import { QueueJob, QueueName } from '../../../integrations/queue/constants';
 import {
   SAFE_FILE_VALIDATION_ERROR_MESSAGE,
   resolveTrustedMimeType,
@@ -89,8 +87,7 @@ export class AiFileService {
 
   constructor(
     @InjectKysely() private readonly db: KyselyDB,
-    @InjectQueue(QueueName.AI_CHAT_QUEUE)
-    private readonly queue: Queue,
+    private readonly queue: AiQueueProducer,
     private readonly storage: StorageService,
     private readonly conversations: AiConversationService,
     private readonly pageAccessService: PageAccessService,
@@ -809,16 +806,7 @@ export class AiFileService {
 
   async enqueueExtraction(fileId: string): Promise<boolean> {
     try {
-      await this.queue.add(
-        QueueJob.AI_CHAT_FILE_EXTRACT,
-        { fileId },
-        {
-          jobId: `ai-file-extract-${fileId}`,
-          attempts: 2,
-          removeOnComplete: 1000,
-          removeOnFail: 1000,
-        },
-      );
+      await this.queue.enqueueExtraction(fileId);
       return true;
     } catch {
       return false;

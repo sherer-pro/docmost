@@ -15,6 +15,7 @@ import { AiOperationalMetricsService } from './ai-operational-metrics.service';
 import { AiAuxRunService } from './ai-aux-run.service';
 import { AiAuxRunExecutionService } from './ai-aux-run-execution.service';
 import { AiRunStepService } from './ai-run-step.service';
+import { AiRunRecovery, aiRunStateGuard } from './ai-run-recovery';
 
 const RECONCILE_INTERVAL_MS = 15_000;
 const RUN_DELIVERY_DEADLINE_MS = 5 * 60 * 1000;
@@ -106,11 +107,12 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
       .execute();
     for (const run of queued) {
       const enqueued = await this.auxRuns.enqueue(run);
-      if (
-        !enqueued &&
-        Date.now() - run.createdAt.getTime() >= RUN_DELIVERY_DEADLINE_MS
-      ) {
-        await this.auxExecution.recover(run.id, 'queue_unavailable');
+      const cutoff = new Date(Date.now() - RUN_DELIVERY_DEADLINE_MS);
+      if (!enqueued && run.createdAt <= cutoff) {
+        await this.auxExecution.recover(run.id, {
+          reason: 'queue_unavailable',
+          cutoff,
+        });
       }
     }
 
@@ -123,7 +125,10 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
       .limit(100)
       .execute();
     for (const run of stale) {
-      await this.auxExecution.recover(run.id, 'worker_lost');
+      await this.auxExecution.recover(run.id, {
+        reason: 'worker_lost',
+        cutoff: staleBefore,
+      });
     }
   }
 
@@ -140,13 +145,11 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
       if (enqueued && !run.enqueuedAt) {
         this.metrics.observeReconciledJob();
       }
-      if (
-        !enqueued &&
-        Date.now() - run.createdAt.getTime() >= RUN_DELIVERY_DEADLINE_MS
-      ) {
+      const cutoff = new Date(Date.now() - RUN_DELIVERY_DEADLINE_MS);
+      if (!enqueued && run.createdAt <= cutoff) {
         await this.failRun(
           run.id,
-          'queue_unavailable',
+          { reason: 'queue_unavailable', cutoff },
           'AI queue is unavailable',
         );
       }
@@ -162,18 +165,18 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
       .execute();
     for (const run of stale) {
       if (run.cancelRequestedAt) {
-        await this.cancelRun(run.id);
+        await this.cancelRun(run.id, staleBefore);
         continue;
       }
       await this.failRun(
         run.id,
-        'worker_lost',
+        { reason: 'worker_lost', cutoff: staleBefore },
         'AI generation worker stopped responding',
       );
     }
   }
 
-  private async cancelRun(runId: string): Promise<void> {
+  private async cancelRun(runId: string, cutoff: Date): Promise<void> {
     const now = new Date();
     const cancelled = await this.db.transaction().execute(async (trx) => {
       const message = await trx
@@ -194,7 +197,7 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
           updatedAt: now,
         })
         .where('id', '=', runId)
-        .where('status', '=', 'running')
+        .where(aiRunStateGuard({ reason: 'worker_lost', cutoff }))
         .where('cancelRequestedAt', 'is not', null)
         .returningAll()
         .executeTakeFirst();
@@ -221,9 +224,10 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
 
   private async failRun(
     runId: string,
-    errorCode: string,
+    recovery: AiRunRecovery,
     errorMessage: string,
   ): Promise<void> {
+    const errorCode = recovery.reason;
     const now = new Date();
     const failed = await this.db.transaction().execute(async (trx) => {
       const message = await trx
@@ -245,7 +249,7 @@ export class AiQueueReconcilerService implements OnModuleInit, OnModuleDestroy {
           updatedAt: now,
         })
         .where('id', '=', runId)
-        .where('status', 'in', ['queued', 'running'])
+        .where(aiRunStateGuard(recovery))
         .where('cancelRequestedAt', 'is', null)
         .returningAll()
         .executeTakeFirst();

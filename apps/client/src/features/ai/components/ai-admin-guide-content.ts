@@ -266,7 +266,7 @@ export const AI_ADMIN_GUIDE_TROUBLESHOOTING_GROUPS = [
   },
   {
     id: "limits",
-    rows: ["429", "503", "leaseLost"],
+    rows: ["429", "503", "aiQueue", "leaseLost"],
   },
   {
     id: "ragSync",

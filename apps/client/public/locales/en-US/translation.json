@@ -1894,6 +1894,10 @@
             "signal": "503 Service Unavailable",
             "action": "Restore Redis, the provider, or the external target first. Admission fails closed when Redis cannot protect limits. For rediss://, verify the ACL user, percent-encoded credentials and trusted certificate hostname; keep TLS verification enabled."
           },
+          "aiQueue": {
+            "signal": "queued / queue_unavailable / worker_lost",
+            "action": "For queued runs, restore Redis without resending the message. Docmost waits up to 2 seconds for the queue and retries delivery. After 5 minutes, delivery may fail with queue_unavailable. For worker_lost, check the worker and its last heartbeat (12 minutes)."
+          },
           "leaseLost": {
             "signal": "Redis lease lost",
             "action": "Treat the active request as aborted, verify Redis stability and ownership fencing, then retry idempotently."

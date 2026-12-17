@@ -14,6 +14,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiToolRegistryService } from './ai-tool-registry.service';
+import { CamelCasePlugin, DummyDriver, Kysely, PostgresDialect } from 'kysely';
 
 const PAGE = {
   id: 'page-1',
@@ -1252,6 +1253,38 @@ describe('complete bounded MCP reads', () => {
       expect(result.cells).toEqual([['cell']]);
       expect(result.rows).toBe(1);
       expect(result.cellRefs[0][0]).toMatch(/^#/);
+    }
+  });
+
+  it('binds a large tree ACL once and excludes blocked pages before pagination', async () => {
+    const ids = Array.from(
+      { length: 100000 },
+      (_, i) => `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`,
+    );
+    const { registry, db } = buildRegistry({
+      readablePageIds: ids,
+      excludedPageIds: [ids[0]],
+    });
+    const dialect = new PostgresDialect({ pool: {} as any });
+    jest.spyOn(dialect, 'createDriver').mockReturnValue(new DummyDriver());
+    const parameters: (readonly unknown[])[] = [];
+    const queryDb = new Kysely<any>({
+      dialect,
+      plugins: [new CamelCasePlugin()],
+      log: (event) => {
+        if (event.level === 'query') parameters.push(event.query.parameters);
+      },
+    });
+    db.selectFrom.mockImplementation((table) => queryDb.selectFrom(table));
+    try {
+      await registry.execute('getTree', { limit: 1 }, CONTEXT);
+      expect(parameters).toHaveLength(1);
+      expect(parameters[0]).toHaveLength(5);
+      const allowed = parameters[0].find(Array.isArray) as string[];
+      expect(allowed).toHaveLength(99999);
+      expect(allowed[0]).toBe(ids[1]);
+    } finally {
+      await queryDb.destroy();
     }
   });
 

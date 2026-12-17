@@ -207,6 +207,7 @@ const feedCursor = (
 
 describe('RagService getUpdates SQL generation', () => {
   let queries: string[] = [];
+  let parameters: (readonly unknown[])[] = [];
 
   const db = new Kysely<any>({
     dialect: new TestPostgresDialect() as any,
@@ -214,6 +215,7 @@ describe('RagService getUpdates SQL generation', () => {
     log: (event) => {
       if (event.level === 'query') {
         queries.push(event.query.sql);
+        parameters.push(event.query.parameters);
       }
     },
   });
@@ -228,10 +230,57 @@ describe('RagService getUpdates SQL generation', () => {
 
   beforeEach(() => {
     queries = [];
+    parameters = [];
   });
 
   afterAll(async () => {
     await db.destroy();
+  });
+
+  it('bounds feed parameters and shares one access decision per request', async () => {
+    const feeds = createService(db);
+    const ids = Array.from(
+      { length: 100000 },
+      (_, i) => `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`,
+    );
+    const snapshot = jest
+      .spyOn((feeds as any).pageAccessService, 'getSidebarAccessSnapshot')
+      .mockResolvedValue({ readablePageIds: new Set(ids) });
+    const policy = jest
+      .spyOn((feeds as any).contentPolicy, 'getRagSearchPolicy')
+      .mockResolvedValue({
+        ragSearchFingerprint: 'restricted',
+        ragSearchDoneOnly: true,
+        excludedPageIds: [ids[0]],
+        statusBlockedPageIds: [ids[1]],
+      });
+
+    await feeds.listPages(scope, false, { limit: 1 });
+    await feeds.getUpdates(scope, 0, { limit: 1 });
+    await feeds.getAttachmentUpdates(scope, 0, { limit: 1 });
+
+    expect(snapshot).toHaveBeenCalledTimes(3);
+    // Each request checks the live policy again for the feed cursor.
+    expect(policy).toHaveBeenCalledTimes(6);
+    const filtered = queries.flatMap((query, i) =>
+      query.includes('::uuid[]') ? [{ query, params: parameters[i] }] : [],
+    );
+    expect(filtered).toHaveLength(5);
+    for (const { query, params } of filtered) {
+      expect(params.length).toBeLessThan(50);
+      const allowed = params.find(Array.isArray) as string[];
+      const structural = query.includes('from "databases" inner join "pages"');
+      expect(allowed).toHaveLength(structural ? 99999 : 99998);
+      expect(allowed[0]).toBe(structural ? ids[1] : ids[2]);
+    }
+
+    snapshot.mockResolvedValue({ readablePageIds: new Set() });
+    queries = [];
+    await feeds.listPages(scope, false, { limit: 1 });
+    expect(queries.some((query) => query.includes('from "pages"'))).toBe(false);
+    expect(queries.some((query) => query.includes('from "databases"'))).toBe(
+      false,
+    );
   });
 
   it('uses snake_case identifiers in updates aggregation SQL', async () => {
