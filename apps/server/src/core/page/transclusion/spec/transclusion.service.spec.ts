@@ -8,6 +8,46 @@ import { StorageService } from '../../../../integrations/storage/storage.service
 import { PageAccessService } from '../../../page-access/page-access.service';
 import { ForbiddenException } from '@nestjs/common';
 
+describe('TransclusionService page copies', () => {
+  it('batches block sources and references by row inside the copy transaction', async () => {
+    const sources = { insertMany: jest.fn() };
+    const references = { insertMany: jest.fn() };
+    const service = new TransclusionService(
+      sources as any,
+      references as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const trx = {} as any;
+    const content = Array.from({ length: 1001 }, (_, i) => [
+      { type: 'transclusionSource', attrs: { id: String(i) } },
+      {
+        type: 'transclusionReference',
+        attrs: { sourcePageId: 'page', transclusionId: String(i) },
+      },
+    ]).flat();
+    const pages = [
+      { id: 'page', workspaceId: 'ws', content: { type: 'doc', content } },
+    ];
+
+    await expect(
+      service.insertTransclusionsForPages(pages, trx),
+    ).resolves.toEqual({ inserted: 1001 });
+    await expect(service.insertReferencesForPages(pages, trx)).resolves.toEqual(
+      { inserted: 1001 },
+    );
+    for (const repo of [sources, references]) {
+      expect(repo.insertMany.mock.calls.map(([batch]) => batch.length)).toEqual(
+        [1000, 1],
+      );
+      expect(repo.insertMany.mock.calls.every(([, tx]) => tx === trx)).toBe(
+        true,
+      );
+    }
+  });
+});
+
 describe('TransclusionService.syncPageTransclusions', () => {
   let service: TransclusionService;
   let repo: jest.Mocked<PageTransclusionsRepo>;

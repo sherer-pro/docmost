@@ -230,7 +230,7 @@ export class TypesenseSearchService {
     let readableRowsToSkip = searchParams.offset ?? 0;
     let rawOffset = 0;
     const results: AttachmentSearchResponseDto[] = [];
-    const snapshots = new Map<string, SidebarAccessSnapshot>();
+    const readableByPageId = new Map<string, boolean>();
 
     while (results.length < limit && rawOffset < MAX_TYPESENSE_CANDIDATES) {
       const response = await this.runTypesenseRequest(() =>
@@ -258,20 +258,20 @@ export class TypesenseSearchService {
 
       const ids = hits.map((hit) => hit.document.id);
       const rows = await this.loadAttachments(ids, opts.workspaceId);
+      await this.searchService.cacheAttachmentReadAccess(
+        rows,
+        authUser,
+        opts.workspaceId,
+        readableByPageId,
+      );
       const rowsById = new Map(rows.map((row) => [row.id, row]));
 
       for (const hit of hits) {
         const row = rowsById.get(hit.document.id);
-        if (!row?.page?.id || !row.space?.id) {
-          continue;
-        }
         if (
-          !(await this.canReadPage(
-            authUser,
-            row.space.id,
-            row.page.id,
-            snapshots,
-          ))
+          !row?.page?.id ||
+          !row.space?.id ||
+          !readableByPageId.get(row.page.id)
         ) {
           continue;
         }
@@ -433,6 +433,9 @@ export class TypesenseSearchService {
       ])
       .where('attachments.id', 'in', ids)
       .where('attachments.workspaceId', '=', workspaceId)
+      .where('pages.workspaceId', '=', workspaceId)
+      .whereRef('pages.spaceId', '=', 'attachments.spaceId')
+      .where('spaces.workspaceId', '=', workspaceId)
       .where('attachments.deletedAt', 'is', null)
       .where('pages.deletedAt', 'is', null)
       .where('pages.templateKind', 'is', null)

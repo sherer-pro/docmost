@@ -39,6 +39,7 @@ jest.mock('../../../common/helpers/prosemirror/utils', () => ({
 }));
 
 import { executeTx } from '@docmost/db/utils';
+import { isOperationNodeSource, RawNode, ValueNode } from 'kysely';
 import { PageService } from './page.service';
 
 jest.mock('@docmost/db/utils', () => ({
@@ -120,8 +121,10 @@ function createService(params?: {
 
 function createMemoryTransaction(
   seed: Partial<Record<TableName, Array<Record<string, any>>>>,
+  failBatch?: { table: TableName; number: number },
 ) {
   const inserted: Partial<Record<TableName, Array<Record<string, any>>>> = {};
+  const batches: Partial<Record<TableName, number[]>> = {};
 
   const trx = {
     selectFrom: jest.fn((table: TableName) => {
@@ -135,6 +138,15 @@ function createMemoryTransaction(
         select: jest.fn(() => builder),
         selectAll: jest.fn(() => builder),
         where: jest.fn((column: string, operator: string, value: unknown) => {
+          if (operator === '=' && isOperationNodeSource(value)) {
+            const node = value.toOperationNode();
+            if (!RawNode.is(node)) throw new Error('Expected ANY');
+            expect(node.sqlFragments).toEqual(['any(', '::uuid[])']);
+            const ids = node.parameters[0];
+            if (!ValueNode.is(ids)) throw new Error('Expected UUID array');
+            value = ids.value;
+            operator = 'in';
+          }
           conditions.push({ column, operator, value });
           return builder;
         }),
@@ -162,6 +174,14 @@ function createMemoryTransaction(
       values: jest.fn(
         (values: Record<string, any> | Record<string, any>[]) => ({
           execute: jest.fn(async () => {
+            batches[table] ??= [];
+            batches[table]!.push(Array.isArray(values) ? values.length : 1);
+            if (
+              failBatch?.table === table &&
+              batches[table]!.length === failBatch.number
+            ) {
+              throw new Error('copy batch failed');
+            }
             inserted[table] ??= [];
             inserted[table]!.push(
               ...(Array.isArray(values) ? values : [values]),
@@ -172,7 +192,7 @@ function createMemoryTransaction(
     })),
   };
 
-  return { trx, inserted };
+  return { trx, inserted, batches };
 }
 
 describe('PageService duplicatePage properties', () => {
@@ -459,6 +479,120 @@ describe('PageService duplicatePage properties', () => {
           (page) => page.spaceId === (targetSpaceId ?? 'space-1'),
         ),
       ).toBe(true);
+    },
+  );
+
+  it.each([false, true])(
+    'keeps large page batches in one transaction (fail second batch: %s)',
+    async (fail) => {
+      const root = {
+        id: 'root',
+        parentPageId: null,
+        position: 'a0',
+        title: 'Root',
+        spaceId: 'space',
+        workspaceId: 'workspace',
+        content: { type: 'doc', content: [] },
+      };
+      const children = Array.from({ length: fail ? 1000 : 4368 }, (_, i) => ({
+        ...root,
+        id: `child-${i}`,
+        parentPageId: root.id,
+      }));
+      const pageRepo = {
+        getPageAndDescendants: jest.fn(async () => [root, ...children]),
+        findById: jest.fn(async (id: string) => ({ id })),
+      };
+      const eventEmitter = { emit: jest.fn() };
+      const beforeCommit = jest.fn();
+      const { trx, inserted, batches } = createMemoryTransaction(
+        {},
+        fail ? { table: 'pages', number: 2 } : undefined,
+      );
+      (executeTx as jest.Mock).mockImplementation((_db, run) => run(trx));
+      const copy = createService({ pageRepo, eventEmitter }).duplicatePage(
+        root as any,
+        undefined,
+        { id: 'user', workspaceId: root.workspaceId } as any,
+        { beforeCommit, rootPageId: 'copy' },
+      );
+      if (fail) {
+        await expect(copy).rejects.toThrow('copy batch failed');
+        expect(batches.pages).toEqual([1000, 1]);
+        expect(beforeCommit).not.toHaveBeenCalled();
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+        expect(pageRepo.findById).not.toHaveBeenCalled();
+      } else {
+        await expect(copy).resolves.toMatchObject({ id: 'copy' });
+        expect(batches.pages).toEqual([1000, 1000, 1000, 1000, 369]);
+        expect(inserted.pages![0].id).toBe('copy');
+        expect(
+          inserted.pages!.slice(1).every((p) => p.parentPageId === 'copy'),
+        ).toBe(true);
+        expect(beforeCommit).toHaveBeenCalledWith(trx, 'copy');
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+      }
+      expect(pageRepo.getPageAndDescendants).toHaveBeenCalledWith(root.id, {
+        includeContent: true,
+        parentFirst: true,
+      });
+      expect(executeTx).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([true, false])(
+    'copies 8000 stored cells in batches with remapped values (linked: %s)',
+    async (linked) => {
+      const common = { databaseId: 'db', workspaceId: 'space' };
+      const properties = Array.from({ length: 8 }, (_, i) => ({
+        ...common,
+        id: `property-${i}`,
+        type: 'page_reference',
+        deletedAt: null,
+      }));
+      const rows = Array.from({ length: 1000 }, (_, i) => ({
+        ...common,
+        pageId: `row-${i}`,
+        archivedAt: null,
+      }));
+      const cells = rows.flatMap(({ pageId }) =>
+        properties.map(({ id }) => ({
+          ...common,
+          pageId,
+          propertyId: id,
+          value: 'row-999',
+          deletedAt: null,
+        })),
+      );
+      const { trx, inserted, batches } = createMemoryTransaction({
+        databases: [{ id: 'db', pageId: 'root', deletedAt: null }],
+        databaseProperties: properties,
+        databaseRows: rows,
+        databaseCells: cells,
+      });
+      const pageMap = new Map(
+        rows.map(({ pageId }) => [pageId, { newPageId: `copy-${pageId}` }]),
+      );
+      const params = { trx, pageMap, authUser: { id: 'user' } };
+      const service = createService() as any;
+      if (linked) {
+        pageMap.set('root', { newPageId: 'copy' });
+        await service.duplicateLinkedDatabases({
+          ...params,
+          copiedPageByOriginalId: new Map([['root', { title: 'Copy' }]]),
+          spaceId: 'space',
+        });
+      } else {
+        await service.duplicateRowsInExistingDatabases(params);
+      }
+      expect(batches.databaseCells).toEqual(Array(8).fill(1000));
+      expect(inserted.databaseRows).toHaveLength(1000);
+      expect(
+        inserted.databaseCells!.every((cell) => cell.value === 'copy-row-999'),
+      ).toBe(true);
+      expect(new Set(inserted.databaseCells!.map((cell) => cell.id)).size).toBe(
+        8000,
+      );
     },
   );
 

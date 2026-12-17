@@ -4,6 +4,11 @@ import { PostgresJSDialect } from 'kysely-postgres-js';
 import { postgres } from '../src/database/postgres-client';
 import { PageAccessService } from '../src/core/page-access/page-access.service';
 import { SearchService } from '../src/core/search/search.service';
+import { TypesenseSearchService } from '../src/core/search/typesense-search.service';
+import { LabelService } from '../src/core/label/label.service';
+import { LabelRepo, LabelType } from '@docmost/db/repos/label/label.repo';
+import { PageRepo } from '@docmost/db/repos/page/page.repo';
+import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
 import { User } from '@docmost/db/types/entity.types';
 
 const databaseUrl = process.env.DATABASE_TABLES_TEST_DATABASE_URL;
@@ -43,7 +48,19 @@ suite('Large sidebar and attachment search PostgreSQL acceptance', () => {
     await sql`create table spaces(id uuid primary key, workspace_id uuid, archived_at timestamptz,
       deleted_at timestamptz, name text, slug text, logo text)`.execute(db);
     await sql`create table pages(id uuid primary key, parent_page_id uuid, space_id uuid,
-      workspace_id uuid, deleted_at timestamptz, template_kind text, title text, slug_id text)`.execute(
+      workspace_id uuid, deleted_at timestamptz, template_kind text, title text, slug_id text,
+      creator_id uuid, icon text, position text, settings jsonb, content jsonb,
+      created_at timestamptz, updated_at timestamptz default date_trunc('milliseconds', now()))`.execute(
+      db,
+    );
+    await sql`create table users(id uuid primary key, name text, avatar_url text)`.execute(
+      db,
+    );
+    await sql`create table labels(id uuid primary key, name text, type text, workspace_id uuid,
+      space_id uuid, created_at timestamptz, updated_at timestamptz)`.execute(
+      db,
+    );
+    await sql`create table page_labels(id serial primary key, page_id uuid, label_id uuid)`.execute(
       db,
     );
     await sql`create table page_access_rules(page_id uuid, effect text, role text,
@@ -108,6 +125,155 @@ suite('Large sidebar and attachment search PostgreSQL acceptance', () => {
       ),
     ).toHaveLength(1);
   }, 30000);
+
+  it('orders a copy by depth without exposing the traversal level', async () => {
+    const repo = new PageRepo(db as any, {} as any, {} as any);
+    const {
+      rows: [ids],
+    } = await sql<{ root: string; child: string }>`
+      select md5('2')::uuid as root, md5('1')::uuid as child`.execute(db);
+    const pages = await repo.getPageAndDescendants(ids.root, {
+      includeContent: true,
+      parentFirst: true,
+    });
+    expect(pages.map((page) => page.id)).toEqual([ids.root, ids.child]);
+    expect(pages[0]).not.toHaveProperty('level');
+  });
+
+  it('paginates labels and pages across 100k ACL entries without including denied pages', async () => {
+    const visible = randomUUID();
+    const hidden = randomUUID();
+    await sql`insert into labels(id, name, type, workspace_id, space_id) values
+      (${visible}, 'visible', 'page', ${workspaceId}, ${spaceId}),
+      (${hidden}, 'hidden', 'page', ${workspaceId}, ${spaceId})`.execute(db);
+    await sql`insert into page_labels(page_id, label_id) values
+      (md5('1')::uuid, ${visible}), (md5('2')::uuid, ${visible}),
+      (md5('3')::uuid, ${hidden}), (md5('4')::uuid, ${visible})`.execute(db);
+    const repo = new LabelRepo(db as any, {} as any);
+    const labels = new LabelService(repo, access, db as any);
+    const pagination = new PaginationOptions();
+    pagination.limit = 1;
+    const list = await labels.getLabels(
+      workspaceId,
+      user,
+      spaceId,
+      LabelType.PAGE,
+      pagination,
+    );
+    expect(list.items.map((row) => row.id)).toEqual([visible]);
+    expect(list.meta.hasNextPage).toBe(false);
+    const first = await labels.findPagesByLabel(visible, user, {
+      spaceId,
+      pagination,
+    });
+    expect(first.meta.nextCursor).toBeTruthy();
+    pagination.cursor = first.meta.nextCursor!;
+    const next = await labels.findPagesByLabel(visible, user, {
+      spaceId,
+      pagination,
+    });
+    expect(next.meta.hasNextPage).toBe(false);
+    const expected = await sql<{ id: string }>`select id from pages
+      where id in (md5('1')::uuid, md5('4')::uuid) order by updated_at desc, id desc`.execute(
+      db,
+    );
+    expect([...first.items, ...next.items].map((row) => row.id)).toEqual(
+      expected.rows.map((row) => row.id),
+    );
+    const none = await repo.findLabels(
+      workspaceId,
+      spaceId,
+      LabelType.PAGE,
+      new Set(),
+      new PaginationOptions(),
+    );
+    expect(none.items).toEqual([]);
+    const empty = await repo.findPagesByLabelId(visible, user.id, {
+      workspaceId,
+      spaceId,
+      readablePageIds: new Set(),
+      pagination: new PaginationOptions(),
+    });
+    expect(empty.items).toEqual([]);
+  }, 30000);
+
+  it('checks only matching pages for suggestions and indexed files, including user and group denies', async () => {
+    const users = { findById: async () => user } as any;
+    const search = new SearchService(
+      db as any,
+      null,
+      null,
+      null,
+      users,
+      access,
+      null,
+    );
+    const { rows } = await sql<{ id: string }>`update pages set title = case
+        when id = md5('1')::uuid then 'match-visible' else 'match-denied' end
+      where id in (md5('1')::uuid, md5('2')::uuid, md5('3')::uuid) returning id`.execute(
+      db,
+    );
+    const files = rows.map(({ id }) => ({
+      id: randomUUID(),
+      pageId: id,
+      fileName: 'match.txt',
+      workspaceId,
+      spaceId,
+    }));
+    await db.insertInto('attachments').values(files).execute();
+    const index = {
+      searchAttachments: async () => ({
+        hits: files.map(({ id }) => ({ document: { id } })),
+      }),
+    };
+    const indexed = new TypesenseSearchService(
+      db as any,
+      index as any,
+      null,
+      null,
+      null,
+      users,
+      access,
+      search,
+    );
+    const full = jest.spyOn(access, 'getSidebarAccessSnapshot');
+    const batch = jest.spyOn(access, 'getEffectiveAccessForPages');
+    try {
+      const { pages } = await search.searchSuggestions(
+        { spaceId, query: 'match-', limit: 1, includePages: true },
+        user,
+        workspaceId,
+      );
+      expect(pages.map((page) => page.title)).toEqual(['match-visible']);
+      const { items } = await indexed.searchAttachments(
+        { spaceId, query: 'match', limit: 1 },
+        { workspaceId, userId: user.id },
+      );
+      expect(items.map((file) => file.pageId)).toEqual([pages[0].id]);
+      expect(full).not.toHaveBeenCalled();
+      expect(batch.mock.calls.map(([pages]) => pages.length)).toEqual([3, 3]);
+    } finally {
+      batch.mockRestore();
+      full.mockRestore();
+      await db
+        .deleteFrom('attachments')
+        .where(
+          'id',
+          'in',
+          files.map((file) => file.id),
+        )
+        .execute();
+      await db
+        .updateTable('pages')
+        .set({ title: null })
+        .where(
+          'id',
+          'in',
+          rows.map((row) => row.id),
+        )
+        .execute();
+    }
+  });
 
   it('returns each readable file once across 12 pages of tied ranks and names', async () => {
     await sql`insert into attachments(id, file_name, page_id, text_content, tsv, space_id, workspace_id)

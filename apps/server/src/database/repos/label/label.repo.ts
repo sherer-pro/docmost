@@ -4,11 +4,11 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { Label } from '@docmost/db/types/entity.types';
 import { KyselyDB, KyselyTransaction } from '../../types/kysely.types';
 import { dbOrTx } from '@docmost/db/utils';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import { SpaceMemberRepo } from '@docmost/db/repos/space/space-member.repo';
 import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
 import { executeWithCursorPagination } from '@docmost/db/pagination/cursor-pagination';
 import { normalizeLabelName } from '../../../common/domain/label-name';
-import { sql } from 'kysely';
 
 export const LabelType = {
   PAGE: 'page',
@@ -140,12 +140,7 @@ export class LabelRepo {
           .select('pageLabels.labelId')
           .where('pages.deletedAt', 'is', null)
           .where('pages.spaceId', '=', spaceId)
-          .$if(readablePageIds.size > 0, (qb) =>
-            qb.where('pages.id', 'in', Array.from(readablePageIds)),
-          )
-          .$if(readablePageIds.size === 0, (qb) =>
-            qb.where(sql<boolean>`false`),
-          ),
+          .where('pages.id', '=', anyUuid([...readablePageIds])),
       );
 
     if (pagination.query) {
@@ -392,13 +387,7 @@ export class LabelRepo {
     }
 
     if (opts.readablePageIds) {
-      query = query
-        .$if(opts.readablePageIds.size > 0, (qb) =>
-          qb.where('pages.id', 'in', Array.from(opts.readablePageIds!)),
-        )
-        .$if(opts.readablePageIds.size === 0, (qb) =>
-          qb.where(sql<boolean>`false`),
-        );
+      query = query.where('pages.id', '=', anyUuid([...opts.readablePageIds]));
     }
 
     if (opts.query) {

@@ -10,6 +10,7 @@ import {
 import { isDeepStrictEqual } from 'node:util';
 import { v5 as uuid5 } from 'uuid';
 import { KyselyTransaction } from '@docmost/db/types/kysely.types';
+import { insertBatches } from '@docmost/db/utils/bulk-query';
 import { PageTransclusionsRepo } from '@docmost/db/repos/page-transclusions/page-transclusions.repo';
 import { PageTransclusionReferencesRepo } from '@docmost/db/repos/page-transclusions/page-transclusion-references.repo';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
@@ -164,7 +165,7 @@ export class TransclusionService {
 
   /**
    * Extract transclusions from each page's PM JSON and bulk-insert into
-   * `page_transclusions` in a single statement. Intended for brand-new pages
+   * `page_transclusions` in bounded batches within a transaction. Intended for brand-new pages
    * (e.g. duplication, import) where there is nothing to diff against.
    */
   async insertTransclusionsForPages(
@@ -184,7 +185,9 @@ export class TransclusionService {
       }
     }
     if (rows.length === 0) return { inserted: 0 };
-    await this.pageTransclusionsRepo.insertMany(rows, trx);
+    for (const batch of trx ? insertBatches(rows) : [rows]) {
+      await this.pageTransclusionsRepo.insertMany(batch, trx);
+    }
     return { inserted: rows.length };
   }
 
@@ -215,7 +218,9 @@ export class TransclusionService {
       }
     }
     if (rows.length === 0) return { inserted: 0 };
-    await this.pageTransclusionReferencesRepo.insertMany(rows, trx);
+    for (const batch of trx ? insertBatches(rows) : [rows]) {
+      await this.pageTransclusionReferencesRepo.insertMany(batch, trx);
+    }
     return { inserted: rows.length };
   }
 

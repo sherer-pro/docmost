@@ -707,10 +707,14 @@ describe('SearchService', () => {
       selectFrom: jest.fn(() => pageSearchQuery),
     };
     const pageAccessService = {
-      getSidebarAccessSnapshot: jest.fn(async () => ({
-        readablePageIds: new Set(['page-1']),
-        visiblePageIds: new Set(['page-1']),
-      })),
+      getEffectiveAccessForPages: jest.fn(
+        async () =>
+          new Map([
+            [hiddenPage.id, { capabilities: { canRead: false } }],
+            [sourcePage.id, { capabilities: { canRead: true } }],
+          ]),
+      ),
+      getSidebarAccessSnapshot: jest.fn(),
     };
 
     const service = new SearchService(
@@ -738,9 +742,10 @@ describe('SearchService', () => {
     );
 
     expect(result.pages).toEqual([sourcePage]);
-    expect(pageAccessService.getSidebarAccessSnapshot).toHaveBeenCalledWith(
+    expect(pageAccessService.getSidebarAccessSnapshot).not.toHaveBeenCalled();
+    expect(pageAccessService.getEffectiveAccessForPages).toHaveBeenCalledWith(
+      sourceRows,
       expect.objectContaining({ workspaceId: 'workspace-1' }),
-      'space-1',
     );
   });
 });

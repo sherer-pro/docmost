@@ -781,6 +781,33 @@ export class SearchService {
     };
   }
 
+  async cacheAttachmentReadAccess(
+    batch: { pageId: string; space: { id: string } }[],
+    authUser: User,
+    workspaceId: string,
+    readableByPageId: Map<string, boolean>,
+  ): Promise<void> {
+    const unchecked = new Map<string, string>();
+    for (const { pageId, space } of batch) {
+      if (pageId && space?.id && !readableByPageId.has(pageId)) {
+        unchecked.set(pageId, space.id);
+      }
+    }
+    if (unchecked.size) {
+      const access = await this.pageAccessService.getEffectiveAccessForPages(
+        Array.from(unchecked, ([id, spaceId]) => ({
+          id,
+          spaceId,
+          workspaceId,
+        })),
+        authUser,
+      );
+      for (const id of unchecked.keys()) {
+        readableByPageId.set(id, access.get(id)?.capabilities.canRead ?? false);
+      }
+    }
+  }
+
   async searchAttachments(
     searchParams: SearchDTO,
     opts: {
@@ -894,28 +921,12 @@ export class SearchService {
 
       // Check only matching pages and reuse each decision for this request.
       const batch = rawBatch as unknown as AttachmentSearchResponseDto[];
-      const unchecked = new Map<string, string>();
-      for (const { pageId, space } of batch) {
-        if (pageId && space?.id && !readableByPageId.has(pageId)) {
-          unchecked.set(pageId, space.id);
-        }
-      }
-      if (unchecked.size) {
-        const access = await this.pageAccessService.getEffectiveAccessForPages(
-          Array.from(unchecked, ([id, spaceId]) => ({
-            id,
-            spaceId,
-            workspaceId: opts.workspaceId,
-          })),
-          authUser,
-        );
-        for (const id of unchecked.keys()) {
-          readableByPageId.set(
-            id,
-            access.get(id)?.capabilities.canRead ?? false,
-          );
-        }
-      }
+      await this.cacheAttachmentReadAccess(
+        batch,
+        authUser,
+        opts.workspaceId,
+        readableByPageId,
+      );
       for (const result of batch) {
         if (!result.space?.id || !readableByPageId.get(result.pageId)) continue;
         if (readableRowsToSkip > 0) {
@@ -1023,7 +1034,6 @@ export class SearchService {
       }
 
       const fetchBatchSize = this.getSearchFetchBatchSize(limit);
-      const snapshotBySpaceId = new Map<string, SidebarAccessSnapshot>();
       let rawOffset = 0;
 
       while (pages.length < limit) {
@@ -1036,15 +1046,13 @@ export class SearchService {
           break;
         }
 
-        await this.buildSpaceAccessSnapshotMapForSpaceIds(
+        const access = await this.pageAccessService.getEffectiveAccessForPages(
+          candidatePages,
           authUser,
-          candidatePages.map((page) => page.spaceId),
-          snapshotBySpaceId,
         );
 
         for (const page of candidatePages) {
-          const snapshot = snapshotBySpaceId.get(page.spaceId);
-          if (!snapshot?.readablePageIds.has(page.id)) {
+          if (!access.get(page.id)?.capabilities.canRead) {
             continue;
           }
 

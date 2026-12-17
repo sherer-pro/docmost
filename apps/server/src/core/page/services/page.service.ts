@@ -12,6 +12,8 @@ import { CreatePageDto, ContentFormat } from '../dto/create-page.dto';
 import { ContentOperation, UpdatePageDto } from '../dto/update-page.dto';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import {
+  DatabaseCell,
+  DatabaseProperty,
   InsertablePage,
   Page,
   PageSettings,
@@ -31,6 +33,7 @@ import { MovePageDto } from '../dto/move-page.dto';
 import { generateSlugId } from '../../../common/helpers';
 import { getPageTitle } from '../../../common/helpers';
 import { executeTx } from '@docmost/db/utils';
+import { anyUuid, insertBatches } from '@docmost/db/utils/bulk-query';
 import { AttachmentRepo } from '@docmost/db/repos/attachment/attachment.repo';
 import { v7 as uuid7 } from 'uuid';
 import {
@@ -295,7 +298,7 @@ export class PageService {
     const databases = await params.trx
       .selectFrom('databases')
       .selectAll()
-      .where('pageId', 'in', originalPageIds)
+      .where('pageId', '=', anyUuid(originalPageIds))
       .where('deletedAt', 'is', null)
       .execute();
 
@@ -340,11 +343,11 @@ export class PageService {
         propertyIdMap.set(property.id, uuid7());
       }
 
-      if (properties.length > 0) {
+      for (const batch of insertBatches(properties)) {
         await params.trx
           .insertInto('databaseProperties')
           .values(
-            properties.map((property) => ({
+            batch.map((property) => ({
               id: propertyIdMap.get(property.id)!,
               databaseId: newDatabaseId,
               workspaceId: property.workspaceId,
@@ -369,11 +372,11 @@ export class PageService {
 
       const copiedRows = rows.filter((row) => params.pageMap.has(row.pageId));
       const copiedRowPageIds = new Set(copiedRows.map((row) => row.pageId));
-      if (copiedRows.length > 0) {
+      for (const batch of insertBatches(copiedRows)) {
         await params.trx
           .insertInto('databaseRows')
           .values(
-            copiedRows.map((row) => ({
+            batch.map((row) => ({
               id: uuid7(),
               databaseId: newDatabaseId,
               workspaceId: row.workspaceId,
@@ -385,50 +388,23 @@ export class PageService {
           .execute();
       }
 
-      const propertyTypeById = new Map(
-        properties.map((property) => [property.id, property.type]),
-      );
       const cells = await params.trx
         .selectFrom('databaseCells')
         .selectAll()
         .where('databaseId', '=', database.id)
+        .where('pageId', '=', anyUuid([...copiedRowPageIds]))
         .where('deletedAt', 'is', null)
         .execute();
-      const copiedCells = cells.filter(
-        (cell) =>
-          copiedRowPageIds.has(cell.pageId) &&
-          propertyIdMap.has(cell.propertyId) &&
-          !isDatabaseComputedProperty(propertyTypeById.get(cell.propertyId)),
-      );
-
-      if (copiedCells.length > 0) {
-        await params.trx
-          .insertInto('databaseCells')
-          .values(
-            copiedCells.map((cell) => ({
-              id: uuid7(),
-              databaseId: newDatabaseId,
-              workspaceId: cell.workspaceId,
-              pageId: params.pageMap.get(cell.pageId)!.newPageId,
-              propertyId: propertyIdMap.get(cell.propertyId)!,
-              value: remapDatabaseAttachmentReferences(
-                remapDatabasePageReference(
-                  cell.value,
-                  propertyTypeById.get(cell.propertyId),
-                  duplicatedPageIdMap,
-                ),
-                params.attachmentIds ?? new Map(),
-              ) as never,
-              attachmentId: cell.attachmentId
-                ? (params.attachmentIds?.get(cell.attachmentId) ??
-                  cell.attachmentId)
-                : null,
-              createdById: params.authUser.id,
-              updatedById: params.authUser.id,
-            })),
-          )
-          .execute();
-      }
+      await this.insertCopiedCells({
+        trx: params.trx,
+        cells,
+        properties,
+        databaseId: newDatabaseId,
+        pageIds: duplicatedPageIdMap,
+        propertyIds: propertyIdMap,
+        attachmentIds: params.attachmentIds,
+        userId: params.authUser.id,
+      });
 
       const views = await params.trx
         .selectFrom('databaseViews')
@@ -439,11 +415,11 @@ export class PageService {
         .execute();
 
       const viewIdMap = new Map(views.map((view) => [view.id, uuid7()]));
-      if (views.length > 0) {
+      for (const batch of insertBatches(views)) {
         await params.trx
           .insertInto('databaseViews')
           .values(
-            views.map((view) => ({
+            batch.map((view) => ({
               id: viewIdMap.get(view.id)!,
               databaseId: newDatabaseId,
               workspaceId: view.workspaceId,
@@ -457,19 +433,21 @@ export class PageService {
             })),
           )
           .execute();
+      }
+      if (views.length > 0) {
         const positions = await params.trx
           .selectFrom('databaseViewRowPositions')
           .selectAll()
-          .where('viewId', 'in', [...viewIdMap.keys()])
+          .where('viewId', '=', anyUuid([...viewIdMap.keys()]))
           .execute();
         const copiedPositions = positions.filter((position) =>
           copiedRowPageIds.has(position.pageId),
         );
-        for (let offset = 0; offset < copiedPositions.length; offset += 1000) {
+        for (const batch of insertBatches(copiedPositions)) {
           await params.trx
             .insertInto('databaseViewRowPositions')
             .values(
-              copiedPositions.slice(offset, offset + 1000).map((position) => ({
+              batch.map((position) => ({
                 viewId: viewIdMap.get(position.viewId)!,
                 pageId: params.pageMap.get(position.pageId)!.newPageId,
                 position: position.position,
@@ -502,13 +480,13 @@ export class PageService {
       params.trx
         .selectFrom('databaseRows')
         .selectAll()
-        .where('pageId', 'in', originalPageIds)
+        .where('pageId', '=', anyUuid(originalPageIds))
         .where('archivedAt', 'is', null)
         .execute(),
       params.trx
         .selectFrom('databases')
         .selectAll()
-        .where('pageId', 'in', originalPageIds)
+        .where('pageId', '=', anyUuid(originalPageIds))
         .where('deletedAt', 'is', null)
         .execute(),
     ]);
@@ -526,19 +504,21 @@ export class PageService {
       return;
     }
 
-    await params.trx
-      .insertInto('databaseRows')
-      .values(
-        rowsToCopy.map((row) => ({
-          id: uuid7(),
-          databaseId: row.databaseId,
-          workspaceId: row.workspaceId,
-          pageId: params.pageMap.get(row.pageId)!.newPageId,
-          createdById: params.authUser.id,
-          updatedById: params.authUser.id,
-        })),
-      )
-      .execute();
+    for (const batch of insertBatches(rowsToCopy)) {
+      await params.trx
+        .insertInto('databaseRows')
+        .values(
+          batch.map((row) => ({
+            id: uuid7(),
+            databaseId: row.databaseId,
+            workspaceId: row.workspaceId,
+            pageId: params.pageMap.get(row.pageId)!.newPageId,
+            createdById: params.authUser.id,
+            updatedById: params.authUser.id,
+          })),
+        )
+        .execute();
+    }
 
     const rowsByDatabaseId = new Map<string, typeof rowsToCopy>();
     for (const row of rowsToCopy) {
@@ -559,52 +539,67 @@ export class PageService {
           .selectFrom('databaseCells')
           .selectAll()
           .where('databaseId', '=', databaseId)
-          .where(
-            'pageId',
-            'in',
-            databaseRows.map((row) => row.pageId),
-          )
+          .where('pageId', '=', anyUuid(databaseRows.map((row) => row.pageId)))
           .where('deletedAt', 'is', null)
           .execute(),
       ]);
 
-      const propertyTypeById = new Map(
-        properties.map((property) => [property.id, property.type]),
-      );
-      const activePropertyIds = new Set(propertyTypeById.keys());
-      const cellsToCopy = cells.filter(
-        (cell) =>
-          activePropertyIds.has(cell.propertyId) &&
-          !isDatabaseComputedProperty(propertyTypeById.get(cell.propertyId)),
-      );
+      await this.insertCopiedCells({
+        trx: params.trx,
+        cells,
+        properties,
+        databaseId,
+        pageIds: duplicatedPageIdMap,
+        attachmentIds: params.attachmentIds,
+        userId: params.authUser.id,
+      });
+    }
+  }
 
-      if (cellsToCopy.length === 0) {
-        continue;
-      }
-
+  private async insertCopiedCells(params: {
+    trx: KyselyTransaction;
+    cells: DatabaseCell[];
+    properties: DatabaseProperty[];
+    databaseId: string;
+    pageIds: Map<string, string>;
+    propertyIds?: Map<string, string>;
+    attachmentIds?: Map<string, string>;
+    userId: string;
+  }) {
+    const attachmentIds = params.attachmentIds ?? new Map<string, string>();
+    const propertyTypes = new Map(
+      params.properties.map((property) => [property.id, property.type]),
+    );
+    const cells = params.cells.filter(
+      (cell) =>
+        propertyTypes.has(cell.propertyId) &&
+        !isDatabaseComputedProperty(propertyTypes.get(cell.propertyId)),
+    );
+    for (const batch of insertBatches(cells)) {
       await params.trx
         .insertInto('databaseCells')
         .values(
-          cellsToCopy.map((cell) => ({
+          batch.map((cell) => ({
             id: uuid7(),
-            databaseId: cell.databaseId,
+            databaseId: params.databaseId,
             workspaceId: cell.workspaceId,
-            pageId: params.pageMap.get(cell.pageId)!.newPageId,
-            propertyId: cell.propertyId,
+            pageId: params.pageIds.get(cell.pageId)!,
+            propertyId: params.propertyIds
+              ? params.propertyIds.get(cell.propertyId)!
+              : cell.propertyId,
             value: remapDatabaseAttachmentReferences(
               remapDatabasePageReference(
                 cell.value,
-                propertyTypeById.get(cell.propertyId),
-                duplicatedPageIdMap,
+                propertyTypes.get(cell.propertyId),
+                params.pageIds,
               ),
-              params.attachmentIds ?? new Map(),
+              attachmentIds,
             ) as never,
             attachmentId: cell.attachmentId
-              ? (params.attachmentIds?.get(cell.attachmentId) ??
-                cell.attachmentId)
+              ? (attachmentIds.get(cell.attachmentId) ?? cell.attachmentId)
               : null,
-            createdById: params.authUser.id,
-            updatedById: params.authUser.id,
+            createdById: params.userId,
+            updatedById: params.userId,
           })),
         )
         .execute();
@@ -1805,7 +1800,7 @@ export class PageService {
       .selectFrom('pageLabels')
       .innerJoin('labels', 'labels.id', 'pageLabels.labelId')
       .select(['pageLabels.pageId', 'pageLabels.labelId', 'labels.name'])
-      .where('pageLabels.pageId', 'in', [...pageMap.keys()])
+      .where('pageLabels.pageId', '=', anyUuid([...pageMap.keys()]))
       .where('labels.workspaceId', '=', workspaceId)
       .where('labels.spaceId', '=', sourceSpaceId)
       .where('labels.type', '=', 'page')
@@ -1882,6 +1877,7 @@ export class PageService {
 
     const pages = await this.pageRepo.getPageAndDescendants(rootPage.id, {
       includeContent: true,
+      parentFirst: true,
     });
     const sourceAccessByPageId =
       await this.pageAccessService.getEffectiveAccessForPages(pages, authUser);
@@ -1934,11 +1930,7 @@ export class PageService {
       .selectFrom('databaseCells')
       .select(['pageId', 'value', 'attachmentId'])
       .where('workspaceId', '=', rootPage.workspaceId)
-      .where(
-        'pageId',
-        'in',
-        pages.map((page) => page.id),
-      )
+      .where('pageId', '=', anyUuid(pages.map((page) => page.id)))
       .where('deletedAt', 'is', null)
       .execute();
     for (const cell of rowFileCells)
@@ -2121,7 +2113,9 @@ export class PageService {
     const newPageId = pageMap.get(rootPage.id).newPageId;
 
     await executeTx(this.db, async (trx) => {
-      await trx.insertInto('pages').values(insertablePages).execute();
+      for (const batch of insertBatches(insertablePages)) {
+        await trx.insertInto('pages').values(batch).execute();
+      }
       await this.duplicatePageLabels({
         pageMap,
         sourceSpaceId: rootPage.spaceId,
@@ -2599,7 +2593,7 @@ export class PageService {
     const instance = await trx
       .selectFrom('pageTemplateInstances')
       .select('id')
-      .where('childPageId', 'in', pageIds)
+      .where('childPageId', '=', anyUuid(pageIds))
       .where('instanceKind', '=', 'synced')
       .where('status', 'in', ['active', 'syncing', 'error'])
       .limit(1)

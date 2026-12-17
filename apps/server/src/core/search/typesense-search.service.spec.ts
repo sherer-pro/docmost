@@ -1,9 +1,72 @@
+import { SearchService } from './search.service';
 import {
   isTypesenseAvailabilityError,
   TypesenseSearchService,
 } from './typesense-search.service';
 
 describe('TypesenseSearchService', () => {
+  it('authorizes only distinct attachment pages and applies offset after ACLs in hit order', async () => {
+    const user = { id: 'user', workspaceId: 'workspace' };
+    const access = {
+      getSidebarAccessSnapshot: jest.fn(),
+      getEffectiveAccessForPages: jest.fn(
+        async () =>
+          new Map([
+            ['public', { capabilities: { canRead: true } }],
+            ['private', { capabilities: { canRead: false } }],
+          ]),
+      ),
+    };
+    const rows = ['public', 'private', 'public'].map((pageId, i) => ({
+      id: String(i),
+      pageId,
+      page: { id: pageId },
+      space: { id: 'space' },
+      fileName: 'match.txt',
+      textContent: 'match',
+    }));
+    const index = {
+      searchAttachments: async () => ({
+        hits: ['1', 'missing', '2', '0'].map((id) => ({ document: { id } })),
+      }),
+    };
+    const search = new SearchService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      access as any,
+      {} as any,
+    );
+    const service = new TypesenseSearchService(
+      {} as any,
+      index as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { findById: async () => user } as any,
+      access as any,
+      search,
+    );
+    jest.spyOn(service as any, 'loadAttachments').mockResolvedValue(rows);
+    const result = await service.searchAttachments(
+      { query: 'match', spaceId: 'space', offset: 1, limit: 1 },
+      { userId: user.id, workspaceId: user.workspaceId },
+    );
+    expect(result.items.map((row) => row.id)).toEqual(['0']);
+    expect(access.getSidebarAccessSnapshot).not.toHaveBeenCalled();
+    expect(access.getEffectiveAccessForPages).toHaveBeenCalledTimes(1);
+    expect(access.getEffectiveAccessForPages).toHaveBeenCalledWith(
+      ['public', 'private'].map((id) => ({
+        id,
+        spaceId: 'space',
+        workspaceId: user.workspaceId,
+      })),
+      user,
+    );
+  });
+
   it('keeps creator filtering and shared breadcrumb enrichment consistent', async () => {
     const typesenseIndexService = {
       searchPages: jest.fn().mockResolvedValue({

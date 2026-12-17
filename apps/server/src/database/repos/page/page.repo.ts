@@ -774,6 +774,7 @@ export class PageRepo {
     opts: {
       includeContent: boolean;
       includeDeleted?: boolean;
+      parentFirst?: boolean;
       trx?: KyselyTransaction;
     },
   ) {
@@ -830,7 +831,8 @@ export class PageRepo {
             ),
         )
         .selectFrom('page_hierarchy')
-        // `level` only bounds the traversal; it must not leak into page payloads.
+        // A copy may span multiple INSERTs with immediate parent foreign keys.
+        .$if(!!opts.parentFirst, (qb) => qb.orderBy('level', 'asc'))
         .select([
           'id',
           'slugId',
