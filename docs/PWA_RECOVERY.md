@@ -27,7 +27,11 @@ Navigations use the network. On connection failure the service worker serves
 the neutral offline document. The installation cache contains its script and
 icons. Runtime caching is limited to local assets, icons and locales. A
 response marked private or no-store evicts the existing resource and its
-timestamp. Activation removes cache namespaces from earlier worker versions.
+timestamp. Writes and evictions for one URL run in order, even when an older
+write is still pending. Late public responses cannot repopulate an entry
+after a newer request. Session cleanup invalidates pending fetches and waits
+for outstanding writes before deleting both runtime caches. Activation removes
+cache namespaces from earlier worker versions.
 
 A confirmed session end closes editors and clears private browser state across
 tabs, including pending local edits. An ordinary API denial triggers one
@@ -128,7 +132,7 @@ online recovery and the manual retry action. Each case checks route evaluation
 after configuration, one document request, the original collaboration origin,
 and no application remount after later online events. Its receipts include
 entry-point/config-loader source hashes under `artifacts/pwa-runtime-config/`.
-Together both fixtures cover 33 browser cases. Loader unit coverage is in
+Together both fixtures cover 36 browser cases. Loader unit coverage is in
 `apps/client/src/lib/pwa/runtime-config.test.ts`.
 
 The retained before/after probe receipts are

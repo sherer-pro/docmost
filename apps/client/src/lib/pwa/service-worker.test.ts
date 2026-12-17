@@ -101,7 +101,6 @@ function createServiceWorkerHarness(options?: {
     caches,
     workerContext: workerContext as {
       putRuntimeResponse: (
-        cache: Awaited<ReturnType<typeof openCache>>,
         request: Request,
         response: Response,
       ) => Promise<void>;
@@ -182,9 +181,7 @@ describe("service worker safety policy", () => {
     expect(source).toContain(
       "event.waitUntil(operation.then(({ cacheWrite }) => cacheWrite))",
     );
-    expect(source).toContain(
-      "cacheWrite = putRuntimeResponse(cache, request, networkResponse)",
-    );
+    expect(source).toContain("putRuntimeResponse(request, networkResponse)");
   });
 
   it("bounds runtime entries by count and timestamped age", () => {
@@ -210,7 +207,7 @@ describe("service worker safety policy", () => {
       },
     });
 
-    await workerContext.putRuntimeResponse(runtimeCache, request, response);
+    await workerContext.putRuntimeResponse(request, response);
 
     const cachedResponse = await runtimeCache.match(request);
     const metadataCache = await caches.open("docmost-pwa-v10-runtime-metadata");
@@ -234,7 +231,6 @@ describe("service worker safety policy", () => {
           `http://localhost:3000/assets/chunk-${index}.js`,
         );
         return workerContext.putRuntimeResponse(
-          runtimeCache,
           request,
           new Response(`chunk-${index}`),
         );
@@ -314,6 +310,71 @@ describe("service worker safety policy", () => {
     ).toBeUndefined();
   });
 
+  it("evicts an in-flight public write when a private response follows", async () => {
+    let release!: () => void;
+    let started!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { caches, workerContext } = createServiceWorkerHarness({
+      beforeCachePut: async (name) => {
+        if (name.endsWith("-runtime")) {
+          started();
+          await gate;
+        }
+      },
+    });
+    const request = new Request("http://localhost:3000/assets/policy.js");
+    const first = workerContext.putRuntimeResponse(
+      request,
+      new Response("public"),
+    );
+    await writing;
+    const second = workerContext.putRuntimeResponse(
+      request,
+      new Response("private", { headers: { "Cache-Control": "private" } }),
+    );
+    release();
+    await Promise.all([first, second]);
+    for (const suffix of ["runtime", "runtime-metadata"]) {
+      expect(
+        await (await caches.open(`docmost-pwa-v10-${suffix}`)).match(request),
+      ).toBeUndefined();
+    }
+  });
+
+  it("ignores a late public fetch after a newer no-store response", async () => {
+    const { caches, workerContext, fetchMock } = createServiceWorkerHarness();
+    const request = new Request(
+      "http://localhost:3000/locales/en/translation.json",
+    );
+    let finish!: (value: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response("new", { headers: { "Cache-Control": "no-store" } }),
+    );
+    const first = workerContext.networkFirstForResource(request);
+    await (
+      await workerContext.networkFirstForResource(request)
+    ).cacheWrite;
+    finish(new Response("old"));
+    await (
+      await first
+    ).cacheWrite;
+    for (const suffix of ["runtime", "runtime-metadata"]) {
+      expect(
+        await (await caches.open(`docmost-pwa-v10-${suffix}`)).match(request),
+      ).toBeUndefined();
+    }
+  });
+
   it.each(["max-age=3600, NO-STORE", "private", 'Private="field"'])(
     "evicts a previously public resource and timestamp for %s",
     async (policy) => {
@@ -321,14 +382,9 @@ describe("service worker safety policy", () => {
       const request = new Request("http://localhost:3000/assets/policy.js");
       const cache = await caches.open("docmost-pwa-v10-runtime");
       const metadata = await caches.open("docmost-pwa-v10-runtime-metadata");
-      await workerContext.putRuntimeResponse(
-        cache,
-        request,
-        new Response("public"),
-      );
+      await workerContext.putRuntimeResponse(request, new Response("public"));
       expect(await cache.match(request)).toBeDefined();
       await workerContext.putRuntimeResponse(
-        cache,
         request,
         new Response("new", {
           headers: { "Cache-Control": policy },

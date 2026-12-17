@@ -13,6 +13,8 @@ const RUNTIME_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 let lastRuntimeExpiryCheck = 0;
 let runtimeMaintenancePromise = null;
 let runtimeMaintenanceRequested = false;
+const runtimeFetches = new Map();
+const runtimeWrites = new Map();
 
 const APP_SHELL_ASSETS = [
   "/offline.html",
@@ -142,11 +144,14 @@ self.addEventListener("message", (event) => {
     return;
   }
 
+  runtimeFetches.clear();
   event.waitUntil(
-    Promise.all([
-      caches.delete(RUNTIME_CACHE),
-      caches.delete(RUNTIME_METADATA_CACHE),
-    ]),
+    Promise.allSettled([...runtimeWrites.values()]).then(() =>
+      Promise.all([
+        caches.delete(RUNTIME_CACHE),
+        caches.delete(RUNTIME_METADATA_CACHE),
+      ]),
+    ),
   );
 });
 
@@ -252,33 +257,21 @@ function canCacheStatic(response, pathname) {
  * Fresh response and background cache completion.
  */
 async function networkFirstForResource(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  let response;
+  const result = await updateRuntimeCache(request);
+  if (result.response) return result;
 
-  try {
-    response = await fetch(request);
-  } catch {
-    const cachedResponse = await getFreshRuntimeResponse(cache, request);
-    if (cachedResponse) {
-      return {
-        response: cachedResponse,
-        cacheWrite: Promise.resolve(),
-      };
-    }
-    return {
-      response: new Response("Offline", {
+  const cache = await caches.open(RUNTIME_CACHE);
+  const cachedResponse = await getFreshRuntimeResponse(cache, request);
+  return {
+    response:
+      cachedResponse ??
+      new Response("Offline", {
         status: 503,
         statusText: "Offline",
         headers: { "Content-Type": "text/plain; charset=UTF-8" },
       }),
-      cacheWrite: Promise.resolve(),
-    };
-  }
-
-  const cacheWrite = putRuntimeResponse(cache, request, response).catch(() => {
-    // A cache quota failure must not hide a successful network response.
-  });
-  return { response, cacheWrite };
+    cacheWrite: Promise.resolve(),
+  };
 }
 
 /**
@@ -323,38 +316,53 @@ async function staleWhileRevalidate(request, networkResponsePromise) {
  * Network response and background cache completion.
  */
 async function updateRuntimeCache(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  let networkResponse;
-
+  const current = {};
+  runtimeFetches.set(request.url, current);
   try {
-    networkResponse = await fetch(request);
+    const networkResponse = await fetch(request);
+    const cacheWrite =
+      runtimeFetches.get(request.url) === current
+        ? putRuntimeResponse(request, networkResponse).catch(() => {
+            // A cache quota failure must not hide a successful network response.
+          })
+        : Promise.resolve();
+    return { response: networkResponse, cacheWrite };
   } catch {
-    return {
-      response: null,
-      cacheWrite: Promise.resolve(),
-    };
+    return { response: null, cacheWrite: Promise.resolve() };
+  } finally {
+    if (runtimeFetches.get(request.url) === current) {
+      runtimeFetches.delete(request.url);
+    }
   }
-
-  const cacheWrite = putRuntimeResponse(cache, request, networkResponse).catch(
-    () => {
-      // The fetched response is still usable when runtime caching fails.
-    },
-  );
-  return { response: networkResponse, cacheWrite };
 }
 
 /**
  * Stores the original response plus separate timestamp metadata and enforces
  * the bounded runtime-cache policy.
  *
- * @param {Cache} cache - Runtime cache.
  * @param {Request} request - Cache key.
  * @param {Response} response - Fresh network response.
  * @returns {Promise<void>} Promise resolved after cache maintenance.
  */
-async function putRuntimeResponse(cache, request, response) {
+async function putRuntimeResponse(request, response) {
   const pathname = new URL(request.url).pathname;
   const copy = canCacheStatic(response, pathname) ? response.clone() : null;
+  // Clone before yielding the response. Serialize only mutations of the same URL.
+  const previous = runtimeWrites.get(request.url) ?? Promise.resolve();
+  const write = previous
+    .catch(() => {})
+    .then(() => commitRuntimeResponse(request, pathname, copy));
+  runtimeWrites.set(request.url, write);
+  try {
+    await write;
+  } finally {
+    if (runtimeWrites.get(request.url) === write)
+      runtimeWrites.delete(request.url);
+  }
+}
+
+async function commitRuntimeResponse(request, pathname, copy) {
+  const cache = await caches.open(RUNTIME_CACHE);
   const metadataCache = await caches.open(RUNTIME_METADATA_CACHE);
   if (!copy) {
     await Promise.all([cache.delete(request), metadataCache.delete(request)]);
@@ -431,6 +439,7 @@ function scheduleRuntimeCacheMaintenance(cache, metadataCache) {
  * @returns {Promise<Response|undefined>} Fresh cached response, if present.
  */
 async function getFreshRuntimeResponse(cache, request) {
+  if (runtimeWrites.has(request.url)) return undefined;
   const response = await cache.match(request);
   if (!response) {
     const metadataCache = await caches.open(RUNTIME_METADATA_CACHE);
