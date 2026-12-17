@@ -12,7 +12,7 @@ const test = base.extend({
   serviceWorkers: async ({ browserName: _browserName }, provide, info) => {
     // Network interception cannot see requests controlled by a Service Worker.
     const injectsNetworkFault =
-      /^live (network failure|delayed response|TSV|empty database)/.test(
+      /^live (network failure|delayed response|TSV|empty database|sidebar pagination)/.test(
         info.title,
       );
     await provide(injectsNetworkFault ? "block" : "allow");
@@ -565,6 +565,69 @@ test("live result links highlight matches and navigate without enabling page wri
     .getByRole("button", { name: "Next match (Enter)", exact: true })
     .click();
   await expect(page.getByText("2/2", { exact: true })).toBeVisible();
+});
+
+test("live sidebar pagination preserves roots and waits for explicit retry", async ({
+  page,
+}) => {
+  let attempts = 0;
+  // Keep the pagination fault independent of the order of other live fixtures.
+  const first = {
+    id: fixture.databasePageId,
+    databaseId: fixture.databaseId,
+    nodeType: "database",
+    spaceId: fixture.spaceId,
+    slugId: fixture.route.split("/").at(-1),
+    title: "First database",
+    position: "a0",
+    parentPageId: null,
+    hasChildren: false,
+  };
+  const second = {
+    ...first,
+    id: randomUUID(),
+    databaseId: fixture.otherDatabaseId,
+    slugId: fixture.otherRoute.split("/").at(-1),
+    title: "Second database",
+    position: "a1",
+  };
+  await page.route("**/api/pages/sidebar-pages?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("spaceId") !== fixture.spaceId || params.has("pageId")) {
+      return route.continue();
+    }
+    const cursor = params.get("cursor");
+    if (cursor === "next") {
+      attempts += 1;
+      if (attempts === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({
+        json: { success: true, status: 200, data: { items: [second], meta: {} } },
+      });
+    }
+    await route.fulfill({
+      json: {
+        success: true,
+        status: 200,
+        data: { items: [first], meta: { nextCursor: "next" } },
+      },
+    });
+  });
+  await page.goto(fixture.route.split("/db/")[0]);
+  const loadMore = page.getByRole("button", { name: "Load more", exact: true });
+  const firstRoot = page.getByRole("treeitem", { name: "First database", exact: true });
+  await expect(firstRoot).toBeVisible();
+  expect(attempts).toBe(0);
+  await loadMore.click();
+  const retry = page.getByRole("button", { name: /Failed to load subpages.*Retry/ });
+  await expect(retry).toBeVisible();
+  await expect(firstRoot).toBeVisible();
+  // Give an unguarded query effect a chance to repeat a failed fetch.
+  await page.waitForTimeout(500);
+  expect(attempts).toBe(1);
+  await retry.click();
+  await expect(page.getByRole("treeitem", { name: "Second database", exact: true })).toBeVisible();
+  await expect(retry).toBeHidden();
+  expect(attempts).toBe(2);
 });
 
 test("live subpage order is saved without changing the page tree order", async ({

@@ -81,6 +81,16 @@ describe("page-service sidebar reads", () => {
     expect(getMock.mock.calls[0][1].paramsSerializer.serialize(params)).toBe('pageId=parent&sort=updated');
   });
 
+  it("stops a cyclic child cursor without requesting the same page again", async () => {
+    getMock.mockResolvedValue({
+      data: { items: [], meta: { nextCursor: "loop" } },
+    });
+    await expect(getAllSidebarPages({ spaceId: "space-id" })).rejects.toThrow(
+      "Repeated sidebar cursor",
+    );
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
   it("paginates all sidebar pages through the canonical GET route", async () => {
     getMock
       .mockResolvedValueOnce({

@@ -190,6 +190,9 @@ export async function getAllSidebarPages(
     pageParams.push(cursor);
 
     cursor = data.meta.nextCursor ?? undefined;
+    if (cursor && pageParams.includes(cursor)) {
+      throw new Error("Repeated sidebar cursor");
+    }
   } while (cursor);
 
   return {

@@ -27,7 +27,16 @@ import {
 } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import classes from "@/features/page/tree/styles/tree.module.css";
-import { Badge, Box, Loader, Menu, rem, Text, Tooltip } from "@mantine/core";
+import {
+  Badge,
+  Box,
+  Button,
+  Loader,
+  Menu,
+  rem,
+  Text,
+  Tooltip,
+} from "@mantine/core";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -164,6 +173,9 @@ function SpaceTreeComponent(
     hasNextPage,
     fetchNextPage,
     isFetching,
+    isError,
+    isFetchNextPageError,
+    refetch,
   } = useGetRootSidebarPagesQuery({
     spaceId,
   });
@@ -218,30 +230,22 @@ function SpaceTreeComponent(
     setPendingBulkOpen(null);
   }, [spaceId]);
 
-  useEffect(() => {
-    if (hasNextPage && !isFetching) {
-      fetchNextPage();
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetching && !isError && !isBulkBusy) {
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [hasNextPage, fetchNextPage, isFetching, spaceId]);
+  }, [hasNextPage, isFetching, isError, isBulkBusy, fetchNextPage]);
 
   useEffect(() => {
-    if (pagesData?.pages && !hasNextPage) {
-      const allItems = pagesData.pages.flatMap((page) => page.items);
-      const treeData = buildTree(allItems);
-
-      setData((prev) => {
-        // fresh space; full reset
-        if (prev.length === 0 || prev[0]?.spaceId !== spaceId) {
-          setIsDataLoaded(true);
-          return treeData;
-        }
-
-        // same space; append only missing roots
-        setIsDataLoaded(true);
-        return mergeRootTrees(prev, treeData);
-      });
-    }
-  }, [pagesData, hasNextPage, spaceId]);
+    if (!pagesData?.pages) return;
+    const treeData = buildTree(pagesData.pages.flatMap((page) => page.items));
+    setData((prev) =>
+      prev[0]?.spaceId === spaceId ? mergeRootTrees(prev, treeData) : treeData,
+    );
+    setIsDataLoaded(true);
+    // A server page can be empty after access filtering.
+    if (treeData.length === 0) loadMore();
+  }, [pagesData, spaceId, setData]);
 
   useEffect(() => {
     if (!isDataLoaded || !isTreeReady || !activeTreeNodeId) {
@@ -256,15 +260,30 @@ function SpaceTreeComponent(
         return;
       }
 
-      const ancestors = await getPageBreadcrumbs(activeTreeNodeId);
+      const ancestors = await queryClient.fetchQuery({
+        queryKey: PAGE_QUERY_KEYS.breadcrumbs(activeTreeNodeId),
+        queryFn: () => getPageBreadcrumbs(activeTreeNodeId),
+        staleTime: 30_000,
+      });
       if (
         isCancelled ||
         spaceIdRef.current !== spaceId ||
-        !ancestors ||
-        ancestors.length <= 1
+        !ancestors?.length ||
+        ancestors[0].spaceId !== spaceId
       ) {
         return;
       }
+
+      // Stop paging as soon as the active branch is available.
+      if (
+        !pagesData?.pages.some((page) =>
+          page.items.some((item) => item.id === ancestors[0].id),
+        )
+      ) {
+        loadMore();
+        return;
+      }
+      if (ancestors.length === 1) return;
 
       let flatTreeItems = buildTree(ancestors);
       const ancestorChildren = await Promise.all(
@@ -307,7 +326,15 @@ function SpaceTreeComponent(
     return () => {
       isCancelled = true;
     };
-  }, [activeTreeNodeId, isDataLoaded, isTreeReady, setData, spaceId]);
+  }, [
+    activeTreeNodeId,
+    isDataLoaded,
+    isTreeReady,
+    setData,
+    spaceId,
+    pagesData,
+    isError,
+  ]);
 
   useEffect(() => {
     if (!isDataLoaded || !isTreeReady || !activeTreeNodeId) {
@@ -350,10 +377,15 @@ function SpaceTreeComponent(
     [filteredData],
   );
   const allExpanded = useMemo(
-    () => areAllTreeNodesExpanded(expandableNodeIds, openTreeNodes),
-    [expandableNodeIds, openTreeNodes],
+    () =>
+      !hasNextPage && areAllTreeNodesExpanded(expandableNodeIds, openTreeNodes),
+    [expandableNodeIds, openTreeNodes, hasNextPage],
   );
-  const canToggle = isDataLoaded && isTreeReady && expandableNodeIds.length > 0;
+  const canToggle =
+    isDataLoaded &&
+    isTreeReady &&
+    !isError &&
+    (hasNextPage || expandableNodeIds.length > 0);
 
   const handleTreeRef = useCallback(
     (treeApi: TreeApi<SpaceTreeNode> | null) => {
@@ -437,8 +469,26 @@ function SpaceTreeComponent(
       bulkOperationIdRef.current !== operationId ||
       spaceIdRef.current !== spaceId;
 
+    let roots = filteredData;
+    if (hasNextPage) {
+      // Only an explicit Expand all needs every root before walking the tree.
+      let next = await fetchNextPage({ cancelRefetch: false });
+      while (!isCancelled() && !next.isError && next.hasNextPage) {
+        next = await fetchNextPage({ cancelRefetch: false });
+      }
+      if (isCancelled()) return;
+      if (next.isError || !next.data) {
+        setIsBulkBusy(false);
+        return;
+      }
+      roots = mergeRootTrees(
+        filteredData,
+        buildTree(next.data.pages.flatMap((page) => page.items)),
+      );
+    }
+
     const result = await loadTreeRecursively(
-      filteredData,
+      roots,
       (node) =>
         fetchAllAncestorChildren({
           pageId: node.id,
@@ -488,7 +538,16 @@ function SpaceTreeComponent(
       nodeIds: result.expandableNodeIds,
       hasFailures: result.failedNodeIds.length > 0,
     });
-  }, [canToggle, filteredData, isBulkBusy, setData, spaceId, t]);
+  }, [
+    canToggle,
+    filteredData,
+    isBulkBusy,
+    setData,
+    spaceId,
+    t,
+    hasNextPage,
+    fetchNextPage,
+  ]);
 
   useEffect(() => {
     if (!pendingBulkOpen) {
@@ -555,11 +614,14 @@ function SpaceTreeComponent(
 
   return (
     <div ref={mergedRef} className={classes.treeContainer}>
-      {isDataLoaded && filteredData.length === 0 && (
-        <Text size="xs" c="dimmed" py="xs" px="sm">
-          {t("No pages yet")}
-        </Text>
-      )}
+      {isDataLoaded &&
+        !isError &&
+        !hasNextPage &&
+        filteredData.length === 0 && (
+          <Text size="xs" c="dimmed" py="xs" px="sm">
+            {t("No pages yet")}
+          </Text>
+        )}
       {isRootReady && rootElement.current && (
         <Tree
           key={spaceId}
@@ -569,7 +631,16 @@ function SpaceTreeComponent(
           disableEdit={readOnly}
           {...controllers}
           width={width}
-          height={rootElement.current.clientHeight}
+          height={Math.max(0, height - (isError || hasNextPage ? 30 : 0))}
+          onScroll={({ scrollOffset, scrollDirection }) => {
+            const count = treeApiRef.current?.visibleNodes.length ?? 0;
+            if (
+              scrollDirection === "forward" &&
+              scrollOffset > 0 &&
+              scrollOffset + height >= (count - 5) * 30
+            )
+              loadMore();
+          }}
           ref={handleTreeRef}
           openByDefault={false}
           disableMultiSelection={true}
@@ -616,6 +687,26 @@ function SpaceTreeComponent(
             />
           )}
         </Tree>
+      )}
+      {(isError || hasNextPage) && (
+        <Button
+          fullWidth
+          size="compact-xs"
+          h={30}
+          variant="subtle"
+          loading={isFetching}
+          disabled={isBulkBusy}
+          onClick={() => {
+            if (!isError) loadMore();
+            else if (isFetchNextPageError)
+              void fetchNextPage({ cancelRefetch: false });
+            else void refetch();
+          }}
+        >
+          {isError
+            ? `${t("Failed to load subpages")}. ${t("Retry")}`
+            : t("Load more")}
+        </Button>
       )}
     </div>
   );

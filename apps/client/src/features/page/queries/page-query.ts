@@ -512,11 +512,15 @@ export function useGetRootSidebarPagesQuery(data: SidebarPagesParams) {
       data.spaceId,
       sidebarParams.includeNodeTypes,
     ),
+    retry: false,
     queryFn: async ({ pageParam }) => {
       return getSidebarPages({ ...sidebarParams, cursor: pageParam });
     },
     initialPageParam: undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.nextCursor ?? undefined,
+    getNextPageParam: (lastPage, _pages, _last, cursors) => {
+      const cursor = lastPage.meta?.nextCursor;
+      return cursor && !cursors.includes(cursor) ? cursor : undefined;
+    },
   });
 }
 
