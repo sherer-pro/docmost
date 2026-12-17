@@ -75,6 +75,7 @@ function createAttachmentQueryBuilder(rows: unknown[]) {
   const builder: any = {};
   Object.assign(builder, {
     innerJoin: jest.fn().mockReturnThis(),
+    whereRef: jest.fn().mockReturnThis(),
     $if: jest.fn((condition: boolean, callback: (qb: any) => any) =>
       condition ? callback(builder) : builder,
     ),
@@ -126,10 +127,9 @@ function createAttachmentSearchService(rows: unknown[]) {
     findById: jest.fn(async () => ({ id: 'user-1' })),
   };
   const pageAccessService = {
-    getSidebarAccessSnapshot: jest.fn(async () => ({
-      readablePageIds: new Set(['page-1']),
-      visiblePageIds: new Set(['page-1']),
-    })),
+    getEffectiveAccessForPages: jest.fn(
+      async () => new Map([['page-1', { capabilities: { canRead: true } }]]),
+    ),
   };
 
   const service = new SearchService(
@@ -532,7 +532,11 @@ describe('SearchService', () => {
     expect(
       state.whereCalls.some(([column]) => column === 'attachments.tsv'),
     ).toBe(true);
-    expect(state.orderByCalls).toContainEqual(['rank', 'desc']);
+    expect(state.orderByCalls).toEqual([
+      ['rank', 'desc'],
+      ['attachments.fileName', 'asc'],
+      ['attachments.id', 'asc'],
+    ]);
   });
 
   it('returns no attachment results for a blank query', async () => {
@@ -626,7 +630,13 @@ describe('SearchService', () => {
         slugId: 'readable',
       },
     };
-    const { service } = createAttachmentSearchService([hiddenRow, readableRow]);
+    const { service, pageAccessService } = createAttachmentSearchService([
+      hiddenRow,
+      hiddenRow,
+      hiddenRow,
+      hiddenRow,
+      readableRow,
+    ]);
 
     const result = await service.searchAttachments(
       { query: 'pdf', limit: 1 } as any,
@@ -634,6 +644,14 @@ describe('SearchService', () => {
     );
 
     expect(result.items).toEqual([readableRow]);
+    expect(
+      pageAccessService.getEffectiveAccessForPages.mock.calls.map(
+        (args: unknown[]) => args[0],
+      ),
+    ).toEqual([
+      [{ id: 'page-2', spaceId: 'space-1', workspaceId: 'workspace-1' }],
+      [{ id: 'page-1', spaceId: 'space-1', workspaceId: 'workspace-1' }],
+    ]);
   });
 
   it('keeps readable page suggestions after access filtering', async () => {

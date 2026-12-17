@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
@@ -273,7 +274,7 @@ export class PageAccessService {
       .where('deletedAt', 'is', null)
       .executeTakeFirst();
 
-    return space ? space.archivedAt ?? null : undefined;
+    return space ? (space.archivedAt ?? null) : undefined;
   }
 
   async assertSpaceIsActive(
@@ -398,7 +399,9 @@ export class PageAccessService {
   ): Promise<Map<string, EffectivePageAccess>> {
     const accessByPageId = new Map<string, EffectivePageAccess>();
     for (const page of pages) {
-      accessByPageId.set(page.id, this.noAccess());
+      if (page.workspaceId !== user.workspaceId) {
+        accessByPageId.set(page.id, this.noAccess());
+      }
     }
 
     const workspacePages = pages.filter(
@@ -412,7 +415,6 @@ export class PageAccessService {
     const spaceIds = [...new Set(workspacePages.map((page) => page.spaceId))];
     const isSystemBypass = this.isWorkspaceBypassUser(user, user.workspaceId);
 
-    const isSystemBypassBySpaceId = new Map<string, boolean>();
     const spaceRoleBySpaceId = new Map<string, SpaceRole | null>();
     const archivedAtBySpaceId = new Map<string, Date | null>();
 
@@ -428,13 +430,15 @@ export class PageAccessService {
         if (spaceArchivedAt !== undefined) {
           archivedAtBySpaceId.set(spaceId, spaceArchivedAt);
         }
-        isSystemBypassBySpaceId.set(spaceId, isSystemBypass);
       }),
     );
 
     if (isSystemBypass) {
       for (const page of workspacePages) {
-        if (!archivedAtBySpaceId.has(page.spaceId)) continue;
+        if (!archivedAtBySpaceId.has(page.spaceId)) {
+          accessByPageId.set(page.id, this.noAccess());
+          continue;
+        }
         const decision = this.evaluateDecision({
           isSystemBypass: true,
           userRule: null,
@@ -460,7 +464,7 @@ export class PageAccessService {
       this.db
         .selectFrom('pageAccessRules')
         .selectAll()
-        .where('pageId', 'in', pageIds)
+        .where(sql<boolean>`${sql.ref('pageId')} = any(${pageIds}::uuid[])`)
         .where('principalType', '=', PageAccessPrincipalType.USER)
         .where('userId', '=', user.id)
         .execute(),
@@ -468,9 +472,11 @@ export class PageAccessService {
         ? this.db
             .selectFrom('pageAccessRules')
             .selectAll()
-            .where('pageId', 'in', pageIds)
+            .where(sql<boolean>`${sql.ref('pageId')} = any(${pageIds}::uuid[])`)
             .where('principalType', '=', PageAccessPrincipalType.GROUP)
-            .where('groupId', 'in', groupIds)
+            .where(
+              sql<boolean>`${sql.ref('groupId')} = any(${groupIds}::uuid[])`,
+            )
             .execute()
         : Promise.resolve([]),
     ]);
@@ -488,11 +494,14 @@ export class PageAccessService {
     }
 
     for (const page of workspacePages) {
-      if (!archivedAtBySpaceId.has(page.spaceId)) continue;
+      if (!archivedAtBySpaceId.has(page.spaceId)) {
+        accessByPageId.set(page.id, this.noAccess());
+        continue;
+      }
       const userRule = userRuleByPageId.get(page.id) ?? null;
       const spaceRole = spaceRoleBySpaceId.get(page.spaceId) ?? null;
       const decision = this.evaluateDecision({
-        isSystemBypass: isSystemBypassBySpaceId.get(page.spaceId) ?? false,
+        isSystemBypass: false,
         userRule,
         groupRules: groupRulesByPageId.get(page.id) ?? [],
         spaceRole,
@@ -599,9 +608,8 @@ export class PageAccessService {
       return snapshot;
     }
 
-    const pages = await this.db
+    const activePages = this.db
       .selectFrom('pages')
-      .select(['id', 'parentPageId'])
       .where('spaceId', '=', spaceId)
       .where('workspaceId', '=', user.workspaceId)
       .where('deletedAt', 'is', null)
@@ -612,10 +620,9 @@ export class PageAccessService {
             .whereRef('spaces.id', '=', 'pages.spaceId')
             .where('spaces.deletedAt', 'is', null),
         ),
-      )
-      .execute();
+      );
+    const pages = await activePages.select(['id', 'parentPageId']).execute();
 
-    const pageIds = pages.map((page) => page.id);
     const visiblePageIds = new Set<string>();
     const readablePageIds = new Set<string>();
     const writablePageIds = new Set<string>();
@@ -624,7 +631,7 @@ export class PageAccessService {
     const manageAccessPageIds = new Set<string>();
     const visibleChildrenCountByParentId = new Map<string, number>();
 
-    if (pageIds.length === 0) {
+    if (pages.length === 0) {
       const snapshot = this.emptySidebarAccessSnapshot();
       this.logSidebarAccessSnapshotMetrics({
         userId: user.id,
@@ -661,24 +668,25 @@ export class PageAccessService {
         this.getHighestSpaceRole(user.id, spaceId),
       ]);
 
-      const userRules = await this.db
+      // Keep the page set in PostgreSQL even for spaces larger than the bind limit.
+      const rules = this.db
         .selectFrom('pageAccessRules')
         .select(['pageId', 'effect', 'role'])
-        .where('pageId', 'in', pageIds)
-        .where('principalType', '=', PageAccessPrincipalType.USER)
-        .where('userId', '=', user.id)
-        .execute();
-
-      const groupRules =
+        .where('pageId', 'in', activePages.select('id'));
+      const [userRules, groupRules] = await Promise.all([
+        rules
+          .where('principalType', '=', PageAccessPrincipalType.USER)
+          .where('userId', '=', user.id)
+          .execute(),
         groupIds.length > 0
-          ? await this.db
-              .selectFrom('pageAccessRules')
-              .select(['pageId', 'effect', 'role'])
-              .where('pageId', 'in', pageIds)
+          ? rules
               .where('principalType', '=', PageAccessPrincipalType.GROUP)
-              .where('groupId', 'in', groupIds)
+              .where(
+                sql<boolean>`${sql.ref('groupId')} = any(${groupIds}::uuid[])`,
+              )
               .execute()
-          : [];
+          : Promise.resolve([]),
+      ]);
 
       userRuleCount = userRules.length;
       groupRuleCount = groupRules.length;
@@ -695,18 +703,28 @@ export class PageAccessService {
         groupRulesByPageId.set(rule.pageId, existing);
       }
 
-      for (const page of pages) {
-        const decision = this.evaluateDecision({
-          isSystemBypass: false,
-          userRule: userRuleByPageId.get(page.id) ?? null,
-          groupRules: groupRulesByPageId.get(page.id) ?? [],
-          spaceRole,
-        });
-        const capabilities = this.resolveCapabilities(
-          decision,
+      const capabilitiesFor = (
+        userRule: PageAccessDecisionRule | null,
+        groupRules: PageAccessDecisionRule[],
+      ) =>
+        this.resolveCapabilities(
+          this.evaluateDecision({
+            isSystemBypass: false,
+            userRule,
+            groupRules,
+            spaceRole,
+          }),
           spaceRole,
           isSpaceArchived,
         );
+      const defaultCapabilities = capabilitiesFor(null, []);
+      for (const page of pages) {
+        const userRule = userRuleByPageId.get(page.id);
+        const groups = groupRulesByPageId.get(page.id);
+        const capabilities =
+          userRule || groups
+            ? capabilitiesFor(userRule ?? null, groups ?? [])
+            : defaultCapabilities;
 
         if (capabilities.canRead) {
           readablePageIds.add(page.id);
@@ -725,9 +743,9 @@ export class PageAccessService {
         }
       }
 
-      const parentByPageId = new Map<string, string | null>();
+      const parentByPageId = new Map<string, string>();
       for (const page of pages) {
-        parentByPageId.set(page.id, page.parentPageId ?? null);
+        if (page.parentPageId) parentByPageId.set(page.id, page.parentPageId);
       }
 
       for (const pageId of readablePageIds) {
@@ -771,7 +789,7 @@ export class PageAccessService {
     this.logSidebarAccessSnapshotMetrics({
       userId: user.id,
       spaceId,
-      pageCount: pageIds.length,
+      pageCount: pages.length,
       userRuleCount,
       groupRuleCount,
       snapshot,

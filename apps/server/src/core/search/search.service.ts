@@ -230,22 +230,6 @@ export class SearchService {
     });
   }
 
-  private filterReadableAttachmentResults(
-    searchResults: AttachmentSearchResponseDto[],
-    snapshotBySpaceId: Map<string, SidebarAccessSnapshot>,
-  ): AttachmentSearchResponseDto[] {
-    return searchResults.filter((result) => {
-      const spaceId = result.space?.id;
-      const pageId = result.page?.id ?? result.pageId;
-      if (!spaceId || !pageId) {
-        return false;
-      }
-
-      const snapshot = snapshotBySpaceId.get(spaceId);
-      return snapshot?.readablePageIds.has(pageId) ?? false;
-    });
-  }
-
   private buildVisiblePageIdsMap(
     snapshotBySpaceId: Map<string, SidebarAccessSnapshot>,
   ): Map<string, Set<string>> {
@@ -855,13 +839,17 @@ export class SearchService {
       .where('attachments.workspaceId', '=', opts.workspaceId)
       .where('attachments.pageId', 'is not', null)
       .where('attachments.spaceId', 'is not', null)
+      .where('pages.workspaceId', '=', opts.workspaceId)
+      .whereRef('pages.spaceId', '=', 'attachments.spaceId')
+      .where('spaces.workspaceId', '=', opts.workspaceId)
       .where('pages.deletedAt', 'is', null)
       .where('pages.templateKind', 'is', null)
       .where('spaces.archivedAt', 'is', null)
       .where('spaces.deletedAt', 'is', null)
       .where('attachments.tsv', '@@', textQuery)
       .orderBy('rank', 'desc')
-      .orderBy('attachments.fileName', 'asc');
+      .orderBy('attachments.fileName', 'asc')
+      .orderBy('attachments.id', 'asc');
 
     if (searchParams.spaceId) {
       queryResults = queryResults.where(
@@ -889,7 +877,7 @@ export class SearchService {
     const limit = searchParams.limit || DEFAULT_SEARCH_LIMIT;
     const offset = searchParams.offset || 0;
     const fetchBatchSize = this.getSearchFetchBatchSize(limit);
-    const snapshotBySpaceId = new Map<string, SidebarAccessSnapshot>();
+    const readableByPageId = new Map<string, boolean>();
     const searchResults: AttachmentSearchResponseDto[] = [];
     let rawOffset = 0;
     let readableRowsToSkip = offset;
@@ -904,22 +892,32 @@ export class SearchService {
         break;
       }
 
-      const normalizedBatch = this.normalizeSearchHighlights(
-        rawBatch as unknown as AttachmentSearchResponseDto[],
-      );
-
-      await this.buildSpaceAccessSnapshotMap(
-        authUser,
-        normalizedBatch,
-        snapshotBySpaceId,
-      );
-
-      const readableBatch = this.filterReadableAttachmentResults(
-        normalizedBatch,
-        snapshotBySpaceId,
-      );
-
-      for (const result of readableBatch) {
+      // Check only matching pages and reuse each decision for this request.
+      const batch = rawBatch as unknown as AttachmentSearchResponseDto[];
+      const unchecked = new Map<string, string>();
+      for (const { pageId, space } of batch) {
+        if (pageId && space?.id && !readableByPageId.has(pageId)) {
+          unchecked.set(pageId, space.id);
+        }
+      }
+      if (unchecked.size) {
+        const access = await this.pageAccessService.getEffectiveAccessForPages(
+          Array.from(unchecked, ([id, spaceId]) => ({
+            id,
+            spaceId,
+            workspaceId: opts.workspaceId,
+          })),
+          authUser,
+        );
+        for (const id of unchecked.keys()) {
+          readableByPageId.set(
+            id,
+            access.get(id)?.capabilities.canRead ?? false,
+          );
+        }
+      }
+      for (const result of batch) {
+        if (!result.space?.id || !readableByPageId.get(result.pageId)) continue;
         if (readableRowsToSkip > 0) {
           readableRowsToSkip -= 1;
           continue;
@@ -939,7 +937,7 @@ export class SearchService {
       rawOffset += rawBatch.length;
     }
 
-    return { items: searchResults };
+    return { items: this.normalizeSearchHighlights(searchResults) };
   }
 
   async searchSuggestions(

@@ -491,6 +491,7 @@ try {
         ...(mcpWriteOnly ? [] : [
           'test/database-tables.e2e-spec.ts',
           'test/attachment-text-search.e2e-spec.ts',
+          'test/sidebar-search.e2e-spec.ts',
         ]),
         'test/mcp-write-migration.e2e-spec.ts',
       ],
@@ -504,7 +505,7 @@ try {
     const [code] = await once(check, 'exit');
     if (code !== 0) throw new Error('PostgreSQL database acceptance failed');
     report.tests.push({
-      name: 'PostgreSQL transactions, concurrency, query bounds, legacy archive and plain-text attachment acceptance',
+      name: 'PostgreSQL transactions, concurrency, query bounds, legacy archive, plain-text attachments and large sidebar/search acceptance',
       passed: true,
     });
   }
