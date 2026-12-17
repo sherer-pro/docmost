@@ -253,6 +253,14 @@ test("AI documentation gate keeps full history and base/head revisions", () => {
       "validate checkout must use fetch-depth: 0 for AI guide diff checks",
     ],
     [
+      "&& github.event.before) ||",
+      "AI documentation gate must receive AI_GUIDE_BASE_SHA",
+    ],
+    [
+      "&& github.event.after) ||",
+      "AI documentation gate must receive AI_GUIDE_HEAD_SHA",
+    ],
+    [
       "          AI_GUIDE_BASE_SHA:",
       "AI documentation gate must receive AI_GUIDE_BASE_SHA",
     ],

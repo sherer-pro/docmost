@@ -415,8 +415,14 @@ function validateAiGuideGateMetadata(errors, ciSource) {
   const guideStep = steps.find(
     (step) => executableCommandLines(step, "pnpm check:ai-docs").length > 0,
   );
-  for (const variable of ["AI_GUIDE_BASE_SHA", "AI_GUIDE_HEAD_SHA"]) {
-    if (!guideStep || !new RegExp(`^\\s+${variable}:`, "mu").test(guideStep)) {
+  for (const [revision, field] of [
+    ["base", "before"],
+    ["head", "after"],
+  ]) {
+    const variable = `AI_GUIDE_${revision.toUpperCase()}_SHA`;
+    const push = `github.event_name == 'push' && github.event.before != '${"0".repeat(40)}' && github.event.${field}`;
+    const expected = `${variable}: \${{ github.event.pull_request.${revision}.sha || (${push}) || '' }}`;
+    if (!guideStep?.split(/\r?\n/u).some((line) => line.trim() === expected)) {
       errors.push(`AI documentation gate must receive ${variable}`);
     }
   }

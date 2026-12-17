@@ -68,8 +68,8 @@ jobs:
 
       - name: AI documentation contract check
         env:
-          AI_GUIDE_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          AI_GUIDE_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          AI_GUIDE_BASE_SHA: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          AI_GUIDE_HEAD_SHA: ${{ github.event.pull_request.head.sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.after) || '' }}
         run: pnpm check:ai-docs
 
       - name: Release source contract check

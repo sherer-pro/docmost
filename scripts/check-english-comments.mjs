@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
 const CODE_TARGET_DIRS = [
@@ -10,7 +11,12 @@ const CODE_TARGET_DIRS = [
   'packages/api-contract/src',
 ];
 const DOC_TARGET_DIRS = ['docs', 'apps/server/docs'];
-const ROOT_TEXT_FILES = ['Dockerfile', 'README.md', 'AGENTS.md', 'CONTRIBUTING.md'];
+const ROOT_TEXT_FILES = [
+  'Dockerfile',
+  'README.md',
+  'AGENTS.md',
+  'CONTRIBUTING.md',
+];
 
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const DOC_EXTENSIONS = new Set(['.md', '.mdx', '.txt']);
@@ -119,19 +125,26 @@ for (const dir of CODE_TARGET_DIRS) {
   }
 }
 
-for (const dir of DOC_TARGET_DIRS) {
-  for (const file of collectFiles(dir, DOC_EXTENSIONS)) {
-    const content = readFileSync(file, 'utf8');
-    if (CYRILLIC_RE.test(content)) {
-      violations.push({
-        file,
-        issues: [{ lineNumber: 1, line: 'contains Cyrillic characters' }],
-      });
-    }
-  }
-}
+// Include new docs and force-added files, but leave ignored local reports alone.
+const docs = existsSync('.git')
+  ? execFileSync(
+      'git',
+      [
+        'ls-files',
+        '-z',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '--',
+        ...DOC_TARGET_DIRS,
+      ],
+      { encoding: 'utf8' },
+    )
+      .split('\0')
+      .filter((file) => DOC_EXTENSIONS.has(extname(file)) && existsSync(file))
+  : DOC_TARGET_DIRS.flatMap((dir) => collectFiles(dir, DOC_EXTENSIONS));
 
-for (const file of ROOT_TEXT_FILES) {
+for (const file of [...docs, ...ROOT_TEXT_FILES]) {
   const content = readFileSync(file, 'utf8');
   if (CYRILLIC_RE.test(content)) {
     violations.push({
