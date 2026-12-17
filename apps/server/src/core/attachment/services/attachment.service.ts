@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { Readable } from 'stream';
 import { StorageService } from '../../../integrations/storage/storage.service';
@@ -41,7 +42,10 @@ import {
   validateFileExtensionAndSignature,
 } from '../../../common/helpers/file-validation';
 import { QueueOutboxService } from '../../../integrations/queue/outbox/queue-outbox.service';
-import { diagramFileName, diagramOriginalExtensions, type DiagramType } from '../../../collaboration/diagram-version-intent';
+import {
+  diagramFileName,
+  type DiagramType,
+} from '../../../collaboration/diagram-version-intent';
 
 type LegacyAttachmentCleanupScope = 'page' | 'space' | 'user_avatar';
 
@@ -121,13 +125,8 @@ export class AttachmentService {
       });
     }
 
-    let isUpdate = false;
-    let attachmentId = null;
     let existingAttachment: Attachment | null = null;
-
-    // passing attachmentId to allow for updating diagrams
-    // instead of creating new files for each save
-    if (opts?.attachmentId) {
+    if (opts.attachmentId) {
       existingAttachment = await this.attachmentRepo.findById(
         opts.attachmentId,
       );
@@ -147,30 +146,32 @@ export class AttachmentService {
       if (isWorkspaceMismatch || isPageMismatch || isExtensionMismatch) {
         throw new ForbiddenException('File attachment does not match');
       }
-      attachmentId = opts.attachmentId;
-      isUpdate = true;
-    } else {
-      attachmentId = uuid7();
     }
 
-    // A legacy overwrite must use a fresh object path until metadata wins its
-    // comparison and confirms no diagram snapshot has sealed the attachment.
-    const versioned = isUpdate && diagramOriginalExtensions.includes(preparedFile.fileExtension);
-    const versionFolder = versioned ? `${uuid4()}/` : '';
+    // Keep the live bytes intact until the metadata swap commits.
+    const attachmentId = existingAttachment?.id ?? uuid7();
+    const versionFolder = existingAttachment ? `${uuid4()}/` : '';
     const filePath = `${getAttachmentFolderPath(AttachmentType.File, workspaceId)}/${attachmentId}/${versionFolder}${preparedFile.fileName}`;
 
     const { stream, getBytesRead } = createByteCountingStream(
       preparedFile.multiPartFile.file,
     );
 
-    await this.uploadToDrive(filePath, stream);
-
-    // Update fileSize from the consumed stream
-    preparedFile.fileSize = getBytesRead();
+    try {
+      await this.uploadToDrive(filePath, stream);
+      if (preparedFile.multiPartFile.file.truncated) {
+        throw new PayloadTooLargeException();
+      }
+      preparedFile.fileSize = getBytesRead();
+    } catch (error) {
+      stream.destroy();
+      await this.discardUploadObject(filePath);
+      throw error;
+    }
 
     let attachment: Attachment = null;
     try {
-      if (isUpdate) {
+      if (existingAttachment) {
         attachment = await this.attachmentRepo.updateAttachment(
           {
             filePath,
@@ -189,12 +190,11 @@ export class AttachmentService {
             updatedAt: new Date(),
           },
           attachmentId,
-          versioned ? existingAttachment : undefined,
+          existingAttachment,
         );
-        if (!attachment && versioned)
-          throw new ConflictException('The diagram changed during upload');
-        if (!attachment)
-          throw new NotFoundException('Attachment was removed during upload');
+        if (!attachment) {
+          throw new ConflictException('The attachment changed during upload');
+        }
       } else {
         attachment = await this.saveAttachment({
           attachmentId,
@@ -210,24 +210,19 @@ export class AttachmentService {
     } catch (error) {
       this.logger.error({ event: 'attachment_metadata_persist_failed' });
 
-      if (
-        !isUpdate ||
-        !existingAttachment?.filePath ||
-        existingAttachment.filePath !== filePath
-      ) {
-        await this.deleteRedundantFile(filePath);
-      }
-
+      await this.discardUploadObject(
+        filePath,
+        error instanceof ConflictException ? undefined : attachmentId,
+      );
       if (error instanceof ConflictException) throw error;
       throw new BadRequestException('Failed to upload file');
     }
 
     if (
-      isUpdate &&
       existingAttachment?.filePath &&
       existingAttachment.filePath !== filePath
     ) {
-      await this.deleteRedundantFile(existingAttachment.filePath);
+      await this.discardUploadObject(existingAttachment.filePath);
     }
 
     if (this.initialContentIndexStatus(attachment.fileExt) === 'pending') {
@@ -254,6 +249,22 @@ export class AttachmentService {
 
     await this.enqueueFileSearch(attachment.id);
     return attachment;
+  }
+
+  private async discardUploadObject(
+    filePath: string,
+    uncertainCommitId?: string,
+  ) {
+    try {
+      // The database may have committed even if the acknowledgement was lost.
+      if (uncertainCommitId) {
+        const current = await this.attachmentRepo.findById(uncertainCommitId);
+        if (current?.filePath === filePath) return;
+      }
+      await this.storageService.delete(filePath);
+    } catch {
+      this.logger.error({ event: 'attachment_redundant_delete_failed' });
+    }
   }
 
   async enqueueFileSearch(attachmentId: string) {

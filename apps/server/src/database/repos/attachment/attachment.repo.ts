@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { dbOrTx } from '@docmost/db/utils';
+import { anyUuid } from '@docmost/db/utils/bulk-query';
 import { lockDiagramSource } from './diagram-versions.repo';
 import {
   Attachment,
@@ -80,7 +81,7 @@ export class AttachmentRepo {
     return dbOrTx(this.db, opts?.trx)
       .selectFrom('attachments')
       .select(this.baseFields)
-      .where('id', 'in', attachmentIds)
+      .where('id', '=', anyUuid(attachmentIds))
       .where('workspaceId', '=', workspaceId)
       .where('deletedAt', 'is', null)
       .execute();
@@ -130,22 +131,41 @@ export class AttachmentRepo {
   async updateAttachment(
     updatableAttachment: UpdatableAttachment,
     attachmentId: string,
-    expected?: Pick<Attachment, 'filePath' | 'pageId' | 'spaceId' | 'workspaceId'>,
-  ): Promise<Attachment> {
-    const update = (db: KyselyDB | KyselyTransaction) => db
-      .updateTable('attachments')
-      .set(updatableAttachment)
-      .where('id', '=', attachmentId)
-      .where('diagramState', 'is', null)
-      .$if(Boolean(expected), q => q.where('filePath', '=', expected.filePath)
-        .where('pageId', '=', expected.pageId).where('spaceId', '=', expected.spaceId)
-        .where('workspaceId', '=', expected.workspaceId).where('deletedAt', 'is', null))
-      .returning(this.baseFields)
-      .executeTakeFirst();
-    if (!expected) return update(this.db);
+    expected: Pick<Attachment, 'filePath' | 'pageId' | 'spaceId' | 'workspaceId'>,
+  ): Promise<Attachment | undefined> {
     return this.db.transaction().execute(async (trx) => {
       await lockDiagramSource(trx, attachmentId);
-      return update(trx);
+      // Wait for concurrent foreign-key pins before taking the snapshot used
+      // to check them. New pins must wait until the swap has committed.
+      const source = await trx
+        .selectFrom('attachments')
+        .select('id')
+        .where('id', '=', attachmentId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!source) return undefined;
+
+      return trx
+        .updateTable('attachments')
+        .set(updatableAttachment)
+        .where('id', '=', attachmentId)
+        .where('diagramState', 'is', null)
+        .where('filePath', '=', expected.filePath)
+        .where('pageId', '=', expected.pageId)
+        .where('spaceId', '=', expected.spaceId)
+        .where('workspaceId', '=', expected.workspaceId)
+        .where('deletedAt', 'is', null)
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('pageDuplicateAttachmentPins')
+                .select('sourceAttachmentId')
+                .where('sourceAttachmentId', '=', attachmentId),
+            ),
+          ),
+        )
+        .returning(this.baseFields)
+        .executeTakeFirst();
     });
   }
 

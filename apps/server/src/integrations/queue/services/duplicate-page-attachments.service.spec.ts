@@ -1,4 +1,9 @@
+import { dir } from 'tmp-promise';
+import { LocalDriver } from '../../storage/drivers/local.driver';
+import { StorageService } from '../../storage/storage.service';
 import { QueueJob } from '../constants';
+import { QueueOutboxService } from '../outbox/queue-outbox.service';
+import { QueueOutboxKind } from '../outbox/queue-outbox.types';
 import { DuplicatePageAttachmentsService } from './duplicate-page-attachments.service';
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
@@ -48,6 +53,104 @@ function query(result: unknown, terminal: 'execute' | 'executeTakeFirst') {
 }
 
 describe('DuplicatePageAttachmentsService recovery', () => {
+  it.each([false, true])(
+    'retains pins until missing bytes are restored (destination row %s)',
+    async (exists) => {
+      const source = sourceAttachment(OLD_ATTACHMENT_ID_1);
+      const destination = {
+        ...source,
+        id: NEW_ATTACHMENT_ID_1,
+        spaceId: SPACE_ID,
+        pageId: NEW_PAGE_ID,
+        filePath: source.filePath.replace(
+          OLD_ATTACHMENT_ID_1,
+          NEW_ATTACHMENT_ID_1,
+        ),
+      };
+      const insert = {
+        values: jest.fn().mockReturnThis(),
+        execute: jest.fn(),
+      };
+      const db = {
+        selectFrom: jest.fn(),
+        insertInto: jest.fn(() => insert),
+      };
+      const outboxRepo = {
+        claimNext: jest.fn().mockResolvedValue({
+          id: 'outbox-id',
+          kind: QueueOutboxKind.DUPLICATE_PAGE_ATTACHMENTS,
+          attemptCount: 1,
+          payload: {
+            workspaceId: WORKSPACE_ID,
+            rootPageId: OLD_PAGE_ID,
+            newPageId: NEW_PAGE_ID,
+            spaceId: SPACE_ID,
+            attachmentMappings: [
+              mapping(OLD_ATTACHMENT_ID_1, NEW_ATTACHMENT_ID_1),
+            ],
+          },
+        }),
+        markForRetry: jest.fn().mockResolvedValue(true),
+        markDuplicatePageAttachmentsCompleted: jest
+          .fn()
+          .mockResolvedValue(true),
+      };
+      const queue = { add: jest.fn() };
+      const tmp = await dir({ unsafeCleanup: true });
+      try {
+        const storage = new StorageService(
+          new LocalDriver({ storagePath: tmp.path }),
+        );
+        const handler = new DuplicatePageAttachmentsService(
+          db as any,
+          storage,
+          queue as any,
+          queue as any,
+        );
+        const outbox = new QueueOutboxService(
+          db as any,
+          outboxRepo as any,
+          {} as any,
+          {} as any,
+          {} as any,
+          handler,
+          queue as any,
+          queue as any,
+          {} as any,
+        );
+        const deliver = () => {
+          db.selectFrom
+            .mockReturnValueOnce(query([source], 'execute'))
+            .mockReturnValueOnce(
+              query(exists ? destination : undefined, 'executeTakeFirst'),
+            );
+          return outbox.processAvailable(1);
+        };
+
+        await deliver();
+        expect(outboxRepo.markForRetry).toHaveBeenCalledTimes(1);
+        expect(
+          outboxRepo.markDuplicatePageAttachmentsCompleted,
+        ).not.toHaveBeenCalled();
+        expect(insert.execute).not.toHaveBeenCalled();
+        expect(queue.add).not.toHaveBeenCalled();
+
+        const bytes = Buffer.alloc(source.fileSize, 'x');
+        await storage.upload(source.filePath, bytes);
+        await deliver();
+        await expect(storage.read(destination.filePath)).resolves.toEqual(
+          bytes,
+        );
+        expect(insert.execute).toHaveBeenCalledTimes(exists ? 0 : 1);
+        expect(
+          outboxRepo.markDuplicatePageAttachmentsCompleted,
+        ).toHaveBeenCalledTimes(1);
+      } finally {
+        await tmp.cleanup();
+      }
+    },
+  );
+
   it('resumes a partial copy without recopying a consistent destination', async () => {
     const sources = [
       sourceAttachment(OLD_ATTACHMENT_ID_1),

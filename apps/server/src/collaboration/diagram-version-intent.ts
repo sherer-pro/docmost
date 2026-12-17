@@ -6,14 +6,6 @@ import type { DiagramType } from '../common/helpers/prosemirror/diagram-node';
 export { diagramTypes, type DiagramType } from '../common/helpers/prosemirror/diagram-node';
 
 export const diagramFileName = (type: DiagramType) => `diagram.${type}.svg`;
-export const diagramOriginalExtensions = [
-  '.svg',
-  '.png',
-  '.drawio',
-  '.xml',
-  '.excalidraw',
-  '.json',
-];
 export const diagramFileExtensions = (type: DiagramType) =>
   type === 'drawio'
     ? ['.svg', '.png', '.drawio', '.xml']

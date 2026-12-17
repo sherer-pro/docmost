@@ -21,6 +21,7 @@ export interface StorageDriver {
     options?: { recreateClient?: boolean },
   ): Promise<void>;
 
+  /** Resolve only after copying the object. A missing source must reject. */
   copy(fromFilePath: string, toFilePath: string): Promise<void>;
 
   read(filePath: string): Promise<Buffer>;

@@ -7,6 +7,15 @@ Existing page ACL checks apply before returning results. Extraction retains the
 binary text. Existing eligible text files are queued by the plain-text backfill;
 active claims and unrelated terminal failures are retained.
 
+An ordinary upload that exceeds the multipart limit returns HTTP 400. A
+replacement writes to a new object first. The database switches the path only
+if the original page, space, workspace and object path still match and no
+pending copy pins the source. A conflicting replacement returns HTTP 409.
+After a lost database acknowledgement, cleanup preserves the candidate if
+publication cannot be ruled out. A missing copy source fails the copy job and
+keeps its pin for recovery. A failed index write returns the current extraction
+claim to `pending` for retry when the database is reachable.
+
 An overwrite whose target is absent or mismatches the workspace, page or
 extension returns the same `409 attachment_target_conflict` response without
 target metadata. The diagram editors use the version API for new saves. Once a

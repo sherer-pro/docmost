@@ -273,6 +273,57 @@ describe('AttachmentContentService', () => {
     );
   });
 
+  it('releases only the current claim and retries a failed index transaction', async () => {
+    const file = {
+      id: 'attachment-1',
+      filePath: 'files/document.txt',
+      fileExt: '.txt',
+      fileSize: 5,
+      contentIndexStatus: 'pending',
+    };
+    const { db, updates, updateQuery } = createDb(file);
+    const failure = new Error('transaction unavailable');
+    const execute = jest
+      .fn()
+      .mockRejectedValueOnce(failure)
+      .mockImplementation((callback) => callback(db));
+    const search = { add: jest.fn() };
+    const service = new AttachmentContentService(
+      {
+        exists: async () => true,
+        read: async () => Buffer.from('hello'),
+      } as any,
+      { ...db, transaction: () => ({ execute }) } as any,
+      {} as any,
+      search as any,
+    );
+
+    await expect(service.indexAttachment(file.id)).rejects.toBe(failure);
+    expect(updates.at(-1)).toMatchObject({
+      contentIndexStatus: 'pending',
+      contentIndexError: 'index_write_failed',
+      contentIndexStartedAt: null,
+    });
+    expect(updateQuery.where).toHaveBeenCalledWith(
+      'contentIndexStartedAt',
+      '=',
+      updates[0].contentIndexStartedAt,
+    );
+    expect(updateQuery.where).toHaveBeenCalledWith(
+      'contentIndexStatus',
+      '=',
+      'processing',
+    );
+    expect(search.add).not.toHaveBeenCalled();
+
+    await service.indexAttachment(file.id);
+    expect(updates.at(-1)).toMatchObject({
+      contentIndexStatus: 'ready',
+      textContent: 'hello',
+    });
+    expect(search.add).toHaveBeenCalledTimes(1);
+  });
+
   it('does not re-extract content that is already at the current version', async () => {
     const storage = { read: jest.fn() };
     const { service, updates } = createService(

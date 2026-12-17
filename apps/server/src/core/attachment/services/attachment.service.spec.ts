@@ -144,7 +144,7 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
     searchQueue as any,
   );
 
-  const basePreparedFile = {
+  const createPreparedFile = () => ({
     fileName: 'diagram.drawio',
     fileExtension: '.drawio',
     fileSize: 128,
@@ -152,7 +152,7 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
     multiPartFile: {
       file: Readable.from(Buffer.from('safe-content')),
     },
-  };
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -160,7 +160,7 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
     // Prepare stable and safe input for uploadFile without real multipart parsing.
     jest
       .spyOn(attachmentUtils, 'prepareFile')
-      .mockResolvedValue(basePreparedFile as any);
+      .mockResolvedValue(createPreparedFile() as any);
     jest
       .spyOn(fileValidation, 'readMagicBytesFromStream')
       .mockResolvedValue(Buffer.from('73616665', 'hex'));
@@ -298,9 +298,10 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
     expect(storageService.delete).toHaveBeenCalledWith(
       expect.stringMatching(/^workspace-id\/files\/[^/]+\/diagram\.drawio$/),
     );
-    expect(attachmentRepo.deleteAttachmentByFilePath).toHaveBeenCalledWith(
-      expect.stringMatching(/^workspace-id\/files\/[^/]+\/diagram\.drawio$/),
+    expect(attachmentRepo.findById).toHaveBeenCalledWith(
+      attachmentRepo.insertAttachment.mock.calls[0][0].id,
     );
+    expect(attachmentRepo.deleteAttachmentByFilePath).not.toHaveBeenCalled();
   });
 
   it('cleans the newly uploaded path when concurrent removal wins the metadata update', async () => {
@@ -336,7 +337,7 @@ describe('AttachmentService uploadFile attachment overwrite validation', () => {
     };
 
     jest.spyOn(attachmentUtils, 'prepareFile').mockResolvedValueOnce({
-      ...basePreparedFile,
+      ...createPreparedFile(),
       fileName: 'report.pdf',
       fileExtension: '.pdf',
       mimeType: 'application/pdf',

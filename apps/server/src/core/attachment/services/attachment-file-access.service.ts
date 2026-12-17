@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import * as bytes from 'bytes';
@@ -130,7 +131,7 @@ export class AttachmentFileAccessService {
 
       return res.send(fileResponse);
     } catch (err: any) {
-      if (err?.statusCode === 413) {
+      if (err instanceof PayloadTooLargeException || err?.statusCode === 413) {
         const errMessage = `File too large. Exceeds the ${this.environmentService.getFileUploadSizeLimit()} limit`;
         this.logger.error({
           event: 'attachment_upload_rejected',

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CamelCasePlugin, Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { postgres } from '../src/database/postgres-client';
+import { AttachmentRepo } from '../src/database/repos/attachment/attachment.repo';
 import { AttachmentContentService } from '../src/core/attachment/services/attachment-content.service';
 import { up as vectorUp } from '../src/database/migrations/20260730T160000-attachment-content-search-vector';
 import {
@@ -29,7 +30,7 @@ suite('Plain-text attachment PostgreSQL acceptance', () => {
     db = new Kysely<any>({
       dialect: new PostgresJSDialect({
         postgres: postgres(databaseUrl!, {
-          max: 1,
+          max: 2,
           onnotice: () => {},
           connection: { search_path: schema },
         }),
@@ -42,10 +43,16 @@ suite('Plain-text attachment PostgreSQL acceptance', () => {
     );
     await sql`create table attachments (
       id uuid primary key, file_name text, file_ext text, file_path text,
+      workspace_id uuid, page_id uuid, space_id uuid, creator_id uuid,
+      mime_type text, type text, diagram_state text,
+      created_at timestamptz, updated_at timestamptz,
       file_size bigint, deleted_at timestamptz, text_content text, tsv tsvector,
       content_index_status text, content_index_error text,
       content_index_started_at timestamptz, content_indexed_at timestamptz,
       content_index_version integer
+    )`.execute(db);
+    await sql`create table page_duplicate_attachment_pins (
+      source_attachment_id uuid references attachments(id)
     )`.execute(db);
     await vectorUp(db);
   });
@@ -131,6 +138,44 @@ suite('Plain-text attachment PostgreSQL acceptance', () => {
         .orderBy('id')
         .execute(),
     ).toEqual(before);
+  });
+
+  it('protects pinned files and publishes only one competing replacement', async () => {
+    const repo = new AttachmentRepo(db);
+    const id = randomUUID();
+    const expected = {
+      filePath: `${id}/document.txt`,
+      pageId: randomUUID(),
+      spaceId: randomUUID(),
+      workspaceId: randomUUID(),
+    };
+    await db
+      .insertInto('attachments')
+      .values({ id, ...expected, fileExt: '.txt', fileName: 'document.txt' })
+      .execute();
+    await db
+      .insertInto('pageDuplicateAttachmentPins')
+      .values({ sourceAttachmentId: id })
+      .execute();
+    const replace = (version: string) =>
+      repo.updateAttachment(
+        { filePath: `${id}/${version}/document.txt` },
+        id,
+        expected,
+      );
+
+    await expect(replace('pinned')).resolves.toBeUndefined();
+    expect((await repo.findById(id)).filePath).toBe(expected.filePath);
+    await db
+      .deleteFrom('pageDuplicateAttachmentPins')
+      .where('sourceAttachmentId', '=', id)
+      .execute();
+
+    const attempts = await Promise.all([replace('first'), replace('second')]);
+    const winners = attempts.filter(Boolean);
+    expect(winners).toHaveLength(1);
+    expect((await repo.findById(id)).filePath).toBe(winners[0].filePath);
+    expect(winners[0].filePath).not.toBe(expected.filePath);
   });
 
   it.each(['.md', '.txt'])(

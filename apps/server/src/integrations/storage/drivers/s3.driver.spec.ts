@@ -1,4 +1,9 @@
-import { NoSuchKey, NotFound, HeadObjectCommand } from '@aws-sdk/client-s3';
+import {
+  CopyObjectCommand,
+  HeadObjectCommand,
+  NoSuchKey,
+  NotFound,
+} from '@aws-sdk/client-s3';
 import { Readable } from 'node:stream';
 import { S3Driver } from './s3.driver';
 import { StorageObjectChangedError } from '../interfaces/storage-driver.interface';
@@ -118,6 +123,23 @@ describe('S3Driver', () => {
 
     await expect(driver.exists('unknown.bin')).rejects.toBe(error);
     driver.getDriver().destroy();
+  });
+
+  it('rejects a missing copy source without a separate existence check', async () => {
+    const driver = createDriver();
+    const send = jest.fn().mockRejectedValue(
+      new NoSuchKey({ message: 'missing', $metadata: { httpStatusCode: 404 } }),
+    );
+    (driver.getDriver() as any).send = send;
+    try {
+      await expect(driver.copy('missing.bin', 'copy.bin')).rejects.toThrow(
+        /Failed to copy/,
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.any(CopyObjectCommand));
+    } finally {
+      driver.getDriver().destroy();
+    }
   });
 
   it('serializes a Unicode CopySource without changing the destination key', async () => {

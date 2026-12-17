@@ -34,6 +34,17 @@ describe('LocalDriver', () => {
     );
   });
 
+  it('rejects a missing copy source and copies it after recovery', async () => {
+    const source = 'source.txt';
+    const target = 'destination/copy.txt';
+    await expect(driver.copy(source, target)).rejects.toThrow(/Failed to copy/);
+    await expect(driver.exists(target)).resolves.toBe(false);
+
+    await driver.upload(source, Buffer.from('original'));
+    await driver.copy(source, target);
+    await expect(driver.read(target)).resolves.toEqual(Buffer.from('original'));
+  });
+
   it('rejects an already aborted read-stream acquisition', async () => {
     const controller = new AbortController();
     controller.abort(new DOMException('Stopped', 'AbortError'));

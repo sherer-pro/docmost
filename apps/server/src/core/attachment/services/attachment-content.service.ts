@@ -227,6 +227,7 @@ export class AttachmentContentService
       return;
     }
 
+    let textContent: string;
     try {
       const fileSize = Number(attachment.fileSize ?? 0);
       if (fileSize > MAX_ATTACHMENT_FILE_BYTES) {
@@ -257,13 +258,22 @@ export class AttachmentContentService
             ? await this.extractDocxText(buffer, deadline)
             : this.extractPlainText(buffer);
 
-      await this.saveExtractedText(
-        attachment,
-        this.normalizeText(extracted),
-        claimStartedAt,
-      );
+      textContent = this.normalizeText(extracted);
     } catch (error) {
-      await this.handleExtractionError(attachment, error, claimStartedAt);
+      return this.handleExtractionError(attachment, error, claimStartedAt);
+    }
+
+    try {
+      await this.saveExtractedText(attachment, textContent, claimStartedAt);
+    } catch (error) {
+      // An uncertain commit may already be ready. Only release our own claim.
+      await this.finishClaim(
+        attachment,
+        claimStartedAt,
+        'pending',
+        'index_write_failed',
+      );
+      throw error;
     }
   }
 

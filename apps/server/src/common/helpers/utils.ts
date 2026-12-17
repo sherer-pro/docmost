@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as bcrypt from 'bcrypt';
 import { sanitize } from 'sanitize-filename-ts';
 import { FastifyRequest } from 'fastify';
-import { Readable, Transform } from 'stream';
+import { pipeline, Readable, Transform } from 'stream';
 import { isIP } from 'node:net';
 import type { ConnectionOptions } from 'node:tls';
 
@@ -150,8 +150,9 @@ export function createByteCountingStream(source: Readable) {
     },
   });
 
-  source.pipe(stream);
-  source.on('error', (err) => stream.emit('error', err));
+  // The driver can start reading after the source has already failed. Pipeline
+  // destroys the transform on error or premature close, keeping the error for it.
+  pipeline(source, stream, () => undefined);
 
   return { stream, getBytesRead: () => bytesRead };
 }
