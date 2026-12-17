@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import {
+  type InfiniteData,
   useMutation,
   useQuery,
+  useQueryClient,
   useInfiniteQuery,
   UseQueryResult,
 } from "@tanstack/react-query";
@@ -37,6 +39,7 @@ import {
   IUpdateDatabaseViewPayload,
 } from "@/features/database/types/database.types";
 import {
+  IDatabaseCellValue,
   IDatabaseRowContext,
   IDatabaseRowsPage,
   IDatabaseRowsQueryParams,
@@ -86,15 +89,16 @@ export function useDatabasePropertiesQuery(
  */
 export function useDatabaseRowsQuery(
   databaseId?: string,
-  params?: IDatabaseRowsQueryParams,
+  params: Omit<IDatabaseRowsQueryParams, "cursor"> = {},
 ) {
-  const { cursor, ...stableParams } = params ?? {};
+  const client = useQueryClient();
+  const queryKey = DATABASE_QUERY_KEYS.rows(databaseId, params);
   const query = useInfiniteQuery({
-    queryKey: DATABASE_QUERY_KEYS.rows(databaseId, stableParams),
+    queryKey,
     queryFn: async ({ pageParam }) =>
       normalizeDatabaseRowsResponse(
         await getDatabaseRows(databaseId as string, {
-          ...stableParams,
+          ...params,
           cursor: pageParam,
         }),
       ),
@@ -103,21 +107,25 @@ export function useDatabaseRowsQuery(
       page.hasMore ? (page.nextCursor ?? undefined) : undefined,
     enabled: Boolean(databaseId),
   });
-  const requestedCursor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!cursor) {
-      requestedCursor.current = null;
-      return;
-    }
-    if (
-      cursor !== requestedCursor.current &&
-      query.hasNextPage &&
-      !query.isFetching
-    ) {
-      requestedCursor.current = cursor;
-      void query.fetchNextPage();
-    }
-  }, [cursor, query.hasNextPage, query.isFetching]);
+  // Acknowledgements may arrive after a refetch has moved or removed the row.
+  const updateRowCells = (
+    pageId: string,
+    update: (cells: IDatabaseCellValue[]) => IDatabaseCellValue[],
+  ) => {
+    client.setQueryData<InfiniteData<IDatabaseRowsPage>>(queryKey, (previous) => {
+      if (!previous) return;
+      for (const [index, page] of previous.pages.entries()) {
+        const rowIndex = page.items.findIndex((item) => item.pageId === pageId);
+        if (rowIndex < 0) continue;
+        const row = page.items[rowIndex];
+        const items = page.items.slice();
+        items[rowIndex] = { ...row, cells: update(row.cells ?? []) };
+        const pages = previous.pages.slice();
+        pages[index] = { ...page, items };
+        return { ...previous, pages };
+      }
+    });
+  };
   const data = useMemo(
     () =>
       query.data
@@ -129,7 +137,7 @@ export function useDatabaseRowsQuery(
         : undefined,
     [query.data],
   );
-  return { ...query, data };
+  return { ...query, data, updateRowCells };
 }
 
 export function useDatabaseViewsQuery(

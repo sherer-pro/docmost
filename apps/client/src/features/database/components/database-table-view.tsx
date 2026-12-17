@@ -160,7 +160,6 @@ import {
 } from "@/features/database/utils/database-cell-value.ts";
 import {
   DATABASE_PROPERTY_DRAG_MIME,
-  DATABASE_ROW_VIRTUALIZATION_MIN_ROWS,
   getDatabaseTableViewportHeight,
   getSelectedPreparedRowIds,
   isDatabaseFilterControlsVisible,
@@ -295,6 +294,7 @@ export function DatabaseTableView({
     data: properties = [],
     isSuccess: arePropertiesLoaded,
     isError: propertiesError,
+    refetch: refetchProperties,
   } = useDatabasePropertiesQuery(databaseId);
   const { data: databaseViews = [], isSuccess: areDatabaseViewsLoaded } =
     useDatabaseViewsQuery(databaseId);
@@ -310,8 +310,6 @@ export function DatabaseTableView({
     () => createDictionaryMatcherIndex(activeDictionaryTerms),
     [activeDictionaryTerms],
   );
-  const [rowsCursor, setRowsCursor] = useState<string | null>(null);
-
   const createPropertyMutation = useCreateDatabasePropertyMutation(databaseId);
   const createRowMutation = useCreateDatabaseRowMutation(databaseId);
   const updateCellsMutation = useBatchUpdateDatabaseCellsMutation(databaseId);
@@ -341,7 +339,6 @@ export function DatabaseTableView({
     setEditingCellKeyState(key);
   }, []);
   const [editingValue, setEditingValue] = useState<unknown>("");
-  const [rows, setRows] = useState<IDatabaseRowWithCells[]>([]);
   const [optimisticallyDeletedRowPageIds, setOptimisticallyDeletedRowPageIds] =
     useState<Record<string, boolean>>({});
   const [
@@ -468,9 +465,8 @@ export function DatabaseTableView({
       viewId: selectedViewId ?? undefined,
       groupKey: activeGroupKey,
       limit: ROWS_PAGE_SIZE,
-      cursor: rowsCursor ?? undefined,
     }),
-    [rowsCursor, rowsExportQueryParams, activeGroupKey, selectedViewId],
+    [rowsExportQueryParams, activeGroupKey, selectedViewId],
   );
   const rowsServerStateSignature = `${serializedViewState}|${activeGroupKey ?? ""}`;
   const {
@@ -478,8 +474,13 @@ export function DatabaseTableView({
     isFetching: isRowsFetching,
     isPending: isRowsPending,
     isError: rowsError,
+    isFetchNextPageError,
+    hasNextPage,
+    fetchNextPage,
+    updateRowCells,
     refetch: refetchRows,
   } = useDatabaseRowsQuery(databaseId, rowsQueryParams);
+  const rows = useMemo(() => rowsPage?.items ?? [], [rowsPage]);
   const [numberSettingsProperty, setNumberSettingsProperty] =
     useState<IDatabaseProperty | null>(null);
   const [settingsProperty, setSettingsProperty] =
@@ -640,8 +641,6 @@ export function DatabaseTableView({
   });
 
   const resetRowsPagination = useCallback(() => {
-    setRowsCursor(null);
-    setRows([]);
     setTableScrollTop(0);
     if (tableViewportRef.current) {
       tableViewportRef.current.scrollTop = 0;
@@ -660,8 +659,6 @@ export function DatabaseTableView({
   }, [deletePropertyMutation]);
 
   useEffect(() => {
-    setRowsCursor(null);
-    setRows([]);
     setOptimisticallyDeletedRowPageIds({});
     setOptimisticallyDeletedPropertyIds({});
     setSelectedRowPageIds({});
@@ -813,28 +810,6 @@ export function DatabaseTableView({
       observer.disconnect();
     };
   }, [isMobileViewport]);
-
-  useEffect(() => {
-    if (!rowsPage) {
-      return;
-    }
-
-    setRows((previousRows) => {
-      const incomingRows = rowsPage.items ?? [];
-      if (!rowsCursor) {
-        return incomingRows;
-      }
-
-      const rowsByPageId = new Map(
-        previousRows.map((row) => [row.pageId, row]),
-      );
-      for (const incomingRow of incomingRows) {
-        rowsByPageId.set(incomingRow.pageId, incomingRow);
-      }
-
-      return [...rowsByPageId.values()];
-    });
-  }, [rowsCursor, rowsPage]);
 
   // Pending deletes retain their original database closures and six-second undo window after unmount.
 
@@ -1465,13 +1440,13 @@ export function DatabaseTableView({
 
   const preparedRows = useMemo(() => visibleRows, [visibleRows]);
   // An optimistic removal must not expand a virtualized grid into a full render.
-  const virtualizationRowCount = Math.max(preparedRows.length, rows.length);
+  const viewportHeight = getDatabaseTableViewportHeight(
+    Math.max(preparedRows.length, rows.length),
+    Boolean(isMobileViewport),
+  );
 
   const virtualizedRows = useMemo(() => {
-    if (
-      virtualizationRowCount < DATABASE_ROW_VIRTUALIZATION_MIN_ROWS ||
-      tableViewportHeight <= 0
-    ) {
+    if (!viewportHeight) {
       return {
         rows: preparedRows,
         startIndex: 0,
@@ -1480,9 +1455,13 @@ export function DatabaseTableView({
       };
     }
 
+    // Keep the first render bounded until ResizeObserver measures the viewport.
     const visibleRowCount = Math.max(
       1,
-      Math.ceil(tableViewportHeight / ROW_VIRTUALIZATION_ESTIMATED_HEIGHT),
+      Math.ceil(
+        (tableViewportHeight || viewportHeight) /
+          ROW_VIRTUALIZATION_ESTIMATED_HEIGHT,
+      ),
     );
     const requestedStartIndex = Math.max(
       0,
@@ -1507,7 +1486,7 @@ export function DatabaseTableView({
     };
   }, [
     preparedRows,
-    virtualizationRowCount,
+    viewportHeight,
     tableScrollTop,
     tableViewportHeight,
   ]);
@@ -1631,13 +1610,7 @@ export function DatabaseTableView({
     current: DatabaseCellReview,
   ) => {
     cellRevisions.current.set(conflict.key, current.revision);
-    setRows((previous) =>
-      previous.map((row) =>
-        row.pageId === current.row.pageId
-          ? { ...row, cells: current.row.cells }
-          : row,
-      ),
-    );
+    updateRowCells(current.row.pageId, () => current.row.cells ?? []);
     setCellConflicts((previous) => {
       if (previous[conflict.key] !== conflict) return previous;
       const next = { ...previous };
@@ -1737,27 +1710,17 @@ export function DatabaseTableView({
               ],
             },
           });
-          const updatedCells = (result as any)?.cells ?? [];
-          for (const cell of updatedCells)
-            cellRevisions.current.set(
-              `${row.pageId}:${cell.propertyId}`,
-              cell.deletedAt ? 0 : cell.revision,
-            );
-          setRows((previous) =>
-            previous.map((item) =>
-              item.pageId === row.pageId
-                ? {
-                    ...item,
-                    cells: [
-                      ...(item.cells ?? []).filter(
-                        (cell) => cell.propertyId !== property.id,
-                      ),
-                      ...updatedCells.filter((cell: any) => !cell.deletedAt),
-                    ],
-                  }
-                : item,
-            ),
-          );
+          const updatedCells = result.cells;
+          for (const cell of updatedCells) {
+            const cellKey = `${row.pageId}:${cell.propertyId}`;
+            if (cell.deletedAt) cellRevisions.current.set(cellKey, 0);
+            else if (cell.revision !== undefined)
+              cellRevisions.current.set(cellKey, cell.revision);
+          }
+          updateRowCells(row.pageId, (cells) => [
+            ...cells.filter((cell) => cell.propertyId !== property.id),
+            ...updatedCells.filter((cell) => !cell.deletedAt),
+          ]);
           return result;
         },
         JSON.stringify(nextCellChange),
@@ -2509,11 +2472,8 @@ export function DatabaseTableView({
   };
 
   const loadMoreRows = () => {
-    if (isRowsFetching || !rowsPage?.hasMore || !rowsPage.nextCursor) {
-      return;
-    }
-
-    setRowsCursor(rowsPage.nextCursor);
+    if (hasNextPage && !isRowsFetching)
+      void fetchNextPage({ cancelRefetch: false });
   };
 
   const applyBulkUpdate = async () => {
@@ -2908,8 +2868,12 @@ export function DatabaseTableView({
           <Button
             size="xs"
             onClick={() => {
-              void refetchRows();
-              void summaryQuery.refetch();
+              if (rowsError) {
+                if (isFetchNextPageError) loadMoreRows();
+                else void refetchRows();
+              }
+              if (propertiesError) void refetchProperties();
+              if (summaryQuery.isError) void summaryQuery.refetch();
             }}
           >
             {t("Retry")}
@@ -3073,10 +3037,7 @@ export function DatabaseTableView({
           )}
           <ScrollArea
             viewportRef={tableViewportRef}
-            h={getDatabaseTableViewportHeight(
-              virtualizationRowCount,
-              Boolean(isMobileViewport),
-            )}
+            h={viewportHeight}
             mah={isMobileViewport ? 520 : 620}
             onScrollPositionChange={(position) => setTableScrollTop(position.y)}
             className={classes.databaseScroll}
@@ -3819,7 +3780,7 @@ export function DatabaseTableView({
           ))}
         </Group>
       )}
-      {!viewState.kanban && rowsPage?.hasMore && (
+      {!viewState.kanban && hasNextPage && (
         <Group justify="center" mt="md">
           <Button
             variant="default"

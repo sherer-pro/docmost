@@ -25,18 +25,16 @@ export function useDatabaseViewAutosave({
   const [status, setStatus] = useState<
     "idle" | "saving" | "saved" | "error" | "conflict"
   >("idle");
-  const [retryVersion, setRetryVersion] = useState(0);
-  const [requestedSave, setRequestedSave] = useState(false);
   const applied = useRef<{
     id: string;
     revision: number;
     signature: string;
   } | null>(null);
   const mounted = useRef(true);
-  const latest = useRef({ view, draft, save, apply });
-  latest.current = { view, draft, save, apply };
+  const activeViewId = useRef(view?.id);
+  activeViewId.current = view?.id;
   const signature = JSON.stringify(draft);
-  const inFlight = useRef(false);
+  const inFlight = useRef(new Set<string>());
   const hydrating = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -57,7 +55,7 @@ export function useDatabaseViewAutosave({
         revision: view.revision ?? 1,
         signature: JSON.stringify(initialized),
       };
-      setStatus("idle");
+      setStatus(inFlight.current.has(view.id) ? "saving" : "idle");
       hydrating.current = true;
       if (manual && storageKey) {
         try {
@@ -86,7 +84,7 @@ export function useDatabaseViewAutosave({
     if (
       !view ||
       !applied.current ||
-      inFlight.current ||
+      inFlight.current.has(view.id) ||
       applied.current.id !== view.id ||
       applied.current.revision === view.revision
     )
@@ -127,74 +125,72 @@ export function useDatabaseViewAutosave({
       /* Storage quotas must not discard the in-memory draft. */
     }
   }, [signature, view?.id, storageKey, manual]);
-  useEffect(() => {
-    if (!view || !applied.current || !draft.name.trim()) return;
-    if (!applied.current.signature) {
-      applied.current.signature = signature;
-      return;
-    }
+  const persist = async (overwrite = false) => {
     if (
       !enabled ||
-      (manual && !requestedSave) ||
-      signature === applied.current.signature ||
-      status === "conflict" ||
-      status === "error"
+      !view ||
+      activeViewId.current !== view.id ||
+      applied.current?.id !== view.id ||
+      !draft.name.trim() ||
+      inFlight.current.has(view.id) ||
+      (!overwrite && signature === applied.current.signature)
     )
       return;
-    const timer = setTimeout(async () => {
-      if (inFlight.current || latest.current.view?.id !== view.id) return;
-      inFlight.current = true;
-      setStatus("saving");
-      try {
-        const updated = await latest.current.save({
-          viewId: view.id,
-          payload: {
-            ...latest.current.draft,
-            expectedRevision: applied.current.revision,
-          },
-        });
-        if (!mounted.current || latest.current.view?.id !== view.id) return;
-        applied.current = {
-          id: updated.id,
-          revision: updated.revision ?? 1,
-          signature,
-        };
-        if (
-          manual &&
-          storageKey &&
-          JSON.stringify(latest.current.draft) === signature
-        ) {
-          try {
-            const key = `${storageKey}:${view.id}`;
-            const local = JSON.parse(localStorage.getItem(key) ?? "null");
-            if (!local || JSON.stringify(local.draft) === signature)
-              localStorage.removeItem(key);
-          } catch {
-            /* Browser storage failure does not undo a successful server save. */
-          }
+
+    // Bind the write to this render, including while an overwrite reads its revision.
+    const snapshot = structuredClone(draft);
+    let expectedRevision = applied.current.revision;
+    const isCurrent = () => mounted.current && activeViewId.current === view.id;
+    inFlight.current.add(view.id);
+    setStatus("saving");
+    try {
+      if (overwrite) {
+        const remote = (await getDatabaseViews(view.databaseId)).find(
+          (item) => item.id === view.id,
+        );
+        if (!isCurrent()) return;
+        if (!remote) {
+          setStatus("conflict");
+          return;
         }
-        setStatus("saved");
-      } catch (error) {
-        if (mounted.current && latest.current.view?.id === view.id)
-          setStatus(
-            (error as any)?.response?.status === 409 ? "conflict" : "error",
-          );
-      } finally {
-        setRequestedSave(false);
-        inFlight.current = false;
-        if (mounted.current) setRetryVersion((v) => v + 1);
+        expectedRevision = remote.revision ?? 1;
       }
-    }, 500);
+      const updated = await save({
+        viewId: view.id,
+        payload: { ...snapshot, expectedRevision },
+      });
+      if (manual && storageKey) {
+        try {
+          const key = `${storageKey}:${view.id}`;
+          const local = JSON.parse(localStorage.getItem(key) ?? "null");
+          if (local && JSON.stringify(local.draft) === signature)
+            localStorage.removeItem(key);
+        } catch {
+          /* Browser storage failure does not undo a successful server save. */
+        }
+      }
+      if (!isCurrent()) return;
+      applied.current = {
+        id: updated.id,
+        revision: updated.revision ?? 1,
+        signature,
+      };
+      setStatus("saved");
+    } catch (error) {
+      if (isCurrent())
+        setStatus(
+          (error as any)?.response?.status === 409 ? "conflict" : "error",
+        );
+    } finally {
+      inFlight.current.delete(view.id);
+    }
+  };
+  useEffect(() => {
+    if (manual || !enabled || !view || !["idle", "saved"].includes(status))
+      return;
+    const timer = setTimeout(() => void persist(), 500);
     return () => clearTimeout(timer);
-  }, [
-    view?.id,
-    signature,
-    enabled,
-    status,
-    retryVersion,
-    manual,
-    requestedSave,
-  ]);
+  }, [view?.id, signature, enabled, status, manual]);
   return {
     status:
       manual &&
@@ -203,21 +199,19 @@ export function useDatabaseViewAutosave({
       ["idle", "saved"].includes(status)
         ? "dirty"
         : status,
-    save: () => setRequestedSave(true),
-    retry: () => {
-      setRequestedSave(true);
-      setStatus("idle");
-      setRetryVersion((v) => v + 1);
+    save: () => {
+      if (status !== "conflict" && status !== "error") void persist();
     },
+    retry: () => void persist(),
     reload: async () => {
-      const current = latest.current.view;
-      if (!current) return;
+      if (!view) return;
       try {
-        const remote = (await getDatabaseViews(current.databaseId)).find(
-          (item) => item.id === current.id,
+        const remote = (await getDatabaseViews(view.databaseId)).find(
+          (item) => item.id === view.id,
         );
-        if (!remote || latest.current.view?.id !== current.id) return;
-        if (storageKey) localStorage.removeItem(`${storageKey}:${current.id}`);
+        if (!remote || !mounted.current || activeViewId.current !== view.id)
+          return;
+        if (storageKey) localStorage.removeItem(`${storageKey}:${view.id}`);
         const initialized = apply(remote);
         applied.current = {
           id: remote.id,
@@ -226,29 +220,10 @@ export function useDatabaseViewAutosave({
         };
         setStatus("idle");
       } catch {
-        setStatus("error");
+        if (mounted.current && activeViewId.current === view.id)
+          setStatus("error");
       }
     },
-    overwrite: async () => {
-      const current = latest.current.view;
-      if (!current) return;
-      try {
-        const remote = (await getDatabaseViews(current.databaseId)).find(
-          (item) => item.id === current.id,
-        );
-        if (
-          !remote ||
-          !applied.current ||
-          latest.current.view?.id !== current.id
-        )
-          return;
-        applied.current.revision = remote.revision ?? 1;
-        setRequestedSave(true);
-        setStatus("idle");
-        setRetryVersion((v) => v + 1);
-      } catch {
-        setStatus("error");
-      }
-    },
+    overwrite: () => persist(true),
   };
 }

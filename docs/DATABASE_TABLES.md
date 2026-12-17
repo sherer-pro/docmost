@@ -177,6 +177,18 @@ attachments.
 
 ## Mutation and recovery
 
+A manual view save binds the draft and revision to the view that initiated the
+write. Switching views does not redirect that request. The grid derives row
+order from the current query pages, so a refresh also applies removals. A
+failed next page can be retried without losing earlier rows or resetting the
+scroll position. Large grids use their configured viewport height until the
+first measurement.
+
+Page duplication writes parents before descendants. Pages, linked database
+records, cells and view positions are inserted in batches of at most 1,000
+rows inside the same transaction. An error in a later batch rolls back prior
+inserts. Large access filters bind a UUID array instead of one value per page.
+
 Cells and views carry integer revisions. A new client sends `expectedRevision`; a missing active cell uses revision 0. Legacy callers may omit the revision. Batches are atomic per row and return `updatedRows`, `deletedRows`, `failedRows`, and optional failure codes. Successful rows are not resent when retrying partial failures. A conflict is never silently rebased onto another user's value.
 
 An inline cell conflict keeps the draft in the open table session. Review reads
@@ -222,7 +234,7 @@ for limits, policy controls, transaction recovery and MCP boundaries.
 
 - Unit regressions: `corepack pnpm --filter ./apps/client exec vitest run src/features/database` and the server database suites.
 - PostgreSQL: set `DATABASE_TABLES_TEST_DATABASE_URL` to an isolated localhost database ending in `_test`, then run `corepack pnpm --filter ./apps/server exec jest --config test/jest-e2e.json --runInBand test/database-tables.e2e-spec.ts`. The suite owns a unique schema and does not load application environment files.
-- PostgreSQL diagnostic with managed local services: `node apps/client/e2e/database/run-live.mjs --postgres-only` runs only that suite against its own containers. It does not establish HTTP or browser acceptance.
+- PostgreSQL diagnostic with managed local services: `node apps/client/e2e/database/run-live.mjs --postgres-only` runs the table, attachment, large sidebar/search, AI queue recovery and MCP migration suites in its own containers. It does not establish HTTP or browser acceptance.
 - Advanced value diagnostic: build first, then run `node apps/client/e2e/database/run-live.mjs --advanced-only --api-only` for live values, CSV, history retention, import and duplication. Remove `--api-only` and add `--grep="live advanced database" --browser=all` for the desktop/light and mobile/dark browser matrix. A full default run includes these scenarios.
 - `--browser=all` runs Chromium, Firefox and WebKit sequentially with a fresh isolated application and database for each browser. PostgreSQL, HTTP and browser assertions run unchanged; a failed browser does not seed or prevent the other browser runs. API-only, startup-only, PostgreSQL-only and model-quality diagnostics start a single runtime.
 - Complete isolated editor acceptance: after building, run `node apps/client/e2e/database/run-live.mjs --editor-browser-full` under Node 22. The synthetic PostgreSQL/Redis/API/collaboration runtime passes in-memory authentication to the complete unchanged `test:editor:e2e` command and verifies its downloaded artifacts without running AI browser suites. Its report scope is `diagnostic-editor-browser-full`, not a full release receipt. The compatible `--editor-browser-only` flag still selects only the Firefox synced-blocks diagnostic. Each editor mode accepts one optional `--subnet=10.x.x.0/28` and rejects release, AI, quality, browser and subset flags. Neither mode replaces `--release`; child processes retain explicit Corepack and Playwright cache paths, the optional `DOCMOST_PYTHON` interpreter override, and Windows `APPDATA` for installed user-site Python dependencies. Full editor mode removes inherited file/project selectors before starting the audit.

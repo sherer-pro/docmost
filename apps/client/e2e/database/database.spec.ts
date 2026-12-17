@@ -158,6 +158,126 @@ for (const theme of ["light", "dark"])
     });
   }
 
+test("the first page stays virtualized before its viewport can be measured", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      document.body.style.display = "none";
+    });
+  });
+  await page.goto(fixtureUrl);
+  const cells = page.locator(`[data-database-cell-key$=":${notesId}"]`);
+  await expect(cells.first()).toBeAttached();
+  await expect(page.getByText("Rows: 1000", { exact: true })).toBeAttached();
+  expect(await cells.count()).toBeLessThan(100);
+  await page.evaluate(() => { document.body.style.display = ""; });
+  await expect(cells.first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toBeEnabled();
+});
+
+test("the second row page retries its failed cursor once without reloading the first", async ({
+  page,
+  request,
+}) => {
+  await request.post("/api/fixture/reset", { data: { rowCount: 151 } });
+  const cursors: (string | null)[] = [];
+  await page.route(/\/api\/databases\/[^/]+\/rows(?:\?|$)/, async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    cursors.push(cursor);
+    if (cursor && cursors.filter(Boolean).length === 1)
+      return route.fulfill({ status: 503, json: {} });
+    await route.continue();
+  });
+  await page.goto(fixtureUrl);
+  const load = page.getByRole("button", { name: "Load more", exact: true });
+  await expect(load).toBeEnabled();
+  cursors.length = 0;
+  await load.click();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText("Value 0", { exact: true }).first()).toBeVisible();
+  expect(cursors).toEqual(["100"]);
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(load).toBeHidden();
+  expect(cursors).toEqual(["100", "100"]);
+  const viewport = page.locator(".mantine-ScrollArea-viewport").first();
+  await viewport.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(
+    page.locator(`[data-database-cell-key="${rowId(150)}:${notesId}"]`),
+  ).toHaveText("Value 150");
+});
+
+test("retry after a property request failure reloads the columns", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/properties", (route) => {
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: {} })
+      : route.continue();
+  });
+  await page.goto(fixtureUrl);
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(
+    page.locator(`[data-database-cell-key="${rowId(0)}:${notesId}"]`),
+  ).toHaveText("Value 0");
+  expect(attempts).toBe(2);
+});
+
+test("refreshing two loaded pages removes missing rows and follows the new sort order", async ({
+  page,
+  request,
+}) => {
+  const amount = "50000000-0000-4000-8000-000000000002";
+  await request.post("/api/fixture/reset", {
+    data: {
+      rowCount: 151,
+      views: [{
+        name: "By amount",
+        config: { version: 3, sorts: [{ propertyId: amount, direction: "asc" }] },
+      }],
+    },
+  });
+  await page.goto(fixtureUrl);
+  await page.getByRole("textbox", { name: "View", exact: true }).click();
+  await page.getByRole("option", { name: "By amount", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load more", exact: true });
+  await load.click();
+  await expect(load).toBeHidden();
+  const cells = page.locator(`[data-database-cell-key$=":${notesId}"]`);
+  await expect(cells.first()).toHaveText("Value 0");
+  const peer = await request.patch(
+    "/api/databases/10000000-0000-4000-8000-000000000001/rows/batch",
+    {
+      data: {
+        rows: [
+          { operation: "delete_row", pageId: rowId(0) },
+          {
+            operation: "upsert_cells",
+            pageId: rowId(150),
+            cells: [{ propertyId: amount, value: -1, expectedRevision: 1 }],
+          },
+        ],
+      },
+    },
+  );
+  expect((await peer.json()).data.failedRows).toEqual([]);
+  const cell = page.locator(`[data-database-cell-key="${rowId(1)}:${notesId}"]`);
+  await cell.press("F2");
+  await cell.getByRole("textbox").fill("Updated");
+  await cell.getByRole("textbox").press("Tab");
+  await expect(page.getByText("Rows: 150", { exact: true })).toBeVisible();
+  await expect(cells.first()).toHaveText("Value 150");
+  await expect(cells.nth(1)).toHaveText("Updated");
+  await expect(page.locator(`[data-database-cell-key="${rowId(0)}:${notesId}"]`)).toHaveCount(0);
+  await expect(load).toBeHidden();
+});
+
 test("editing preserves loaded pages and scroll and sends one save", async ({
   page,
 }) => {
@@ -252,6 +372,40 @@ test("TSV preserves blank rows and retries only failed operations", async ({
   expect(requests.at(-1).body.rows.map((row) => row.pageId)).toEqual([
     rowId(2),
   ]);
+});
+
+test("a late shared view save keeps the next view's personal draft private", async ({
+  page,
+  request,
+}) => {
+  await request.post("/api/fixture/reset", {
+    data: { rowCount: 2, views: [{ name: "First" }, { name: "Second" }] },
+  });
+  await page.goto(fixtureUrl);
+  const view = page.getByRole("textbox", { name: "View", exact: true });
+  await view.click();
+  await page.getByRole("option", { name: "First", exact: true }).click();
+  await editViewName(page, "Published first");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/views/*", async (route) => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  const sent = page.waitForRequest("**/views/*");
+  await page.getByRole("button", { name: "Save for everyone" }).click();
+  expect((await sent).postDataJSON().name).toBe("Published first");
+  await view.click();
+  await page.getByRole("option", { name: "Second", exact: true }).click();
+  await editViewName(page, "Private second");
+  const refreshed = page.waitForResponse("**/views");
+  release();
+  await refreshed;
+  await expect(page.getByText("Personal draft", { exact: true })).toBeVisible();
+  await expectViewName(page, "Private second");
+  const result = await state(page);
+  expect(result.views.map((item) => item.name)).toEqual(["Published first", "Second"]);
+  expect(result.requests.filter((item) => item.method === "PATCH")).toHaveLength(1);
 });
 
 test("explicit shared save preserves the second client draft on conflict", async ({

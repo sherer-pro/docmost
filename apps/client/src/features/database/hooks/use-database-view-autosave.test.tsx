@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeDatabaseViewState } from "@docmost/api-contract";
 import type { IDatabaseView } from "../types/database.types";
+import { getDatabaseViews } from "../services/database-service";
 import { useDatabaseViewAutosave } from "./use-database-view-autosave";
 
 vi.mock("../services/database-service", () => ({ getDatabaseViews: vi.fn() }));
@@ -31,18 +32,20 @@ const mounted: { root: Root; container: HTMLElement }[] = [];
 function mount(serverView: IDatabaseView, save: Save) {
   let state: ReturnType<typeof useDatabaseViewAutosave> & {
     draft: Draft; edit: (value: Draft) => void;
+    select: (next: IDatabaseView) => void;
   };
   function Harness() {
     const [draft, edit] = useState(project(serverView));
+    const [active, select] = useState(serverView);
     const autosave = useDatabaseViewAutosave({
-      view: serverView, draft, enabled: true, manual: true, storageKey, save,
+      view: active, draft, enabled: true, manual: true, storageKey, save,
       apply: (next) => {
         const initialized = project(next);
         edit(initialized);
         return initialized;
       },
     });
-    state = { ...autosave, draft, edit };
+    state = { ...autosave, draft, edit, select };
     return <output>{autosave.status}</output>;
   }
   const container = document.createElement("div");
@@ -79,6 +82,74 @@ afterEach(() => {
 });
 
 describe("manual view draft acknowledgement", () => {
+  it("only sends the draft confirmed on click even when the next edit is immediate", async () => {
+    const first = changedDraft(300);
+    const second = changedDraft(450);
+    const save = vi.fn<Save>().mockResolvedValue({ ...view, ...first, revision: 4 });
+    const hook = mount(view, save);
+    act(() => hook.current.edit(first));
+    act(() => hook.current.save());
+    act(() => hook.current.edit(second));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      viewId: view.id, payload: { ...first, expectedRevision: 3 },
+    });
+    expect(hook.current.status).toBe("dirty");
+    expect(hook.current.draft).toEqual(second);
+  });
+
+  it("keeps saves independent across a view switch and late responses", async () => {
+    const other = { ...view, id: "view-2", name: "Other", revision: 8 };
+    const first = changedDraft(300);
+    const second = { ...project(other), name: "Personal edit" };
+    let acknowledge!: (value: IDatabaseView) => void;
+    const save = vi.fn<Save>()
+      .mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }))
+      .mockResolvedValueOnce({ ...other, ...second, revision: 9 });
+    const hook = mount(view, save);
+    act(() => hook.current.edit(first));
+    act(() => hook.current.save());
+    act(() => hook.current.select(other));
+    act(() => hook.current.edit(second));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      viewId: view.id, payload: { ...first, expectedRevision: 3 },
+    });
+    expect(hook.current.status).toBe("dirty");
+    await act(async () => { hook.current.save(); });
+    expect(save).toHaveBeenLastCalledWith({
+      viewId: other.id, payload: { ...second, expectedRevision: 8 },
+    });
+    await act(async () => { acknowledge({ ...view, ...first, revision: 4 }); });
+    expect(hook.current.status).toBe("saved");
+    expect(hook.current.draft).toEqual(second);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(`${storageKey}:${other.id}`)).toBeNull();
+  });
+
+  it("uses the draft confirmed before fetching the revision for an overwrite", async () => {
+    const first = changedDraft(300);
+    const newer = changedDraft(450);
+    localStorage.setItem(key, JSON.stringify({ revision: 2, draft: first }));
+    const save = vi.fn<Save>().mockResolvedValue({ ...view, ...first, revision: 5 });
+    const hook = mount(view, save);
+    let fetched!: (views: IDatabaseView[]) => void;
+    vi.mocked(getDatabaseViews).mockReturnValueOnce(new Promise((resolve) => { fetched = resolve; }));
+    let pending!: Promise<void>;
+    act(() => { pending = hook.current.overwrite(); });
+    act(() => hook.current.edit(newer));
+    await act(async () => {
+      fetched([{ ...view, revision: 4 }]);
+      await pending;
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      viewId: view.id, payload: { ...first, expectedRevision: 4 },
+    });
+    expect(hook.current.status).toBe("dirty");
+    expect(hook.current.draft).toEqual(newer);
+  });
+
   it("removes the acknowledged draft and reloads the saved server revision without conflict", async () => {
     const draft = changedDraft(300);
     const saved = { ...view, revision: 4, config: draft.config };

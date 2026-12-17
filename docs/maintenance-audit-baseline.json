@@ -231,7 +231,6 @@
       "types|apps/client/src/features/api-key/types/api-key.types.ts|IApiKeySpace",
       "types|apps/client/src/features/attachments/types/attachment.types.ts|AttachmentType",
       "types|apps/client/src/features/comment/types/comment.types.ts|ICommentData",
-      "types|apps/client/src/features/database/types/database-table.types.ts|IDatabaseCellValue",
       "types|apps/client/src/features/database/types/database-table.types.ts|IDatabaseRowCustomFields",
       "types|apps/client/src/features/database/types/database-table.types.ts|IDatabaseRowPage",
       "types|apps/client/src/features/database/types/database-table.types.ts|IDatabaseRowsSortField",
