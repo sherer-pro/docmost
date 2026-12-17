@@ -4,9 +4,6 @@
 
 | Method | Path | Source |
 | --- | --- | --- |
-| GET | `/` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
-| GET | `/` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
-| POST | `/:attachmentId/actions/remove` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
 | GET | `/.well-known/oauth-authorization-server` | `apps/server/src/core/mcp/oauth/mcp-oauth-metadata.controller.ts` |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `apps/server/src/core/mcp/oauth/mcp-oauth-metadata.controller.ts` |
 | GET | `/ai/conversations` | `apps/server/src/core/ai/controllers/ai-conversation.controller.ts` |
@@ -141,6 +138,7 @@
 | POST | `/labels/pages` | `apps/server/src/core/label/label.controller.ts` |
 | POST | `/labels/registry` | `apps/server/src/core/label/label.controller.ts` |
 | POST | `/labels/rename` | `apps/server/src/core/label/label.controller.ts` |
+| ALL | `/mcp` | `apps/server/src/core/mcp/mcp.controller.ts` |
 | GET | `/mcp-oauth/account/connections` | `apps/server/src/core/mcp/oauth/mcp-oauth-account.controller.ts` |
 | GET | `/mcp-oauth/account/consent` | `apps/server/src/core/mcp/oauth/mcp-oauth-account.controller.ts` |
 | POST | `/mcp-oauth/account/consent` | `apps/server/src/core/mcp/oauth/mcp-oauth-account.controller.ts` |
@@ -180,7 +178,12 @@
 | POST | `/pages/:pageId/actions/detach-template` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/:pageId/actions/referenced-users/resolve` | `apps/server/src/core/page/page.controller.ts` |
 | POST | `/pages/:pageId/actions/resolve-page-list` | `apps/server/src/core/space/space-home.controller.ts` |
+| GET | `/pages/:pageId/attachments` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
+| POST | `/pages/:pageId/attachments/:attachmentId/actions/remove` | `apps/server/src/core/attachment/page-attachments.controller.ts` |
 | POST | `/pages/:pageId/convert-to-database` | `apps/server/src/core/page/page.controller.ts` |
+| GET | `/pages/:pageId/diagrams/:nodeId/versions` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
+| POST | `/pages/:pageId/diagrams/:nodeId/versions/restore` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
+| POST | `/pages/:pageId/diagrams/:nodeId/versions/save` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | POST | `/pages/actions/copy-markdown-with-comments` | `apps/server/src/integrations/export/export.controller.ts` |
 | POST | `/pages/actions/create-from-template` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/actions/delete` | `apps/server/src/core/page/page.controller.ts` |
@@ -256,9 +259,7 @@
 | GET | `/rag/scope/blocked` | `apps/server/src/core/rag/rag.controller.ts` |
 | GET | `/rag/space/export` | `apps/server/src/core/rag/rag.controller.ts` |
 | GET | `/rag/updates` | `apps/server/src/core/rag/rag.controller.ts` |
-| POST | `/restore` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | GET | `/robots.txt` | `apps/server/src/integrations/security/robots.txt.controller.ts` |
-| POST | `/save` | `apps/server/src/core/attachment/diagram-history.controller.ts` |
 | POST | `/search` | `apps/server/src/core/search/search.controller.ts` |
 | POST | `/search/attachments` | `apps/server/src/core/search/search.controller.ts` |
 | POST | `/search/dictionary` | `apps/server/src/core/search/search.controller.ts` |

@@ -64,6 +64,27 @@ test("accepts a coupled AI logic and guide contract update", () => {
   assert.deepEqual(errors, []);
 });
 
+test("requires guide changes for the deployed environment contracts", () => {
+  for (const path of [
+    "apps/server/src/integrations/environment/environment.service.ts",
+    "apps/server/src/integrations/environment/environment.validation.ts",
+    "compose.production.yml",
+    ".env.production.example",
+  ]) {
+    const errors = evaluateAiGuideDiffContract({
+      changedPaths: [path],
+      supportedLocales: locales,
+      baseVersion: 56,
+      currentVersion: 56,
+    });
+    assert.ok(errors.length > 0, path);
+  }
+  assert.equal(
+    isAiGuideLogicPath("apps/server/src/integrations/environment/environment.service.spec.ts"),
+    false,
+  );
+});
+
 test("treats internal production refactors as guide-relevant", () => {
   assert.equal(
     isAiGuideLogicPath("apps/server/src/core/rag/rag.service.ts"),

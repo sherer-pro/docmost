@@ -68,10 +68,10 @@ const LOGIC_PATH_PATTERNS = [
   /^apps\/client\/src\/features\/(?:ai|ai-external-mcp|api-key|mcp-oauth)\//u,
   /^packages\/api-contract\/src\//u,
   /^apps\/server\/src\/database\/migrations\//u,
-  /^apps\/server\/src\/environment\//u,
+  /^apps\/server\/src\/integrations\/environment\//u,
   /^scripts\/check-env-contract\.mjs$/u,
-  /^\.env(?:\.compose)?\.example$/u,
-  /^docker-compose\.yml$/u,
+  /^\.env(?:\.(?:compose|production))?\.example$/u,
+  /^(?:docker-compose|compose\.production)\.yml$/u,
 ];
 const NON_LOGIC_PATH_PATTERNS = [
   /(?:^|\/)(?:docs?|e2e|fixtures?|__tests__)(?:\/|$)/u,

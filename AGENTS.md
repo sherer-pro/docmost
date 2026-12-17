@@ -131,7 +131,8 @@
 - Check manifest, MCP runtime, and release-tag version consistency: `pnpm check:release-version`
 - Check source-backed release contracts for tags, knowledge projection, RAG Sync, portable settings, and migration sequencing: `pnpm check:release-source-contracts`.
 - Regenerate backend route inventory from controllers: `pnpm routes:inventory`
-- Check route inventory drift without rewriting the generated file: `pnpm routes:inventory:check`
+- Check route inventory drift without rewriting the generated file: `pnpm routes:inventory:check` runs the TypeScript decorator fixtures first, including guarded controllers, literal path arrays and the root MCP handler.
+- `pnpm check:ai-docs` includes the server's `integrations/environment` sources, `compose.production.yml` and `.env.production.example` in the strict AI guide diff check.
 - Check the RAG Postman collection against route inventory and key-type examples: `pnpm check:rag-docs`
 - Run dependency boundary audit (non-blocking report): `pnpm audit:deps`
 - Run dead-code audit (non-blocking report): `pnpm audit:dead-code`
@@ -182,6 +183,7 @@
 - Database table PostgreSQL acceptance: set `DATABASE_TABLES_TEST_DATABASE_URL` to an isolated localhost database ending in `_test`, then run `pnpm --filter ./apps/server exec jest --config test/jest-e2e.json --runInBand test/database-tables.e2e-spec.ts`. The suite owns a unique schema, exercises real mutation/outbox transactions, and never loads application `.env`.
 - Sidebar and attachment search regressions run with `node apps/client/e2e/database/run-live.mjs --postgres-only` after building. They cover 100,000 pages and 300 readable attachments with tied ranks and names. The browser case `--grep="live sidebar pagination"` checks that root pagination stays on demand and a failed page requires explicit retry.
 - Database value diagnostics: `node apps/client/e2e/database/run-live.mjs --postgres-only` owns the local services and runs only PostgreSQL acceptance. `--advanced-only --api-only` runs advanced-property HTTP/CSV/archive checks; remove `--api-only` and add `--grep="live advanced database" --browser=all` for its browser matrix. These diagnostic subsets do not replace final full acceptance.
+- The PostgreSQL suite also checks attachment replacement under copy pins, large label queries, parent ordering and AI recovery races. `apps/server/test/ai-queue-recovery.e2e-spec.ts` uses temporary tables on one isolated connection. The AI Agent audit disconnects Redis and verifies a prompt queued response and recovery. Keep the producer timeouts separate from the worker connection.
 - Space administration PostgreSQL acceptance: set `SPACES_ADMIN_TEST_DATABASE_URL` to an isolated localhost database ending in `_test`, then run `pnpm --filter ./apps/server exec jest --config test/jest-e2e.json --runInBand test/space-administration.e2e-spec.ts`. The suite owns a unique schema and never loads the application `.env`.
 - After building, `pnpm test:editor-ext:server` loads the server entrypoint in Node and verifies that React and browser UI adapters stay out of its module cache. CI and `verify:full` run this check.
 - Editor extension package-local tests (run through client Vitest): `pnpm test:editor-ext`
