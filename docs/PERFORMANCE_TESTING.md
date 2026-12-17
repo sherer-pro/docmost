@@ -109,18 +109,29 @@ Quick mode is a harness check, not performance evidence. To make a candidate run
 fail on acceptance gates and compare TBT against a baseline:
 
 ```powershell
+$env:DOCMOST_PERFORMANCE_QUICK = 'false'
 $env:DOCMOST_PERFORMANCE_BASELINE = 'D:\audit\baseline\browser.json'
 $env:DOCMOST_PERFORMANCE_ENFORCE_GATES = 'true'
 corepack pnpm test:performance
 ```
 
-Fixtures are removed after the run. Set
-`DOCMOST_PERFORMANCE_RETAIN_FIXTURES=true` only while investigating a failed
-staging run, then remove the isolated space manually.
+Enforcement requires a positive baseline warm TBT p75, at least four warm
+browser iterations, 20 valid post-GC readings, the full warmup and the four
+ordered stages above. Shorter profiles and missing baselines fail before
+login. A timed-out editor or missing long-task measurement fails the run.
+
+By default, the harness moves the synthetic space to trash even if fixture
+creation stops partway through. Permanent removal follows the normal space
+retention policy. Set `DOCMOST_PERFORMANCE_RETAIN_FIXTURES=true` only while
+investigating a failed staging run. After inspection, move the retained space
+to trash. A cleanup error fails the command.
 
 ## Measurements and artifacts
 
-The harness writes only under `output/audit/performance-*`:
+The harness uses a new directory under `output/audit/performance-*` by default.
+An explicit `DOCMOST_PERFORMANCE_OUTPUT` must be empty. Browser resources close
+and sanitization runs on success and failure. If redaction fails, the harness
+discards its HAR and trace and reports the failure.
 
 - `metadata.json` — immutable revision, digest, timing profile, and supplied
   resource metadata;
@@ -130,6 +141,7 @@ The harness writes only under `output/audit/performance-*`:
 - `evaluation.json` and `summary.md` — acceptance results;
 - `playwright-artifacts/p95-cold-trace.zip` and `p95-browser.har` — sanitized
   synthetic browser evidence;
+- `cleanup.json` — space cleanup outcome and any failed cleanup steps;
 - `artifact-sanitization.json` — sanitizer result, which must report zero
   remaining credential findings.
 
@@ -150,7 +162,16 @@ On the p95 page:
   above the median of cycles 2–5 and is not monotonically increasing.
 
 At 50 virtual sessions, aggregate API p95 must be at most 300 ms and p99 at most
-750 ms, with no timeouts or unexpected 5xx responses. If sidebar latency fails,
+750 ms. Each stage must include successful samples for every route. Any
+unexpected status (including redirects), invalid JSON, wrong fixture data,
+network failure or response disposal error during warmup or any stage fails
+acceptance. Only validated HTTP 200 responses contribute to latency. The
+harness checks that the sidebar contains the requested page, the page has the
+expected ID and document, references match the ordered fixture IDs, and the
+new page has an empty comments list. Response bodies are released after each
+request. The latency sample ends before JSON validation.
+
+If sidebar latency fails,
 profile `getSidebarAccessSnapshot` before implementing the optional active-path
 hydration endpoint; existing sidebar endpoints must remain compatible.
 

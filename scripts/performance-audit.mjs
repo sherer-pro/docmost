@@ -7,17 +7,16 @@ import { chromium, request } from "playwright";
 import { sanitizeAuditArtifacts } from "../apps/client/e2e/editor/sanitize-artifacts.mjs";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-const baseUrl = (process.env.DOCMOST_BASE_URL ?? "http://localhost:3000").replace(
+const baseUrl = (
+  process.env.DOCMOST_BASE_URL ?? "http://localhost:3000"
+).replace(/\/$/u, "");
+const apiBaseUrl = (process.env.DOCMOST_API_BASE_URL ?? baseUrl).replace(
   /\/$/u,
   "",
 );
-const apiBaseUrl = (
-  process.env.DOCMOST_API_BASE_URL ?? baseUrl
-).replace(/\/$/u, "");
 const target = process.env.DOCMOST_PERFORMANCE_TARGET?.trim();
 const quick = process.env.DOCMOST_PERFORMANCE_QUICK === "true";
-const enforceGates =
-  process.env.DOCMOST_PERFORMANCE_ENFORCE_GATES === "true";
+const enforceGates = process.env.DOCMOST_PERFORMANCE_ENFORCE_GATES === "true";
 const browserIterations = Number(
   process.env.DOCMOST_PERFORMANCE_BROWSER_ITERATIONS ?? (quick ? 2 : 4),
 );
@@ -32,8 +31,14 @@ const stageDurationMs = Number(
 );
 const stageSessions = (process.env.DOCMOST_PERFORMANCE_SESSIONS ?? "1,10,25,50")
   .split(",")
-  .map(Number)
-  .filter((value) => Number.isInteger(value) && value > 0 && value <= 50);
+  .map(Number);
+const fullSessions = [1, 10, 25, 50];
+const routes = {
+  sidebar: "GET /api/pages/sidebar-pages",
+  page: "GET /api/pages/info",
+  references: "GET /api/pages/references",
+  comments: "GET /api/comments",
+};
 const timestamp = new Date().toISOString().replace(/[:.]/gu, "-");
 const outputRoot = path.resolve(
   process.env.DOCMOST_PERFORMANCE_OUTPUT ??
@@ -58,7 +63,10 @@ export function summarize(values) {
     p75: percentile(values, 75),
     p95: percentile(values, 95),
     p99: percentile(values, 99),
-    max: values.length > 0 ? Number(Math.max(...values).toFixed(2)) : null,
+    max:
+      values.length > 0
+        ? Number(values.reduce((a, b) => Math.max(a, b)).toFixed(2))
+        : null,
   };
 }
 
@@ -78,13 +86,66 @@ function unwrap(payload) {
 }
 
 async function responseJson(response) {
-  const text = await response.text();
-  if (!response.ok()) {
+  try {
+    if (!response.ok())
+      throw new Error(`Fixture request failed with HTTP ${response.status()}`);
+    const text = await response.text();
+    if (!text) return undefined;
+    let payload;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error("Invalid fixture response");
+    }
+    if (payload?.success === false) throw new Error("Fixture operation failed");
+    return unwrap(payload);
+  } finally {
+    await response.dispose();
+  }
+}
+
+function baselineTbtMs(baseline) {
+  const tbt = (baseline?.browser ?? baseline)?.warm?.tbtMs?.p75;
+  return Number.isFinite(tbt) && tbt > 0 ? tbt : null;
+}
+
+function completeStages(sessions) {
+  return (
+    sessions.length === fullSessions.length &&
+    fullSessions.every((count, i) => sessions[i] === count)
+  );
+}
+
+export function validateProfile(profile, baseline) {
+  const { sessions, iterations, cycles, warmupMs, stageMs, quick, enforce } =
+    profile;
+  if (
+    !sessions.length ||
+    sessions.some((n) => !Number.isInteger(n) || n < 1 || n > 50) ||
+    ![iterations, cycles, warmupMs, stageMs].every(
+      (n) => Number.isSafeInteger(n) && n > 0,
+    )
+  ) {
     throw new Error(
-      `${new URL(response.url()).pathname} failed with ${response.status()}: ${text.slice(0, 300)}`,
+      "Invalid performance sessions, iterations, cycles or durations",
     );
   }
-  return text ? unwrap(JSON.parse(text)) : undefined;
+  if (!enforce) return;
+  if (
+    quick ||
+    !completeStages(sessions) ||
+    iterations < 4 ||
+    cycles < 20 ||
+    warmupMs < 120_000 ||
+    stageMs < 300_000
+  ) {
+    throw new Error("Enforcing gates requires the full performance profile");
+  }
+  if (baselineTbtMs(baseline) === null) {
+    throw new Error(
+      "Enforcing gates requires a positive baseline warm TBT p75",
+    );
+  }
 }
 
 function validateExecutionBoundary() {
@@ -100,14 +161,13 @@ function validateExecutionBoundary() {
   }
   const revision = required("DOCMOST_PERFORMANCE_REVISION");
   if (revision === "unknown") {
-    throw new Error("Performance results with revision=unknown are not comparable");
+    throw new Error(
+      "Performance results with revision=unknown are not comparable",
+    );
   }
   const digest = required("DOCMOST_PERFORMANCE_IMAGE_DIGEST");
   if (!/^sha256:[a-f0-9]{64}$/u.test(digest)) {
     throw new Error("DOCMOST_PERFORMANCE_IMAGE_DIGEST must be a sha256 digest");
-  }
-  if (stageSessions.length === 0 || Math.max(...stageSessions) > 50) {
-    throw new Error("Performance sessions must contain values from 1 through 50");
   }
 }
 
@@ -119,20 +179,25 @@ async function createAuthenticatedContexts() {
     baseURL: apiBaseUrl,
     extraHTTPHeaders: { Origin: origin, Referer: `${origin}/` },
   });
-  const loginResponse = await login.post("/api/auth/login", {
-    data: { email, password },
-  });
-  if (!loginResponse.ok()) {
-    throw new Error(`Performance login failed with ${loginResponse.status()}`);
+  let storageState;
+  try {
+    const response = await login.post("/api/auth/login", {
+      data: { email, password },
+      maxRedirects: 0,
+    });
+    if (!response.ok()) {
+      throw new Error(`Performance login failed with ${response.status()}`);
+    }
+    storageState = await login.storageState();
+  } finally {
+    await login.dispose();
   }
-  const storageState = await login.storageState();
   const authToken = storageState.cookies.find(
     (cookie) => cookie.name === "authToken",
   )?.value;
   const csrfToken = storageState.cookies.find(
     (cookie) => cookie.name === "csrfToken",
   )?.value;
-  await login.dispose();
   if (!authToken || !csrfToken) {
     throw new Error("Performance login did not return auth and CSRF cookies");
   }
@@ -219,7 +284,7 @@ async function createPage(api, input) {
   return page;
 }
 
-async function provisionFixtures(api) {
+async function createFixtureSpace(api) {
   const runId = timestamp.replace(/[^0-9]/gu, "").slice(0, 14);
   const space = await responseJson(
     await api.post("/api/spaces", {
@@ -230,6 +295,13 @@ async function provisionFixtures(api) {
       },
     }),
   );
+  if (!space?.id || !/^[0-9a-f-]{36}$/iu.test(space.id)) {
+    throw new Error("Missing synthetic space ID");
+  }
+  return space;
+}
+
+async function provisionFixtures(api, space) {
   const references = [];
   for (let index = 0; index < 10; index += 1) {
     references.push(
@@ -263,7 +335,7 @@ function pagePath(fixtures, profile) {
 
 async function installPerformanceObservers(page) {
   await page.addInitScript(() => {
-    const state = { longTasks: [], lcp: [] };
+    const state = { longTasks: [], lcp: [], longTasksSupported: false };
     window.__docmostPerformance = {
       state,
       reset() {
@@ -274,9 +346,14 @@ async function installPerformanceObservers(page) {
     try {
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          state.longTasks.push({ startTime: entry.startTime, duration: entry.duration });
+          state.longTasks.push({
+            startTime: entry.startTime,
+            duration: entry.duration,
+          });
         }
       }).observe({ type: "longtask", buffered: true });
+      state.longTasksSupported =
+        PerformanceObserver.supportedEntryTypes.includes("longtask");
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) state.lcp.push(entry.startTime);
       }).observe({ type: "largest-contentful-paint", buffered: true });
@@ -286,7 +363,11 @@ async function installPerformanceObservers(page) {
   });
 }
 
-async function collectBrowserMetrics(page, startedAt, editableTimeoutMs = 15_000) {
+async function collectBrowserMetrics(
+  page,
+  startedAt,
+  editableTimeoutMs = 15_000,
+) {
   await page.locator(".ProseMirror").first().waitFor({ state: "visible" });
   const contentVisibleMs = Date.now() - startedAt;
   let editableMs = null;
@@ -310,12 +391,15 @@ async function collectBrowserMetrics(page, startedAt, editableTimeoutMs = 15_000
     return {
       lcpMs: state.lcp.at(-1) ?? null,
       longTasks: longTaskDurations.length,
-      maxLongTaskMs:
-        longTaskDurations.length > 0 ? Math.max(...longTaskDurations) : 0,
-      tbtMs: longTaskDurations.reduce(
-        (total, duration) => total + Math.max(0, duration - 50),
-        0,
-      ),
+      maxLongTaskMs: state.longTasksSupported
+        ? Math.max(0, ...longTaskDurations)
+        : null,
+      tbtMs: !state.longTasksSupported
+        ? null
+        : longTaskDurations.reduce(
+            (total, duration) => total + Math.max(0, duration - 50),
+            0,
+          ),
       domNodes: document.getElementsByTagName("*").length,
       resourceTransferBytes: resources.reduce(
         (total, entry) => total + (entry.transferSize ?? 0),
@@ -352,11 +436,24 @@ async function runBrowserAudit(storageState, fixtures) {
   const harPath = path.join(traceDirectory, "p95-browser.har");
   const tracePath = path.join(traceDirectory, "p95-cold-trace.zip");
   const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({
-    baseURL: baseUrl,
-    storageState,
-    recordHar: { path: harPath, mode: "minimal", content: "omit" },
-  });
+  let context;
+  try {
+    context = await browser.newContext({
+      baseURL: baseUrl,
+      storageState,
+      recordHar: { path: harPath, mode: "minimal", content: "omit" },
+    });
+    return await measureBrowser(context, fixtures, tracePath);
+  } finally {
+    try {
+      await context?.close();
+    } finally {
+      await browser.close();
+    }
+  }
+}
+
+async function measureBrowser(context, fixtures, tracePath) {
   const page = await context.newPage();
   await installPerformanceObservers(page);
   const networkCounts = { pageInfo: 0, references: 0, comments: 0 };
@@ -367,10 +464,16 @@ async function runBrowserAudit(storageState, fixtures) {
     if (pathname === "/api/comments") networkCounts.comments += 1;
   });
   await context.tracing.start({ screenshots: true, snapshots: true });
-  const coldStartedAt = Date.now();
-  await page.goto(pagePath(fixtures, "p95"), { waitUntil: "domcontentloaded" });
-  const cold = await collectBrowserMetrics(page, coldStartedAt);
-  await context.tracing.stop({ path: tracePath });
+  let cold;
+  try {
+    const coldStartedAt = Date.now();
+    await page.goto(pagePath(fixtures, "p95"), {
+      waitUntil: "domcontentloaded",
+    });
+    cold = await collectBrowserMetrics(page, coldStartedAt);
+  } finally {
+    await context.tracing.stop({ path: tracePath });
+  }
   const initialNetwork = { ...networkCounts };
 
   const warm = [];
@@ -401,10 +504,9 @@ async function runBrowserAudit(storageState, fixtures) {
     await page.locator(".ProseMirror").first().waitFor({ state: "visible" });
     heapAfterGc.push(await collectHeapAfterGc(page, cdp));
   }
-  await context.close();
-  await browser.close();
-
-  const validHeap = heapAfterGc.filter((value) => typeof value === "number");
+  const validHeap = heapAfterGc.filter(
+    (value) => Number.isFinite(value) && value > 0,
+  );
   const referenceWindow = validHeap.slice(1, 5);
   const referenceMedian = percentile(referenceWindow, 50);
   const finalHeap = validHeap.at(-1) ?? null;
@@ -412,7 +514,9 @@ async function runBrowserAudit(storageState, fixtures) {
     referenceMedian && finalHeap ? finalHeap / referenceMedian - 1 : null;
   const monotonicallyIncreasing =
     validHeap.length > 1 &&
-    validHeap.every((value, index) => index === 0 || value > validHeap[index - 1]);
+    validHeap.every(
+      (value, index) => index === 0 || value > validHeap[index - 1],
+    );
 
   return {
     cold,
@@ -424,7 +528,7 @@ async function runBrowserAudit(storageState, fixtures) {
           .map((run) => run.editableMs)
           .filter((value) => typeof value === "number"),
       ),
-      tbtMs: summarize(warm.map((run) => run.tbtMs)),
+      tbtMs: summarize(warm.map((run) => run.tbtMs).filter(Number.isFinite)),
       maxLongTaskMs: Math.max(...warm.map((run) => run.maxLongTaskMs), 0),
     },
     navigationCycles: {
@@ -439,24 +543,17 @@ async function runBrowserAudit(storageState, fixtures) {
   };
 }
 
-function createLoadRecorder() {
+export function createLoadRecorder() {
   const samples = new Map();
   const failures = [];
   return {
-    record(route, durationMs, response) {
+    record(route, durationMs) {
       const values = samples.get(route) ?? [];
       values.push(durationMs);
       samples.set(route, values);
-      if (response.status() >= 500) {
-        failures.push({ route, statusClass: "5xx" });
-      }
     },
-    fail(route, error) {
-      failures.push({
-        route,
-        statusClass: "timeout-or-network",
-        message: error instanceof Error ? error.name : "unknown",
-      });
+    fail(route, statusClass) {
+      failures.push({ route, statusClass });
     },
     report() {
       return {
@@ -473,45 +570,90 @@ function createLoadRecorder() {
   };
 }
 
-async function timedGet(api, recorder, route, url) {
+function validResponse(route, data, expected) {
+  switch (route) {
+    case routes.sidebar:
+      return (
+        Array.isArray(data?.items) &&
+        data.items.some((item) => item?.id === expected)
+      );
+    case routes.page:
+      return data?.id === expected && data.content?.type === "doc";
+    case routes.references:
+      return (
+        Array.isArray(data) &&
+        data.length === expected.length &&
+        expected.every((id, i) => data[i]?.id === id)
+      );
+    case routes.comments:
+      return (
+        Array.isArray(data?.items) && data.items.length === 0 && !!data.meta
+      );
+    default:
+      return false;
+  }
+}
+
+export async function timedGet(api, recorder, route, url, expected) {
   const startedAt = performance.now();
+  let response;
   try {
-    const response = await api.get(url);
-    recorder.record(route, performance.now() - startedAt, response);
-  } catch (error) {
-    recorder.fail(route, error);
+    response = await api.get(url, { maxRedirects: 0 });
+    const durationMs = performance.now() - startedAt;
+    if (response.status() !== 200) {
+      recorder.fail(route, `HTTP ${response.status()}`);
+      return;
+    }
+    const payload = await response.json();
+    if (
+      payload?.success === false ||
+      !validResponse(route, unwrap(payload), expected)
+    ) {
+      recorder.fail(route, "unexpected-body");
+      return;
+    }
+    recorder.record(route, durationMs);
+  } catch {
+    recorder.fail(route, response ? "invalid-body" : "timeout-or-network");
+  } finally {
+    // Playwright retains each body in APIRequestContext until explicitly released.
+    if (response) {
+      try {
+        await response.dispose();
+      } catch {
+        recorder.fail(route, "dispose");
+      }
+    }
   }
 }
 
 async function runVirtualSession(api, recorder, fixtures, deadline, index) {
   let iteration = index;
-  const ids = fixtures.references.map((page) => page.id).join(",");
+  const ids = fixtures.references.map((page) => page.id);
+  const references = `/api/pages/references?ids=${encodeURIComponent(ids.join(","))}`;
   while (performance.now() < deadline) {
     const profile = iteration % 10 === 0 ? "p99" : "p95";
     const pageId = fixtures.pages[profile].id;
     await timedGet(
       api,
       recorder,
-      "GET /api/pages/sidebar-pages",
+      routes.sidebar,
       `/api/pages/sidebar-pages?spaceId=${fixtures.space.id}&limit=50`,
+      pageId,
     );
     await timedGet(
       api,
       recorder,
-      "GET /api/pages/info",
+      routes.page,
       `/api/pages/info?pageId=${pageId}`,
+      pageId,
     );
-    await timedGet(
-      api,
-      recorder,
-      "GET /api/pages/references",
-      `/api/pages/references?ids=${encodeURIComponent(ids)}`,
-    );
+    await timedGet(api, recorder, routes.references, references, ids);
     if (iteration % 5 === 0) {
       await timedGet(
         api,
         recorder,
-        "GET /api/comments",
+        routes.comments,
         `/api/comments?pageId=${pageId}&limit=500`,
       );
     }
@@ -532,12 +674,17 @@ async function runApiStage(api, fixtures, sessions, durationMs) {
 }
 
 async function runApiAudit(api, fixtures) {
-  await runApiStage(api, fixtures, Math.min(10, Math.max(...stageSessions)), warmupMs);
+  const warmup = await runApiStage(
+    api,
+    fixtures,
+    Math.min(10, Math.max(...stageSessions)),
+    warmupMs,
+  );
   const stages = [];
   for (const sessions of stageSessions) {
     stages.push(await runApiStage(api, fixtures, sessions, stageDurationMs));
   }
-  return { warmupMs, stages };
+  return { warmupMs, warmup, stages };
 }
 
 async function readBaseline() {
@@ -548,38 +695,64 @@ async function readBaseline() {
 
 export function evaluateGates(browserReport, apiReport, baseline) {
   const isWithin = (value, maximum) =>
-    typeof value === "number" && Number.isFinite(value) && value <= maximum;
-  const maxStage = apiReport.stages.find(
-    (stage) => stage.sessions === Math.max(...apiReport.stages.map((item) => item.sessions)),
-  );
-  const candidateTbt = browserReport.warm.tbtMs.p75;
-  const baselineBrowser = baseline?.browser ?? baseline;
-  const baselineTbt = baselineBrowser?.warm?.tbtMs?.p75 ?? null;
+    Number.isFinite(value) && value >= 0 && value <= maximum;
+  const { warm, navigationCycles: cycles, initialNetwork } = browserReport;
+  const { stages, warmup } = apiReport;
+  const maxStage = stages.find((stage) => stage.sessions === 50);
+  const baselineTbt = baselineTbtMs(baseline);
+  const candidateTbt = warm.tbtMs.p75;
   const relativeTbtImprovement =
-    baselineTbt && candidateTbt !== null
+    baselineTbt && Number.isFinite(candidateTbt)
       ? 1 - candidateTbt / baselineTbt
       : null;
   const gates = {
-    warmContentVisibleP75: isWithin(
-      browserReport.warm.contentVisibleMs.p75,
-      1500,
+    completeBrowserRuns: !!(
+      warm.runs?.length >= 4 &&
+      warm.runs.every((run) =>
+        [
+          run.contentVisibleMs,
+          run.editableMs,
+          run.maxLongTaskMs,
+          run.tbtMs,
+        ].every((value) => Number.isFinite(value) && value >= 0),
+      )
     ),
-    editableP75: isWithin(browserReport.warm.editableMs.p75, 3000),
-    maxLongTask: isWithin(browserReport.warm.maxLongTaskMs, 200),
-    tbtP75: isWithin(browserReport.warm.tbtMs.p75, 500),
+    warmContentVisibleP75: isWithin(warm.contentVisibleMs.p75, 1500),
+    editableP75: isWithin(warm.editableMs.p75, 3000),
+    maxLongTask: isWithin(warm.maxLongTaskMs, 200),
+    tbtP75: isWithin(candidateTbt, 500),
     tbtImprovement30Percent:
-      relativeTbtImprovement === null ? null : relativeTbtImprovement >= 0.3,
+      relativeTbtImprovement === null
+        ? null
+        : candidateTbt <= baselineTbt * 0.7,
     heapGrowth:
-      browserReport.navigationCycles.growthRatio !== null &&
-      browserReport.navigationCycles.growthRatio <= 0.2 &&
-      !browserReport.navigationCycles.monotonicallyIncreasing,
+      cycles.count >= 20 &&
+      cycles.heapAfterGc?.length === cycles.count &&
+      cycles.heapAfterGc.every(
+        (value) => Number.isFinite(value) && value > 0,
+      ) &&
+      Number.isFinite(cycles.growthRatio) &&
+      cycles.growthRatio <= 0.2 &&
+      cycles.monotonicallyIncreasing === false,
     initialMentionsBatch:
-      browserReport.initialNetwork.references <= 1 &&
-      browserReport.initialNetwork.pageInfo <= 1,
-    commentsDeferred: browserReport.initialNetwork.comments === 0,
+      initialNetwork.references === 1 && initialNetwork.pageInfo === 1,
+    commentsDeferred: initialNetwork.comments === 0,
+    completeApiStages:
+      warmup?.durationMs >= 120_000 &&
+      completeStages(stages.map((stage) => stage.sessions)) &&
+      stages.every(
+        (stage) =>
+          stage.durationMs >= 300_000 &&
+          Object.values(routes).every(
+            (route) => stage.routes?.[route]?.count > 0,
+          ),
+      ),
     apiP95: isWithin(maxStage?.all.p95, 300),
     apiP99: isWithin(maxStage?.all.p99, 750),
-    apiFailures: (maxStage?.failures.length ?? 1) === 0,
+    apiFailures:
+      warmup?.failures?.length === 0 &&
+      stages.length > 0 &&
+      stages.every((stage) => stage.failures?.length === 0),
   };
   return { gates, relativeTbtImprovement };
 }
@@ -613,7 +786,8 @@ async function writeReports(metadata, browserReport, apiReport, evaluation) {
     "## Gates",
     "",
     ...Object.entries(evaluation.gates).map(
-      ([name, passed]) => `- ${name}: ${passed === null ? "NOT EVALUATED" : passed ? "PASS" : "FAIL"}`,
+      ([name, passed]) =>
+        `- ${name}: ${passed === null ? "NOT EVALUATED" : passed ? "PASS" : "FAIL"}`,
     ),
     "",
     "## Key measurements",
@@ -625,7 +799,77 @@ async function writeReports(metadata, browserReport, apiReport, evaluation) {
     `- Heap growth after GC: ${browserReport.navigationCycles.growthRatio}`,
     "",
   ];
-  await fs.writeFile(path.join(outputRoot, "summary.md"), `${lines.join("\n")}\n`);
+  await fs.writeFile(
+    path.join(outputRoot, "summary.md"),
+    `${lines.join("\n")}\n`,
+  );
+}
+
+export async function withAuditCleanup(
+  api,
+  root,
+  run,
+  retainOnFailure = false,
+) {
+  let space;
+  let passed = false;
+  let failure;
+  const issues = [];
+  let cleanup = "no-space";
+  try {
+    space = await createFixtureSpace(api);
+    passed = await run(space);
+  } catch (error) {
+    failure = error;
+  } finally {
+    if (space && (!retainOnFailure || passed)) {
+      try {
+        await responseJson(
+          await api.delete(`/api/spaces/${space.id}`, { maxRedirects: 0 }),
+        );
+        cleanup = "trashed";
+      } catch {
+        cleanup = "failed";
+        issues.push("space cleanup");
+      }
+    } else if (space) {
+      cleanup = "retained";
+    }
+    try {
+      await api.dispose();
+    } catch {
+      issues.push("API disposal");
+    }
+    try {
+      const report = await sanitizeAuditArtifacts(root);
+      if (report.credentialFindings > 0) throw new Error("Unredacted evidence");
+    } catch {
+      issues.push("artifact sanitization");
+      // Only remove this run's known raw browser files when redaction fails.
+      for (const file of ["p95-browser.har", "p95-cold-trace.zip"]) {
+        try {
+          await fs.rm(path.join(root, "playwright-artifacts", file), {
+            force: true,
+          });
+        } catch {
+          issues.push("raw artifact removal");
+        }
+      }
+    }
+    await fs.writeFile(
+      path.join(root, "cleanup.json"),
+      JSON.stringify({
+        cleanup,
+        issues,
+        ...(space && cleanup !== "trashed" ? { spaceId: space.id } : {}),
+      }) + "\n",
+    );
+  }
+  if (issues.length)
+    throw new Error(`Performance cleanup failed: ${issues.join(", ")}`, {
+      cause: failure,
+    });
+  if (failure) throw failure;
 }
 
 async function main() {
@@ -636,7 +880,24 @@ async function main() {
     return;
   }
   validateExecutionBoundary();
-  await fs.mkdir(traceDirectory, { recursive: true });
+  const baseline = await readBaseline();
+  validateProfile(
+    {
+      sessions: stageSessions,
+      iterations: browserIterations,
+      cycles: navigationCycles,
+      warmupMs,
+      stageMs: stageDurationMs,
+      quick,
+      enforce: enforceGates,
+    },
+    baseline,
+  );
+  await fs.mkdir(outputRoot, { recursive: true });
+  if ((await fs.readdir(outputRoot)).length) {
+    throw new Error("Performance output directory must be empty");
+  }
+  await fs.mkdir(traceDirectory);
   const metadata = {
     capturedAt: new Date().toISOString(),
     target,
@@ -658,39 +919,28 @@ async function main() {
       : null,
   };
   const { api, storageState } = await createAuthenticatedContexts();
-  let fixtures;
-  let succeeded = false;
-  try {
-    fixtures = await provisionFixtures(api);
-    const [baseline, browserReport] = await Promise.all([
-      readBaseline(),
-      runBrowserAudit(storageState, fixtures),
-    ]);
-    const apiReport = await runApiAudit(api, fixtures);
-    const evaluation = evaluateGates(browserReport, apiReport, baseline);
-    await writeReports(metadata, browserReport, apiReport, evaluation);
-    const sanitization = await sanitizeAuditArtifacts(outputRoot);
-    if (sanitization.credentialFindings > 0) {
-      throw new Error("Credential material remained in performance artifacts");
-    }
-    const failedGates = Object.entries(evaluation.gates).filter(
-      ([, passed]) => passed === false,
-    );
-    succeeded = failedGates.length === 0;
-    if (enforceGates && !succeeded) {
-      throw new Error(
-        `Performance gates failed: ${failedGates.map(([name]) => name).join(", ")}`,
+  await withAuditCleanup(
+    api,
+    outputRoot,
+    async (space) => {
+      const fixtures = await provisionFixtures(api, space);
+      const browserReport = await runBrowserAudit(storageState, fixtures);
+      const apiReport = await runApiAudit(api, fixtures);
+      const evaluation = evaluateGates(browserReport, apiReport, baseline);
+      await writeReports(metadata, browserReport, apiReport, evaluation);
+      const failedGates = Object.entries(evaluation.gates).filter(
+        ([, passed]) => passed === false || (enforceGates && passed !== true),
       );
-    }
-    console.log(`Performance artifacts: ${outputRoot}`);
-  } finally {
-    if (fixtures && (succeeded || process.env.DOCMOST_PERFORMANCE_RETAIN_FIXTURES !== "true")) {
-      await responseJson(await api.delete(`/api/spaces/${fixtures.space.id}`)).catch(
-        () => undefined,
-      );
-    }
-    await api.dispose();
-  }
+      if (enforceGates && failedGates.length) {
+        throw new Error(
+          `Performance gates failed: ${failedGates.map(([name]) => name).join(", ")}`,
+        );
+      }
+      return failedGates.length === 0;
+    },
+    process.env.DOCMOST_PERFORMANCE_RETAIN_FIXTURES === "true",
+  );
+  console.log(`Performance artifacts: ${outputRoot}`);
 }
 
 if (
@@ -698,7 +948,15 @@ if (
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   main().catch((error) => {
-    console.error(error instanceof Error ? error.message : error);
+    // Never print Playwright call logs, response bodies or authentication headers.
+    const message = error instanceof Error ? error.message : "";
+    console.error(
+      /^(?:Performance |Invalid performance |Enforcing gates |DOCMOST_|Fixture |Invalid fixture |Missing synthetic )/u.test(
+        message,
+      )
+        ? message.split("\n")[0]
+        : "Performance audit failed. Check the target and sanitized run artifacts.",
+    );
     process.exitCode = 1;
   });
 }
