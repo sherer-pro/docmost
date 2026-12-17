@@ -11,7 +11,13 @@ module.exports = {
   roots: ['<rootDir>/src'],
   testRegex: '.*\\.spec\\.ts$',
   coverageProvider: 'v8',
+  // Cheerio uses the ESM-only css-what parser. Test the actual parser in CommonJS.
+  transformIgnorePatterns: ['node_modules/(?!\\.pnpm/css-what@|css-what/)'],
   transform: {
+    'css-what[/\\\\]dist[/\\\\].+\\.js$': [
+      'ts-jest',
+      { tsconfig: { allowJs: true, isolatedModules: true, target: 'ES2021', module: 'CommonJS' } },
+    ],
     '^.+\\.(t|j)sx?$': [
       'ts-jest',
       {

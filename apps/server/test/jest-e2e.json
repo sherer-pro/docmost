@@ -24,7 +24,12 @@
     "^@docmost/editor-ext/(.*)$": "<rootDir>/mocks/editor-ext.mock.ts",
     "^p-limit$": "<rootDir>/mocks/p-limit.mock.cjs"
   },
+  "transformIgnorePatterns": ["node_modules/(?!\\.pnpm/css-what@|css-what/)"],
   "transform": {
+    "css-what[/\\\\]dist[/\\\\].+\\.js$": [
+      "ts-jest",
+      { "tsconfig": { "allowJs": true, "isolatedModules": true, "target": "ES2021", "module": "CommonJS" } }
+    ],
     "^.+\\.tsx?$": [
       "ts-jest",
       {

@@ -57,6 +57,23 @@ test("Excalidraw Sass compiles with a watcher dependency tree free of picomatch"
   );
 });
 
+test("real CommonJS Cheerio uses the upgraded selector parser", () => {
+  const { load } = serverRequire("cheerio");
+  const $ = load('<main><p><a href="/doc">Doc</a></p><p>Text</p></main>');
+  assert.equal($('main > p:has(a[href^="/"])').text(), "Doc");
+  assert.equal($("p:not(:first-child)").text(), "Text");
+});
+
+test("KaTeX renders with the client and Mermaid dependency paths", () => {
+  const client = createRequire(new URL("../apps/client/package.json", import.meta.url));
+  for (const resolveFrom of [client, createRequire(serverRequire.resolve("mermaid"))]) {
+    const katex = resolveFrom("katex");
+    const html = katex.renderToString("x^2", { trust: false });
+    assert.match(html, /class="katex"/u);
+    assert.match(html, /<msup>/u);
+  }
+});
+
 let htmlDependencies;
 function loadHtmlDependencies() {
   return (htmlDependencies ??= import("@tiptap/starter-kit").then(
