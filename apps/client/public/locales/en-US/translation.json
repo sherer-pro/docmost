@@ -1895,7 +1895,7 @@
             "action": "Restore Redis, the provider, or the external target first. Admission fails closed when Redis cannot protect limits. For rediss://, verify the ACL user, percent-encoded credentials and trusted certificate hostname; keep TLS verification enabled."
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "AI run queued or interrupted",
             "action": "For queued runs, restore Redis without resending the message. Docmost waits up to 2 seconds for the queue and retries delivery. After 5 minutes, delivery may fail with queue_unavailable. For worker_lost, check the worker and its last heartbeat (12 minutes)."
           },
           "leaseLost": {

@@ -1895,7 +1895,7 @@
             "action": "Restaure Redis, o provedor ou o destino externo primeiro. A admissão falha quando o Redis não consegue proteger os limites. Para rediss://, verifique o usuário ACL, as credenciais codificadas em porcentagem e o nome do certificado confiável; mantenha a verificação TLS ativa."
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "Tarefa de IA na fila ou interrompida",
             "action": "No estado queued, restaure o Redis sem reenviar a mensagem. O Docmost espera até 2 segundos e tenta entregar a tarefa novamente. Após 5 minutos, pode ocorrer queue_unavailable. Para worker_lost, verifique o processo e o último sinal de atividade (12 minutos)."
           },
           "leaseLost": {

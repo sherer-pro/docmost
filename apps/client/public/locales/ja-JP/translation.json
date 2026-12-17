@@ -1895,7 +1895,7 @@
             "action": "最初に、Redis、プロバイダー、または外部ターゲットを復元します。 Redis が制限を保護できない場合、入場は失敗して閉じられます。 rediss://では、ACLユーザー、パーセントエンコードされた認証情報、信頼できる証明書のホスト名を確認し、TLS検証を有効のままにしてください。"
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "AI タスクが待機中または中断されている",
             "action": "queued の場合はメッセージを再送せずに Redis を復旧してください。Docmost は最大 2 秒待ってから配信を再試行します。5 分経過すると queue_unavailable になる場合があります。worker_lost の場合はワーカーと最後のハートビートを確認してください（12 分）。"
           },
           "leaseLost": {

@@ -181,6 +181,15 @@
       ]
     },
     {
+      "id": "ai-queue-recovery",
+      "key": "troubleshooting.rows.aiQueue.action",
+      "needles": [
+        "queued",
+        "queue_unavailable",
+        "worker_lost"
+      ]
+    },
+    {
       "id": "rag-sync-source-removal",
       "key": "troubleshooting.rows.sourceRemoved.action",
       "needles": [

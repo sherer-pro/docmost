@@ -1895,7 +1895,7 @@
             "action": "首先恢复 Redis、提供程序或外部目标。当 Redis 无法保护限制时，准入失败关闭。 对于 rediss://，请检查 ACL 用户、百分号编码的凭据和可信证书的主机名，并保持 TLS 验证启用。"
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "AI 任务正在排队或已中断",
             "action": "状态为 queued 时，请恢复 Redis 连接，无需重新发送消息。Docmost 最多等待 2 秒，然后在后台重试投递。5 分钟后可能出现 queue_unavailable。如果出现 worker_lost，请检查工作进程为何在 12 分钟内没有发送心跳。"
           },
           "leaseLost": {

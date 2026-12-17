@@ -1895,7 +1895,7 @@
             "action": "Stellen Sie zuerst Redis, den Anbieter oder das externe Ziel wieder her. Die Zulassung schlägt fehl, wenn Redis die Grenzen nicht schützen kann. Prüfen Sie bei rediss:// den ACL-Benutzer, prozentkodierte Zugangsdaten und den vertrauenswürdigen Zertifikatshostnamen; die TLS-Prüfung bleibt aktiviert."
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "KI-Auftrag wartet oder wurde unterbrochen",
             "action": "Bei queued die Redis-Verbindung wiederherstellen und die Nachricht nicht erneut senden. Docmost wartet bis zu 2 Sekunden auf die Warteschlange und versucht die Zustellung erneut. Nach 5 Minuten kann queue_unavailable auftreten. Bei worker_lost den Worker und sein letztes Lebenszeichen prüfen (12 Minuten)."
           },
           "leaseLost": {

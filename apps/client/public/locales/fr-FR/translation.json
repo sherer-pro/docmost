@@ -1895,7 +1895,7 @@
             "action": "Restaurez d'abord Redis, le fournisseur ou la cible externe. L'admission échoue lorsque le Redis ne peut pas protéger les limites. Pour rediss://, vérifiez l’utilisateur ACL, les identifiants encodés en pourcentage et le nom du certificat approuvé ; conservez la vérification TLS."
           },
           "aiQueue": {
-            "signal": "queued / queue_unavailable / worker_lost",
+            "signal": "Tâche IA en attente ou interrompue",
             "action": "Si l’état est queued, rétablissez Redis sans renvoyer le message. Docmost attend jusqu’à 2 secondes puis réessaie la livraison. Après 5 minutes, le code queue_unavailable peut apparaître. Pour worker_lost, vérifiez le processus et son dernier signe d’activité (12 minutes)."
           },
           "leaseLost": {
