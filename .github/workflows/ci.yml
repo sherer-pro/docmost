@@ -6,6 +6,16 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      candidate_digest:
+        type: string
+        required: true
+      validated_sha:
+        type: string
+        default: ""
+    outputs:
+      tested_digest:
+        value: ${{ jobs.production-smoke.outputs.tested_digest }}
 
 permissions:
   contents: read
@@ -17,6 +27,7 @@ concurrency:
 jobs:
   validate:
     name: Build, lint, and unit tests
+    if: github.event_name != 'release' || inputs.validated_sha != github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -195,9 +206,17 @@ jobs:
 
   production-smoke:
     name: Production image, embedded RAG sync, MCP, and collaboration
-    needs: integration
+    needs: [validate, integration]
+    # A release can inherit both source jobs together. Never inherit image tests.
+    if: >-
+      !cancelled() && github.event_name != 'push' &&
+      ((needs.validate.result == 'success' && needs.integration.result == 'success') ||
+       (github.event_name == 'release' && inputs.validated_sha == github.sha &&
+        needs.validate.result == 'skipped' && needs.integration.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      tested_digest: ${{ steps.tested.outputs.digest }}
 
     steps:
       - name: Checkout
@@ -230,10 +249,23 @@ jobs:
       - name: Docmost export artifact verifier unit tests
         run: python -m unittest apps/client/e2e/editor/test_verify_export_artifacts.py
 
+      - name: Refresh the production audit after reusing source checks
+        if: github.event_name == 'release' && inputs.validated_sha == github.sha
+        run: |
+          pnpm check:audit-exceptions
+          pnpm audit --prod --audit-level high
+
       - name: Build the production image once
+        if: github.event_name != 'release' && inputs.candidate_digest == ''
         run: |
           build_version="$(node -p "require('./package.json').version")"
           docker build --build-arg PNPM_OFFLINE=0 --build-arg "BUILD_VERSION=${build_version}" --build-arg "BUILD_REVISION=${GITHUB_SHA}" -t docmost:ci .
+
+      - name: Load the exact Docker candidate for acceptance
+        if: github.event_name == 'release' || inputs.candidate_digest != ''
+        env:
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+        run: node scripts/ci-candidate.mjs load
 
       - name: PostgreSQL runtime migration negative and positive smoke
         run: node scripts/ci-postgres-runtime-migration-smoke.mjs --app-image docmost:ci
@@ -555,3 +587,10 @@ jobs:
           docker compose -p docmost-ci-pdf -f docker-compose.yml down --volumes
           docker network rm docmost-ci 2>/dev/null || true
           docker volume rm docmost-ci-storage 2>/dev/null || true
+
+      - name: Record the digest only after full acceptance
+        id: tested
+        if: success() && inputs.candidate_digest != ''
+        env:
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+        run: node scripts/ci-candidate.mjs confirm

@@ -103,3 +103,10 @@ test("rejects removal of the release tag and manifest equality check", () => {
   );
   assert.ok(errors.includes("release workflow must require tag v${package.version}"));
 });
+
+test("rejects a release that does not verify its Git ref against the event tag", () => {
+  const source = dockerSource.replace('test "$GITHUB_REF" = "refs/tags/$tag"', "true");
+  assert.notEqual(source, dockerSource);
+  const errors = validateReleaseVersionContract(inputs({ dockerSource: source }));
+  assert.ok(errors.includes("release workflow must require tag v${package.version}"));
+});

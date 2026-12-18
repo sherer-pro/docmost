@@ -85,10 +85,35 @@ deploy a moving branch or the `latest` tag.
 ## 0. Publish the release image
 
 The normal publication path is a GitHub Release. The checked-in
-`.github/workflows/docker.yml` runs on `release: published`. It builds a
-candidate in parallel with the required CI gates, using the repository's
-Docker Hub credentials. The candidate job records the immutable digest in
-its summary. The publish job promotes that same digest after CI succeeds.
+`.github/workflows/docker.yml` runs on `release: published`. It builds and stages
+one candidate using the repository's Docker Hub credentials. The candidate
+job records the immutable digest in its summary. The production tests pull
+that digest from the public repository, verify the OCI revision and version,
+and use it for the entire acceptance suite. Service image staging and promotion
+require a matching digest from the successful final acceptance step.
+
+| Trigger | Source validation and integration | Production and browser acceptance |
+| --- | --- | --- |
+| Push to `main` | Both jobs | Deferred to full CI or publication |
+| Pull request or manual CI | Both jobs | Fresh local image |
+| Published release | Verified push results or both jobs in this run | Staged candidate by digest |
+| Manual Docker publication | Both jobs | Staged candidate by digest |
+
+For a release, the source check summary links to the qualifying CI attempt.
+It must be a single successful `ci.yml` push to `main` in this repository for
+the exact release SHA, started on the current UTC day. The date bound
+preserves the maintenance review deadline. Both jobs and their steps must
+have succeeded in that attempt. The lookup can wait eight 30-second intervals
+for an active push. Missing, stale, failed, ambiguous or unreadable results
+trigger fresh source checks. Only the lookup job needs `actions: read`.
+When source results are reused, the release refreshes the production
+dependency audit. The release always runs the migration, backup, runtime,
+browser, MCP, collaboration and RAG acceptance checks.
+
+To investigate a failure, compare the push attempt, release SHA, candidate
+digest and production job in the run summaries. A manual CI run exercises
+all checks independently without publishing. To roll back the workflow change,
+revert it together with its gate contracts before tagging a new commit.
 
 1. Align the root, client and server package versions, prepare release notes,
    and complete the required release verification.

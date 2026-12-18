@@ -646,6 +646,15 @@ for (const [fragment, expectedError] of [
 }
 
 const workflowMutations = [
+  ["source lookup", "dockerSource", "node scripts/ci-source-checks.mjs"],
+  ["verified push SHA", "dockerSource", "validated_sha: ${{ needs.source-checks.outputs.validated_sha }}"],
+  ["candidate input", "dockerSource", "candidate_digest: ${{ needs.candidate.outputs.digest }}"],
+  ["successful image evidence", "ciSource", "tested_digest: ${{ steps.tested.outputs.digest }}"],
+  ["image evidence output", "ciSource", "value: ${{ jobs.production-smoke.outputs.tested_digest }}"],
+  ["candidate pull", "ciSource", "node scripts/ci-candidate.mjs load"],
+  ["candidate confirmation", "ciSource", "node scripts/ci-candidate.mjs confirm"],
+  ["service acceptance guard", "dockerSource", "node scripts/ci-candidate.mjs require-tested"],
+  ["tested image reference", "dockerSource", "TESTED_DIGEST: ${{ needs.gates.outputs.tested_digest }}"],
   ["community boundary", "ciSource", "pnpm check:no-ee"],
   ["community boundary tests", "ciSource", "pnpm test:no-ee"],
   ["architecture contract", "ciSource", "pnpm check:architecture"],
@@ -817,11 +826,30 @@ for (const [name, sourceName, command] of workflowMutations) {
   });
 }
 
+test("rejects shortcuts that could bypass source, image or publication checks", () => {
+  for (const [source, needle, replacement] of [
+    ["ciSource", "inputs.validated_sha != github.sha", "false"],
+    ["ciSource", "needs.integration.result == 'success'", "true"],
+    ["ciSource", "run: pnpm test:editor:e2e", "if: github.event_name != 'release'\n        run: pnpm test:editor:e2e"],
+    ["ciSource", "github.event_name != 'push'", "github.event_name == 'pull_request'"],
+    ["ciSource", "success() && inputs.candidate_digest", "always() && inputs.candidate_digest"],
+    ["ciSource", "if: github.event_name == 'release' && inputs.validated_sha", "if: false && inputs.validated_sha"],
+    ["dockerSource", "needs: [candidate, source-checks]", "needs: candidate"],
+    ["dockerSource", "needs: [gates, candidate]", "needs: [gates, candidate]\n    if: always()"],
+    ["dockerSource", "run: node scripts/ci-candidate.mjs require-tested", "if: false\n        run: node scripts/ci-candidate.mjs require-tested"],
+  ]) {
+    const original = { ciSource, dockerSource }[source];
+    const edited = original.replace(needle, replacement);
+    assert.notEqual(edited, original, needle);
+    assert.ok(validateReleaseGateContract(inputs({ [source]: edited })).length, needle);
+  }
+});
+
 test("rejects a failed-smoke publish bypass", () => {
   const errors = validateReleaseGateContract(
     inputs({
       ciSource: ciSource.replace(
-        "    needs: integration",
+        "    needs: [validate, integration]",
         "    needs: validate",
       ),
       dockerSource: dockerSource.replace(

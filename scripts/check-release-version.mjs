@@ -60,7 +60,9 @@ export function validateReleaseVersionContract({
     dockerSource,
   )?.[1];
   if (
-    !releaseBranch?.includes('tag="${{ github.event.release.tag_name }}"') ||
+    !dockerSource.includes('RELEASE_TAG: ${{ github.event.release.tag_name }}') ||
+    !releaseBranch?.includes('tag="$RELEASE_TAG"') ||
+    !releaseBranch.includes('test "$GITHUB_REF" = "refs/tags/$tag"') ||
     !releaseBranch.includes('expected_tag="v${manifest_version}"') ||
     !releaseBranch.includes('test "$tag" = "$expected_tag"') ||
     !releaseBranch.includes('version="$manifest_version"')

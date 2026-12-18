@@ -154,7 +154,14 @@ Security regression coverage is available through `pnpm test:security`, and prod
 
 The client build emits a Vite manifest and `pnpm check:client-bundle` enforces raw caps for ordinary JavaScript and CSS assets. It resolves entries by exact source, accounts for every CSS asset in each manifest closure, and measures the page route as the union of matched lazy layout and leaf roots minus the initial closure. Initial and page-incremental JavaScript/CSS gzip budgets are independent. The only larger JavaScript allowance is the measured lazy `@excalidraw/excalidraw` font-subsetting chunk, which has its own raw/gzip limits plus exact importer and initial-load boundary checks. CI and `verify:full` run this gate after the client build; Vite's display threshold is not the enforcement mechanism.
 
-Backend e2e coverage uses disposable PostgreSQL and Redis services. The CI integration stage first applies every migration to an empty database, then verifies transactional outbox deduplication, expired-lease recovery, and owner fencing and runs two collaboration instances against real Redis to prove owner-checked lease renewal and release. CI additionally starts the production API and collaboration images and waits for both health endpoints.
+Backend e2e coverage uses disposable PostgreSQL and Redis services. The CI integration stage first applies every migration to an empty database, then verifies transactional outbox deduplication, expired-lease recovery, and owner fencing and runs two collaboration instances against real Redis to prove owner-checked lease renewal and release.
+
+Pushes to `main` finish after validation and integration. Pull requests, manual
+CI and Docker publication also exercise the production API and collaboration
+processes, backup and recovery, and browser suites. Only a published release
+can reuse the two source jobs from a matching main push. The production suite
+always runs on the immutable candidate for the current publication. See
+[release verification](docs/DEPLOYMENT.md#0-publish-the-release-image).
 
 `pnpm check:architecture` is a blocking dependency-cruiser gate; circular
 dependencies are errors. `pnpm check:release-gates` verifies the reusable CI

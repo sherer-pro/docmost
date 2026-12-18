@@ -13,9 +13,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source-checks:
+    name: Check for successful main CI on the release commit
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      validated_sha: ${{ steps.lookup.outputs.validated_sha }}
+    steps:
+      - name: Require a candidate digest even on manual runs
+        env:
+          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.digest }}
+        run: '[[ "$CANDIDATE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]'
+
+      - name: Checkout
+        if: github.event_name == 'release'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify the push run and its jobs
+        id: lookup
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-source-checks.mjs
+
   gates:
     name: Required release gates
+    needs: [candidate, source-checks]
     uses: ./.github/workflows/ci.yml
+    with:
+      candidate_digest: ${{ needs.candidate.outputs.digest }}
+      validated_sha: ${{ needs.source-checks.outputs.validated_sha }}
 
   candidate:
     name: Build deployment candidate
@@ -37,13 +70,16 @@ jobs:
 
       - name: Resolve immutable version
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           manifest_version="$(node -p "require('./package.json').version")"
           test -n "$manifest_version"
           if [ "${{ github.event_name }}" = "release" ]; then
-            tag="${{ github.event.release.tag_name }}"
+            tag="$RELEASE_TAG"
             expected_tag="v${manifest_version}"
             test "$tag" = "$expected_tag"
+            test "$GITHUB_REF" = "refs/tags/$tag"
             version="$manifest_version"
           else
             version="manual-${GITHUB_SHA::12}"
@@ -81,6 +117,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Require acceptance of this candidate before staging services
+        env:
+          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          TESTED_DIGEST: ${{ needs.gates.outputs.tested_digest }}
+        run: node scripts/ci-candidate.mjs require-tested
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3

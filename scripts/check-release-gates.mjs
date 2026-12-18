@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceJobs } from "./ci-source-checks.mjs";
 
 const REQUIRED_JOB_COMMANDS = {
   validate: [
@@ -36,6 +37,10 @@ const REQUIRED_JOB_COMMANDS = {
     "node --expose-gc scripts/ci-typesense-memory-soak.mjs",
   ],
   "production-smoke": [
+    "pnpm check:audit-exceptions",
+    "pnpm audit --prod --audit-level high",
+    "node scripts/ci-candidate.mjs load",
+    "node scripts/ci-candidate.mjs confirm",
     'build_version="$(node -p "require(\'./package.json\').version")"',
     'docker build --build-arg PNPM_OFFLINE=0 --build-arg "BUILD_VERSION=${build_version}" --build-arg "BUILD_REVISION=${GITHUB_SHA}" -t docmost:ci .',
     "node scripts/ci-postgres-runtime-migration-smoke.mjs --app-image docmost:ci",
@@ -157,6 +162,7 @@ const REQUIRED_VERIFICATION_COMMANDS = {
 };
 
 const REQUIRED_PACKAGE_SCRIPT_COMMANDS = {
+  "check:release-gates": ["scripts/ci-actions.test.mjs"],
   "test:database-focus:e2e": [
     "node apps/client/e2e/database/run.mjs",
     "--browser=all",
@@ -455,6 +461,83 @@ function validateCiTriggerContract(errors, ciSource) {
   }
 }
 
+function validateSourceReuse(errors, ciSource, dockerSource) {
+  const validate = jobBlock(ciSource, "validate");
+  const integration = jobBlock(ciSource, "integration");
+  const smoke = jobBlock(ciSource, "production-smoke");
+  const lookup = jobBlock(dockerSource, "source-checks");
+  const gates = jobBlock(dockerSource, "gates");
+  const services = jobBlock(dockerSource, "service-images");
+  const requireLine = (block, line) => {
+    if (!block.split(/\r?\n/u).includes(line)) {
+      errors.push(`Missing CI evidence binding: ${line.trim()}`);
+    }
+  };
+  requireLine(validate, `    name: ${sourceJobs[0]}`);
+  requireLine(integration, `    name: ${sourceJobs[1]}`);
+  requireLine(validate, "    if: github.event_name != 'release' || inputs.validated_sha != github.sha");
+  requireLine(lookup, "      actions: read");
+  requireLine(lookup, "    needs: candidate");
+  requireLine(lookup, "          persist-credentials: false");
+  requireLine(lookup, "          GH_TOKEN: ${{ github.token }}");
+  requireLine(lookup, "      validated_sha: ${{ steps.lookup.outputs.validated_sha }}");
+  requireWorkflowCommand(errors, lookup, "source-checks", "node scripts/ci-source-checks.mjs");
+  requireLine(gates, "    needs: [candidate, source-checks]");
+  requireLine(gates, "      validated_sha: ${{ needs.source-checks.outputs.validated_sha }}");
+  requireLine(gates, "      candidate_digest: ${{ needs.candidate.outputs.digest }}");
+  requireLine(smoke, "    needs: [validate, integration]");
+  for (const block of [validate, integration]) {
+    if (/^        if:/mu.test(block)) {
+      errors.push("source checks must execute all steps when not reused");
+    }
+  }
+  const condition = /^    if: >-\n((?: {6}.*\n)+)/mu.exec(smoke)?.[1];
+  if (condition?.trim().replace(/\s+/gu, " ") !==
+    "!cancelled() && github.event_name != 'push' && " +
+    "((needs.validate.result == 'success' && needs.integration.result == 'success') || " +
+    "(github.event_name == 'release' && inputs.validated_sha == github.sha && " +
+    "needs.validate.result == 'skipped' && needs.integration.result == 'skipped'))") {
+    errors.push("production-smoke requires both local jobs or a verified release SHA");
+  }
+  const steps = workflowStepBlocks(smoke);
+  const guardedSteps = new Set();
+  for (const [command, guard] of [
+    ["pnpm audit --prod", "github.event_name == 'release' && inputs.validated_sha == github.sha"],
+    ["docker build --build-arg", "github.event_name != 'release' && inputs.candidate_digest == ''"],
+    ["node scripts/ci-candidate.mjs load", "github.event_name == 'release' || inputs.candidate_digest != ''"],
+    ["node scripts/ci-candidate.mjs confirm", "success() && inputs.candidate_digest != ''"],
+  ]) {
+    const step = steps.find((item) => executableCommandLines(item, command).length);
+    guardedSteps.add(step);
+    requireLine(step ?? "", `        if: ${guard}`);
+    if (command.includes("ci-candidate.mjs")) {
+      requireLine(step ?? "", "          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}");
+    }
+  }
+  for (const step of steps) {
+    const cleanupOrLogs = /^      - name: (?:Scan browser acceptance artifacts|Upload .+ on failure|Capture server logs|Stop smoke containers)$/mu.test(step);
+    if (!guardedSteps.has(step) && !cleanupOrLogs && /^        if:/mu.test(step)) {
+      errors.push("production acceptance tests cannot be conditional");
+    }
+  }
+  requireLine(steps.at(-1) ?? "", "        run: node scripts/ci-candidate.mjs confirm");
+  requireLine(smoke, "      tested_digest: ${{ steps.tested.outputs.digest }}");
+  requireLine(ciSource, "        value: ${{ jobs.production-smoke.outputs.tested_digest }}");
+  const guard = "node scripts/ci-candidate.mjs require-tested";
+  requireWorkflowCommand(errors, services, "service-images", guard);
+  const check = workflowStepBlocks(services).find((step) => step.includes(guard)) ?? "";
+  requireLine(check, "          TESTED_DIGEST: ${{ needs.gates.outputs.tested_digest }}");
+  requireLine(check, "          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.digest }}");
+  if (/^ +if:/mu.test(check) || services.indexOf(guard) > services.indexOf("docker/login-action")) {
+    errors.push("service-images must verify the tested digest unconditionally before login");
+  }
+  for (const block of [integration, lookup, gates, services, jobBlock(dockerSource, "publish")]) {
+    if (/^    if:|^ +continue-on-error:/mu.test(block)) {
+      errors.push("release dependencies must propagate failures");
+    }
+  }
+}
+
 function validateProductionSmokeCollaborationRuntime(errors, ciSource) {
   const productionSmoke = jobBlock(ciSource, "production-smoke");
   const start = productionSmoke.indexOf("--name docmost-collab");
@@ -653,6 +736,7 @@ export function validateReleaseGateContract({
   validateWorkflowHygiene(errors, workflowSources);
   validateAiGuideGateMetadata(errors, ciSource);
   validateCiTriggerContract(errors, ciSource);
+  validateSourceReuse(errors, ciSource, dockerSource);
   validateProductionSmokeCollaborationRuntime(errors, ciSource);
   validateDockerfileDependencyInstall(errors, dockerfileSource);
   validateRagSyncHarness(errors, ragSyncComposeSource);
