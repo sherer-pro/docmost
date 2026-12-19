@@ -172,20 +172,20 @@ export async function getSidebarPages(
   return req.data;
 }
 
+export type SidebarProgress = InfiniteData<
+  IPagination<ISidebarNode>,
+  string | undefined
+>;
+
 export async function getAllSidebarPages(
   params: SidebarPagesParams,
-): Promise<InfiniteData<IPagination<ISidebarNode>, unknown>> {
-  let cursor: string | undefined = undefined;
-  const pages: IPagination<ISidebarNode>[] = [];
-  const pageParams: (string | undefined)[] = [];
+  progress: SidebarProgress = { pages: [], pageParams: [] },
+): Promise<SidebarProgress> {
+  const { pages, pageParams } = progress;
+  let cursor = pages.at(-1)?.meta.nextCursor ?? undefined;
 
   do {
-    const req = await api.get(
-      "/pages/sidebar-pages",
-      getSidebarPagesRequestConfig({ ...params, cursor }),
-    );
-
-    const data: IPagination<ISidebarNode> = req.data;
+    const data = await getSidebarPages({ ...params, cursor });
     pages.push(data);
     pageParams.push(cursor);
 

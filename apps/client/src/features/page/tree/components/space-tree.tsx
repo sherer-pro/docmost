@@ -51,7 +51,6 @@ import {
   IconUsersGroup,
 } from "@tabler/icons-react";
 import {
-  appendNodeChildrenAtom,
   treeDataAtom,
 } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import clsx from "clsx";
@@ -80,8 +79,9 @@ import {
   getPageBreadcrumbs,
   getPageById,
   getSidebarPages,
+  type SidebarProgress,
 } from "@/features/page/services/page-service.ts";
-import { IPage, SidebarPagesParams } from "@/features/page/types/page.types.ts";
+import { IPage } from "@/features/page/types/page.types.ts";
 import { queryClient } from "@/lib/query-client.ts";
 import { useDisclosure, useElementSize, useMergedRef } from "@mantine/hooks";
 import { useClipboard } from "@/hooks/use-clipboard";
@@ -208,6 +208,10 @@ function SpaceTreeComponent(
     }
   }, sizeRef);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
+  const loadingBranches = useRef(new Map<string, SidebarProgress>());
+  const interrupted = useRef(new Map<string, SidebarProgress>());
+  const [failedIds, setFailedIds] = useState<string[]>([]);
+  const [retrying, setRetrying] = useState(false);
   const spaceIdRef = useRef(spaceId);
   spaceIdRef.current = spaceId;
   const { data: currentPage } = usePageQuery({
@@ -224,11 +228,63 @@ function SpaceTreeComponent(
 
   useEffect(() => {
     setIsDataLoaded(false);
+    interrupted.current.clear();
+    loadingBranches.current.clear();
+    setFailedIds([]);
     bulkOperationIdRef.current += 1;
     isBulkToggleRef.current = false;
     setIsBulkBusy(false);
     setPendingBulkOpen(null);
   }, [spaceId]);
+
+  const loadBranch = useCallback(
+    async (pageId: string, retry = false) => {
+      const previous = interrupted.current.get(pageId);
+      // Manual expansion and active-page recovery may share a fetchQuery.
+      // Keep one progress object so both see the same last successful cursor.
+      const progress = previous ??
+        loadingBranches.current.get(pageId) ?? { pages: [], pageParams: [] };
+      if (!previous || retry) {
+        loadingBranches.current.set(pageId, progress);
+        try {
+          const children = await fetchAllAncestorChildren(
+            {
+              pageId,
+              spaceId,
+              includeNodeTypes: ["page", "database", "databaseRow"],
+            },
+            progress,
+          );
+          if (
+            spaceIdRef.current === spaceId &&
+            interrupted.current.delete(pageId)
+          ) {
+            setFailedIds([...interrupted.current.keys()]);
+          }
+          return children;
+        } catch {
+          if (spaceIdRef.current !== spaceId) return [];
+          interrupted.current.set(pageId, progress);
+          setFailedIds([...interrupted.current.keys()]);
+        } finally {
+          if (loadingBranches.current.get(pageId) === progress)
+            loadingBranches.current.delete(pageId);
+        }
+      }
+      return buildTree(progress.pages.flatMap((page) => page.items));
+    },
+    [spaceId],
+  );
+
+  const loadChildren = useCallback(
+    async (pageId: string, retry = false) => {
+      if (!retry && interrupted.current.has(pageId)) return;
+      const children = await loadBranch(pageId, retry);
+      if (spaceIdRef.current !== spaceId) return;
+      setData((current) => appendNodeChildren(current, pageId, children));
+    },
+    [loadBranch, setData, spaceId],
+  );
 
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetching && !isError && !isBulkBusy) {
@@ -290,11 +346,7 @@ function SpaceTreeComponent(
         ancestors
           .filter((ancestor: IPage) => ancestor.id !== activeTreeNodeId)
           .map((ancestor: IPage) =>
-            fetchAllAncestorChildren({
-              pageId: ancestor.id,
-              spaceId: ancestor.spaceId,
-              includeNodeTypes: ["page", "database", "databaseRow"],
-            }),
+            loadBranch(ancestor.id),
           ),
       );
 
@@ -334,6 +386,7 @@ function SpaceTreeComponent(
     spaceId,
     pagesData,
     isError,
+    loadBranch,
   ]);
 
   useEffect(() => {
@@ -489,12 +542,7 @@ function SpaceTreeComponent(
 
     const result = await loadTreeRecursively(
       roots,
-      (node) =>
-        fetchAllAncestorChildren({
-          pageId: node.id,
-          spaceId: node.spaceId,
-          includeNodeTypes: ["page", "database", "databaseRow"],
-        }),
+      (node) => loadBranch(node.id),
       {
         isCancelled,
         onChildrenLoaded: (parentId, children) => {
@@ -509,7 +557,7 @@ function SpaceTreeComponent(
               children,
             );
 
-            return children.length === 0
+            return children.length === 0 && !interrupted.current.has(parentId)
               ? setTreeNodeHasChildren(treeWithChildren, parentId, false)
               : treeWithChildren;
           });
@@ -542,6 +590,7 @@ function SpaceTreeComponent(
     canToggle,
     filteredData,
     isBulkBusy,
+    loadBranch,
     setData,
     spaceId,
     t,
@@ -631,7 +680,12 @@ function SpaceTreeComponent(
           disableEdit={readOnly}
           {...controllers}
           width={width}
-          height={Math.max(0, height - (isError || hasNextPage ? 30 : 0))}
+          height={Math.max(
+            0,
+            height -
+              (isError || hasNextPage ? 30 : 0) -
+              (failedIds.length ? 32 : 0),
+          )}
           onScroll={({ scrollOffset, scrollDirection }) => {
             const count = treeApiRef.current?.visibleNodes.length ?? 0;
             if (
@@ -682,11 +736,32 @@ function SpaceTreeComponent(
           {(props) => (
             <Node
               {...props}
+              loadChildren={loadChildren}
               isStatusFieldEnabled={isStatusFieldEnabled}
               fullSpaceAccess={fullSpaceAccess}
             />
           )}
         </Tree>
+      )}
+      {failedIds.length > 0 && (
+        <Button
+          fullWidth
+          h={32}
+          size="compact-xs"
+          variant="light"
+          loading={retrying}
+          disabled={isBulkBusy}
+          onClick={async () => {
+            setRetrying(true);
+            try {
+              await Promise.all(failedIds.map((id) => loadChildren(id, true)));
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        >
+          {t("Failed to load subpages")}. {t("Retry")}
+        </Button>
       )}
       {(isError || hasNextPage) && (
         <Button
@@ -719,6 +794,7 @@ SpaceTree.displayName = "SpaceTree";
 export default SpaceTree;
 
 interface NodeProps extends NodeRendererProps<SpaceTreeNode> {
+  loadChildren: (pageId: string) => Promise<void>;
   isStatusFieldEnabled: boolean;
   fullSpaceAccess: boolean;
 }
@@ -748,6 +824,7 @@ function AccessibleTreeRow({
 }
 
 function Node({
+  loadChildren,
   node,
   style,
   dragHandle,
@@ -762,7 +839,6 @@ function Node({
     node.data.databaseId ?? node.id,
   );
   const [, setTreeData] = useAtom(treeDataAtom);
-  const [, appendChildren] = useAtom(appendNodeChildrenAtom);
   const emit = useQueryEmit();
   const { spaceSlug } = useParams();
   const navigate = useNavigate();
@@ -815,22 +891,7 @@ function Node({
       return;
     }
 
-    try {
-      const params: SidebarPagesParams = {
-        pageId: node.data.id,
-        spaceId: node.data.spaceId,
-        includeNodeTypes: ["page", "database", "databaseRow"],
-      };
-
-      const childrenTree = await fetchAllAncestorChildren(params);
-
-      appendChildren({
-        parentId: node.data.id,
-        children: childrenTree,
-      });
-    } catch (error) {
-      console.error("Failed to fetch children:", error);
-    }
+    await loadChildren(node.data.id);
   }
 
   const handleUpdateNodeIcon = (nodeId: string, newIcon: string | null) => {
@@ -1226,6 +1287,9 @@ function NodeMenu({
   const { spaceSlug } = useParams();
   const navigate = useNavigate();
   const { openDeleteModal } = useDeletePageModal();
+  // Avoid mounting four closed dialogs per visible row. After first use,
+  // keep them mounted for exit transitions and focus restoration.
+  const [menuUsed, setMenuUsed] = useState(false);
   const [data, setData] = useAtom(treeDataAtom);
   const emit = useQueryEmit();
   const [exportOpened, { open: openExportModal, close: closeExportModal }] =
@@ -1356,7 +1420,7 @@ function NodeMenu({
 
   return (
     <>
-      <Menu shadow="md" width={200}>
+      <Menu shadow="md" width={200} onOpen={() => setMenuUsed(true)}>
         <Menu.Target>
           <AccessibleActionIcon
             aria-label={t("Page actions")}
@@ -1446,7 +1510,7 @@ function NodeMenu({
         </Menu.Dropdown>
       </Menu>
 
-      {isExportableNode && (
+      {menuUsed && isExportableNode && (
         <>
           <MovePageModal
             pageId={node.id}
@@ -1468,7 +1532,7 @@ function NodeMenu({
         </>
       )}
 
-      {canExportNode && (
+      {menuUsed && canExportNode && (
         <>
           <ExportModal
             type={exportType}
@@ -1479,7 +1543,7 @@ function NodeMenu({
         </>
       )}
 
-      {supportsAccessControl && (
+      {menuUsed && supportsAccessControl && (
         <PageAccessModal
           pageId={node.id}
           open={accessModalOpened}

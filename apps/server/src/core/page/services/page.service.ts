@@ -1579,14 +1579,23 @@ export class PageService {
       );
     }
 
+    // Apply cursor predicates to the whole union, with unambiguous output keys.
+    const sorted = this.db.selectFrom(query.as('sidebar')).selectAll();
     if (sort !== 'manual') {
-      const sorted = this.db.selectFrom(query.as('sidebar')).selectAll();
       const expression: import('kysely').RawBuilder<string | Date> =
         sort === 'title'
           ? sql<string>`lower(coalesce(${sql.ref('sidebar.title')}, ''))`
           : sql<Date>`${sql.ref('sidebar.updatedAt')}`;
       return executeWithCursorPagination(
-        sorted.select(expression.as('sortKey')),
+        // Keep the native timestamp for ordering and comparisons. Only the
+        // cursor projection bypasses Date's millisecond precision. PostgreSQL
+        // accepts both the old millisecond and new microsecond ISO values.
+        sorted.select(
+          (sort === 'updated'
+            ? sql<string>`to_char(${sql.ref('sidebar.updatedAt')} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+            : expression
+          ).as('sortKey'),
+        ),
         {
           perPage: 250,
           cursor: pagination.cursor,
@@ -1600,14 +1609,18 @@ export class PageService {
             { expression: 'id', direction: 'asc' },
           ] as const,
           parseCursor: (cursor: any) => ({
+            // Bind as text so the driver's timestamptz serializer cannot
+            // round the boundary through a JavaScript Date.
             sortKey:
-              sort === 'updated' ? new Date(cursor.sortKey) : cursor.sortKey,
+              sort === 'updated'
+                ? sql<Date>`cast(${cursor.sortKey}::text as timestamptz)`
+                : cursor.sortKey,
             id: cursor.id,
           }),
         },
       ) as any;
     }
-    return executeWithCursorPagination(query, {
+    return executeWithCursorPagination(sorted, {
       perPage: 250,
       cursor: pagination.cursor,
       beforeCursor: pagination.beforeCursor,

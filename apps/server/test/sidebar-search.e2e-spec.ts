@@ -1,4 +1,7 @@
+jest.mock('lib0/decoding.js', () => ({ readVarString: jest.fn() }));
+
 import { randomUUID } from 'node:crypto';
+import { PageService } from '../src/core/page/services/page.service';
 import { CamelCasePlugin, Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { postgres } from '../src/database/postgres-client';
@@ -303,5 +306,82 @@ suite('Large sidebar and attachment search PostgreSQL acceptance', () => {
       where page_id = md5('1')::uuid order by file_name, id`.execute(db);
     expect(new Set(ids).size).toBe(300);
     expect(ids).toEqual(expected.rows.map(({ id }) => id));
+  }, 30000);
+
+  it('paginates mixed sidebar siblings with tied positions and sub-millisecond dates', async () => {
+    await sql`create table databases(id uuid, page_id uuid, name text, icon text,
+      creator_id uuid, space_id uuid, deleted_at timestamptz)`.execute(db);
+    await sql`create table database_rows(page_id uuid, archived_at timestamptz)`.execute(
+      db,
+    );
+    await sql`create table page_template_instances(id uuid, child_page_id uuid,
+      instance_kind text, status text)`.execute(db);
+    await sql`create index on pages(parent_page_id)`.execute(db);
+    const service: PageService = Object.assign(
+      Object.create(PageService.prototype),
+      { db },
+    );
+    const target = randomUUID();
+    const parent = randomUUID();
+    let count = 0;
+    for (const limit of [249, 250, 251, 500, 501, 625]) {
+      await sql`insert into pages (id, space_id, parent_page_id, title, position, updated_at)
+        select md5('sibling' || i)::uuid, ${target}, ${parent}, 'Node', 'a0',
+          timestamptz '2026-10-30 12:00:00.123456+00'
+        from generate_series(${count + 1}::int, ${limit}::int) i`.execute(db);
+      count = limit;
+      if (limit === 249) {
+        await sql`insert into databases (id, page_id, name, space_id)
+          select gen_random_uuid(), id, title, space_id from pages where space_id = ${target} limit 5`.execute(
+          db,
+        );
+      }
+      const verify = async (sort: 'manual' | 'updated' | 'title') => {
+        const ids: string[] = [];
+        const pagination = new PaginationOptions();
+        let databases = 0;
+        do {
+          const result = await service.getSidebarPages(
+            target,
+            pagination,
+            parent,
+            ['page', 'database', 'databaseRow'],
+            sort,
+          );
+          databases += result.items.filter(
+            (item) => item.nodeType === 'database',
+          ).length;
+          ids.push(...result.items.map((item) => item.id!));
+          pagination.cursor = result.meta.nextCursor!;
+          expect(ids.length).toBeLessThanOrEqual(count);
+        } while (pagination.cursor);
+        const expected = await db
+          .selectFrom('pages')
+          .select('id')
+          .where('spaceId', '=', target)
+          .$if(sort === 'updated', (q) => q.orderBy('updatedAt', 'desc'))
+          .orderBy('id')
+          .execute();
+        expect(ids).toEqual(expected.map((row) => row.id));
+        expect(databases).toBe(5);
+      };
+      await verify('manual');
+      if (limit === 251 || limit === 501) {
+        await verify('title');
+        await verify('updated');
+        await sql`update pages set updated_at = timestamptz '2026-10-30 12:00:00.123000+00'
+          where space_id = ${target}`.execute(db);
+        await verify('updated');
+        await sql`update pages set updated_at = timestamptz '2026-10-30 12:00:00.123456+00'
+          where space_id = ${target}`.execute(db);
+      }
+      if (limit === 625) {
+        await sql`update pages set updated_at = updated_at +
+          case when id::text < '1' then interval '1 second'
+          when id::text < '8' then interval '1 microsecond' else interval '0' end
+          where space_id = ${target}`.execute(db);
+        await verify('updated');
+      }
+    }
   }, 30000);
 });

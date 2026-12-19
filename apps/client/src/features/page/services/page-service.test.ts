@@ -81,6 +81,28 @@ describe("page-service sidebar reads", () => {
     expect(getMock.mock.calls[0][1].paramsSerializer.serialize(params)).toBe('pageId=parent&sort=updated');
   });
 
+  it("resumes a failed branch without reloading successful pages", async () => {
+    const progress = { pages: [], pageParams: [] };
+    const params = { pageId: "parent", spaceId: "space" };
+    getMock
+      .mockResolvedValueOnce({
+        data: { items: [{ id: "a" }], meta: { nextCursor: "two" } },
+      })
+      .mockRejectedValueOnce(new Error("Service unavailable"))
+      .mockResolvedValueOnce({ data: { items: [{ id: "b" }], meta: {} } });
+    await expect(getAllSidebarPages(params, progress)).rejects.toThrow(
+      "Service unavailable",
+    );
+    expect(progress.pages).toHaveLength(1);
+    const result = await getAllSidebarPages(params, progress);
+    expect(
+      result.pages.flatMap((page) => page.items.map((item) => item.id)),
+    ).toEqual(["a", "b"]);
+    expect(
+      getMock.mock.calls.map(([, config]) => config.params.cursor),
+    ).toEqual([undefined, "two", "two"]);
+  });
+
   it("stops a cyclic child cursor without requesting the same page again", async () => {
     getMock.mockResolvedValue({
       data: { items: [], meta: { nextCursor: "loop" } },

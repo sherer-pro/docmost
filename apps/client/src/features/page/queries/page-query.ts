@@ -534,13 +534,17 @@ export function usePageBreadcrumbsQuery(
   });
 }
 
-export async function fetchAllAncestorChildren(params: SidebarPagesParams) {
+export async function fetchAllAncestorChildren(
+  params: SidebarPagesParams,
+  progress?: Parameters<typeof getAllSidebarPages>[1],
+) {
   const sidebarParams = withDefaultSidebarNodeTypes(params);
 
   // not using a hook here, so we can call it inside a useEffect hook
   const response = await queryClient.fetchQuery({
     queryKey: PAGE_QUERY_KEYS.sidebar(sidebarParams),
-    queryFn: () => getAllSidebarPages(sidebarParams),
+    queryFn: () => getAllSidebarPages(sidebarParams, progress),
+    retry: false,
     staleTime: 30 * 60 * 1000,
   });
 

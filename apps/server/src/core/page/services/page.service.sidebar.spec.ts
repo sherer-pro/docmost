@@ -65,7 +65,7 @@ describe('PageService getSidebarPages database node mapping', () => {
     jest.clearAllMocks();
   });
 
-  it.each(['title', 'updated'] as const)(
+  it.each(['manual', 'title', 'updated'] as const)(
     'paginates the complete child query by %s with an ID tie-breaker',
     async (sort) => {
       await service.getSidebarPages(
@@ -80,8 +80,21 @@ describe('PageService getSidebarPages database node mapping', () => {
       const compiled = query.compile();
       expect(compiled.sql).toContain('"sidebar"');
       expect(options.fields[0].direction).toBe(
-        sort === 'title' ? 'asc' : 'desc',
+        sort === 'updated' ? 'desc' : 'asc',
       );
+      if (sort === 'updated') {
+        expect(compiled.sql).toContain('SS.US');
+        for (const sortKey of [
+          '2026-10-30T00:00:00.123456Z',
+          '2026-10-30T00:00:00.123Z',
+        ]) {
+          const boundary = options.parseCursor({
+            sortKey,
+            id: 'page-1',
+          }).sortKey;
+          expect(boundary.compile(db).parameters).toEqual([sortKey]);
+        }
+      }
       expect(options.fields[1]).toEqual({ expression: 'id', direction: 'asc' });
       expect(
         options.parseCursor({
