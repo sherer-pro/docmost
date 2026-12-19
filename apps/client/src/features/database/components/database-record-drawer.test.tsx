@@ -11,6 +11,8 @@ import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import { DatabaseRecordDrawer } from "./database-record-drawer";
 
 const fixture = vi.hoisted(() => ({
+  pageReload: vi.fn(),
+  contextReload: vi.fn(),
   pages: {} as Record<string, any>,
   contexts: {} as Record<string, any>,
   properties: [] as any[],
@@ -29,8 +31,8 @@ vi.mock("@/features/page/queries/page-query", () => ({
   usePageQuery: ({ pageId }: { pageId: string }) => ({
     data: fixture.pages[pageId],
     isPending: false,
-    isError: false,
-    refetch: vi.fn(),
+    isError: !fixture.pages[pageId],
+    refetch: fixture.pageReload,
   }),
   updatePageData: vi.fn(),
 }));
@@ -41,7 +43,8 @@ vi.mock("../queries/database-table-query", () => ({
   useDatabaseRowContextQuery: (pageId: string) => ({
     data: fixture.contexts[pageId],
     isPending: false,
-    isError: false,
+    isError: !fixture.contexts[pageId],
+    refetch: fixture.contextReload,
   }),
   useDatabasePropertiesQuery: () => ({ data: fixture.properties }),
   useBatchUpdateDatabaseCellsMutation: () => ({ mutate: fixture.mutate }),
@@ -226,6 +229,8 @@ describe("DatabaseRecordDrawer properties and search reveal", () => {
         },
       ]),
     );
+    fixture.pageReload.mockClear();
+    fixture.contextReload.mockClear();
     fixture.mutate.mockClear();
     fixture.updatePage.mockClear();
     fixture.emit.mockClear();
@@ -306,6 +311,22 @@ describe("DatabaseRecordDrawer properties and search reveal", () => {
     });
   const panel = (pageId = firstId) =>
     document.getElementById(`record-properties-${pageId}`)!;
+
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    "retries failed record resources (page=%s, context=%s)",
+    async (page, context) => {
+      if (context) fixture.contexts[firstId] = undefined;
+      if (page) fixture.pages[firstId] = undefined;
+      await render();
+      await click("Retry");
+      expect(fixture.pageReload).toHaveBeenCalledTimes(Number(page));
+      expect(fixture.contextReload).toHaveBeenCalledTimes(Number(context));
+    },
+  );
 
   it("shows the current title once in TitleEditor and retains an unsaved field draft across collapse/reopen", async () => {
     await render();

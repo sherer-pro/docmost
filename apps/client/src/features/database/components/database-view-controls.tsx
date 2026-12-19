@@ -33,6 +33,7 @@ export function DatabaseViewControls({
   properties,
   onChange,
   children,
+  nameError,
   nestedOverlayOpened = false,
   onClose,
 }: {
@@ -40,6 +41,7 @@ export function DatabaseViewControls({
   properties: IDatabaseProperty[];
   onChange: (state: DatabaseViewState) => void;
   children?: ReactNode;
+  nameError?: string;
   nestedOverlayOpened?: boolean;
   onClose?: () => void;
 }) {
@@ -228,6 +230,16 @@ export function DatabaseViewControls({
   );
   return (
     <>
+      {nameError && !opened && (
+        <Button
+          color="red"
+          variant="subtle"
+          size="xs"
+          onClick={() => setOpened(true)}
+        >
+          {nameError}
+        </Button>
+      )}
       {mobile ? (
         <AccessibleActionIcon
           variant="default"

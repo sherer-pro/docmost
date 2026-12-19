@@ -125,13 +125,14 @@ export function useDatabaseViewAutosave({
       /* Storage quotas must not discard the in-memory draft. */
     }
   }, [signature, view?.id, storageKey, manual]);
+  const nameValid = Boolean(draft.name.trim());
   const persist = async (overwrite = false) => {
     if (
       !enabled ||
       !view ||
       activeViewId.current !== view.id ||
       applied.current?.id !== view.id ||
-      !draft.name.trim() ||
+      !nameValid ||
       inFlight.current.has(view.id) ||
       (!overwrite && signature === applied.current.signature)
     )
@@ -192,6 +193,7 @@ export function useDatabaseViewAutosave({
     return () => clearTimeout(timer);
   }, [view?.id, signature, enabled, status, manual]);
   return {
+    nameValid,
     status:
       manual &&
       applied.current &&

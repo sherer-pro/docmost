@@ -203,7 +203,9 @@ function Record({
   onToggleProperties: () => void;
 }) {
   const { t } = useTranslation();
-  const { data: page, isPending, isError, refetch } = usePageQuery({ pageId });
+  const pageQuery = usePageQuery({ pageId });
+  const { data: page } = pageQuery;
+  const [retrying, setRetrying] = useState(false);
   const { data: space } = useSpaceQuery(page?.spaceId);
   const user = useAtomValue(currentUserAtom);
   const context = useDatabaseRowContextQuery(pageId);
@@ -248,25 +250,67 @@ function Record({
     if (aside.isAsideOpen && aside.tab === "comments")
       comments.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [aside]);
-  if (isPending || context.isPending)
+  const missingPage = !page || pageQuery.isError;
+  const missingContext =
+    context.isError || context.data?.database.id !== scope.databaseId;
+  const recovered = useRef(false);
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (retrying || !recovered.current || missingPage || missingContext) return;
+    recovered.current = false;
+    actions.current?.focus({ preventScroll: true });
+  }, [retrying, missingPage, missingContext]);
+
+  if (!retrying && (pageQuery.isPending || context.isPending))
     return <Loader aria-label={t("Loading...")} />;
-  if (
-    !page ||
-    isError ||
-    context.isError ||
-    context.data?.database.id !== scope.databaseId
-  )
+  if (missingPage || missingContext || retrying) {
+    const denied = [pageQuery.error, context.error].some((error) =>
+      [403, 401].includes(
+        (error as { response?: { status?: number } })?.response?.status,
+      ),
+    );
     return (
       <EmptyState
         icon={IconFileOff}
-        title={t("Failed to load page. An error occurred.")}
-        action={<Button onClick={() => void refetch()}>{t("Retry")}</Button>}
+        title={
+          denied
+            ? t("Action is not allowed")
+            : [
+                missingPage && t("Failed to load page. An error occurred."),
+                missingContext && t("database.editor.contextFailed"),
+              ]
+                .filter(Boolean)
+                .join(" ")
+        }
+        action={
+          !denied && (
+            <Button
+              loading={retrying}
+              disabled={pageQuery.isFetching || context.isFetching}
+              onClick={async () => {
+                recovered.current = true;
+                setRetrying(true);
+                try {
+                  await Promise.allSettled([
+                    missingPage && pageQuery.refetch({ cancelRefetch: false }),
+                    missingContext && context.refetch({ cancelRefetch: false }),
+                  ]);
+                } finally {
+                  setRetrying(false);
+                }
+              }}
+            >
+              {t("Retry")}
+            </Button>
+          )
+        }
       />
     );
+  }
   const canWrite = isEditable && page.access?.capabilities?.canWrite === true;
   return (
     <Stack>
-      <Group justify="space-between">
+      <Group ref={actions} tabIndex={-1} justify="space-between">
         <Group>
           <Button
             variant="default"

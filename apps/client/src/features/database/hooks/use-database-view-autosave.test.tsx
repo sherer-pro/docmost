@@ -82,6 +82,24 @@ afterEach(() => {
 });
 
 describe("manual view draft acknowledgement", () => {
+  it("preserves other settings through an invalid name without writing the draft", async () => {
+    const draft = { ...changedDraft(450), name: "Renamed" };
+    const save = vi
+      .fn<Save>()
+      .mockResolvedValue({ ...view, ...draft, revision: 4 });
+    const app = mount(view, save);
+    act(() => app.current.edit({ ...draft, name: "   " }));
+    expect(app.current.nameValid).toBe(false);
+    act(() => app.current.save());
+    expect(save).not.toHaveBeenCalled();
+    act(() => app.current.edit({ ...app.current.draft, name: draft.name }));
+    await act(async () => app.current.save());
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      viewId: view.id,
+      payload: { ...draft, expectedRevision: 3 },
+    });
+  });
+
   it("only sends the draft confirmed on click even when the next edit is immediate", async () => {
     const first = changedDraft(300);
     const second = changedDraft(450);

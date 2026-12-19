@@ -69,6 +69,35 @@ test("Kanban uses complete column counts, independent pagination and revision-ch
   await page.screenshot({ path: info.outputPath("kanban.png") });
 });
 
+test("Kanban retains loaded cards and retries only the failed cursor", async ({
+  page,
+}) => {
+  const cursors: (string | null)[] = [];
+  await page.route("**/api/databases/*/rows?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("groupKey") !== JSON.stringify("a"))
+      return route.continue();
+    cursors.push(params.get("cursor"));
+    if (cursors.length === 2) return route.fulfill({ status: 503, json: {} });
+    return route.continue();
+  });
+  await page.goto(fixtureUrl);
+  await page.getByRole("textbox", { name: "Layout", exact: true }).click();
+  await page.getByRole("option", { name: "Kanban", exact: true }).click();
+  const alpha = page.getByRole("group", { name: "Alpha", exact: true });
+  const cards = alpha.getByRole("button", { name: /^Row / });
+  await expect(cards).toHaveCount(30);
+  await alpha.getByRole("button", { name: "Load more", exact: true }).click();
+  const retry = alpha.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(cards).toHaveCount(30);
+  await retry.click();
+  await expect(cards).toHaveCount(60);
+  expect(new Set(await cards.allTextContents()).size).toBe(60);
+  expect(cursors[1]).toBeTruthy();
+  expect(cursors).toEqual([null, cursors[1], cursors[1]]);
+});
+
 for (const theme of ["light", "dark"])
   for (const width of [320, 390, 768, 1440]) {
     test(`responsive database ${theme} ${width}`, async ({

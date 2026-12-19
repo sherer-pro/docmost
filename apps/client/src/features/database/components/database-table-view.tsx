@@ -1463,16 +1463,20 @@ export function DatabaseTableView({
           ROW_VIRTUALIZATION_ESTIMATED_HEIGHT,
       ),
     );
-    const requestedStartIndex = Math.max(
+    const firstVisibleIndex = Math.max(
       0,
-      Math.floor(tableScrollTop / ROW_VIRTUALIZATION_ESTIMATED_HEIGHT) -
-        ROW_VIRTUALIZATION_OVERSCAN,
+      Math.floor(tableScrollTop / ROW_VIRTUALIZATION_ESTIMATED_HEIGHT),
     );
     const maxStartIndex = Math.max(0, preparedRows.length - visibleRowCount);
-    const startIndex = Math.min(requestedStartIndex, maxStartIndex);
+    const startIndex = Math.min(
+      Math.max(0, firstVisibleIndex - ROW_VIRTUALIZATION_OVERSCAN),
+      maxStartIndex,
+    );
+    // Clip each side independently so the grid doesn't render both buffers
+    // below the viewport when the first row is visible.
     const endIndex = Math.min(
       preparedRows.length,
-      startIndex + visibleRowCount + ROW_VIRTUALIZATION_OVERSCAN * 2,
+      firstVisibleIndex + visibleRowCount + ROW_VIRTUALIZATION_OVERSCAN,
     );
 
     return {
@@ -2652,7 +2656,7 @@ export function DatabaseTableView({
         <Button
           variant="default"
           onClick={() => viewAutosave.save()}
-          disabled={viewAutosave.status !== "dirty"}
+          disabled={!viewAutosave.nameValid || viewAutosave.status !== "dirty"}
           loading={viewAutosave.status === "saving"}
         >
           {t("dbBoard.saveShared")}
@@ -2732,6 +2736,11 @@ export function DatabaseTableView({
 
           {!isMobileViewport && secondaryViewControls}
           <DatabaseViewControls
+            nameError={
+              selectedViewId && isEditable && !viewAutosave.nameValid
+                ? t("database.editor.nameRequired")
+                : undefined
+            }
             nestedOverlayOpened={
               propertyCreatorOpened ||
               Boolean(formulaDraftName || formulaSettingsProperty)
@@ -2756,6 +2765,14 @@ export function DatabaseTableView({
                 <TextInput
                   label={t("Name")}
                   value={viewNameDraft}
+                  data-autofocus={
+                    selectedViewId && !viewAutosave.nameValid ? true : undefined
+                  }
+                  error={
+                    selectedViewId && !viewAutosave.nameValid
+                      ? t("database.editor.nameRequired")
+                      : undefined
+                  }
                   onChange={(event) =>
                     setViewNameDraft(event.currentTarget.value)
                   }
@@ -2765,7 +2782,7 @@ export function DatabaseTableView({
                     variant="default"
                     onClick={() => void saveCurrentView()}
                     loading={createViewMutation.isPending}
-                    disabled={!viewNameDraft.trim()}
+                    disabled={!viewAutosave.nameValid}
                   >
                     {t("Create")}
                   </Button>
@@ -2842,7 +2859,11 @@ export function DatabaseTableView({
           </Text>
         )}
         {viewAutosave.status === "error" && (
-          <Button size="xs" onClick={viewAutosave.retry}>
+          <Button
+            size="xs"
+            disabled={!viewAutosave.nameValid}
+            onClick={viewAutosave.retry}
+          >
             {t("Retry")}
           </Button>
         )}
@@ -2851,7 +2872,11 @@ export function DatabaseTableView({
             <Button size="xs" onClick={viewAutosave.reload}>
               {t("dbTable.loadLatest")}
             </Button>
-            <Button size="xs" onClick={viewAutosave.overwrite}>
+            <Button
+              size="xs"
+              disabled={!viewAutosave.nameValid}
+              onClick={viewAutosave.overwrite}
+            >
               {t("dbTable.applyMine")}
             </Button>
           </>

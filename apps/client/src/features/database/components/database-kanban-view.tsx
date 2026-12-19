@@ -338,133 +338,142 @@ function KanbanColumn(
           drop();
         }}
       >
-        {rows.isError ? (
-          <Button variant="subtle" onClick={() => void rows.refetch()}>
-            {t("Retry")}
-          </Button>
-        ) : (
-          items.map((row, index) => (
-            <Paper
-              key={row.pageId}
-              withBorder
-              p="sm"
-              radius="md"
-              draggable={
-                props.isEditable && row.canWrite !== false && !move.isPending
-              }
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", row.pageId);
-                props.onDrag(row);
-              }}
-              onDragEnd={() => props.onDrag(null)}
-              onDrop={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                drop(row.pageId);
-              }}
-            >
-              <Group wrap="nowrap" align="flex-start">
-                <Checkbox
-                  aria-label={t("Select row")}
-                  checked={Boolean(props.selection[row.pageId])}
-                  onChange={(event) =>
-                    props.onSelect(row.pageId, event.currentTarget.checked)
-                  }
-                />
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  styles={{
-                    label: {
-                      whiteSpace: "normal",
-                      textAlign: "start",
-                      color: "var(--mantine-color-text)",
-                    },
-                    root: { height: "auto", flex: 1, minWidth: 0 },
-                  }}
-                  onClick={() =>
-                    props.onOpen(
-                      row,
-                      items.map((r) => r.pageId),
-                    )
-                  }
-                >
-                  {getRowTitle(row, t("untitled"))}
-                </Button>
-              </Group>
-              {props.properties
-                .filter((p) => props.cardProperties.includes(p.id))
-                .map((property) => (
-                  <Stack key={property.id} gap={2} mt="xs">
-                    <Text size="xs" c="dimmed">
-                      {property.name}
-                    </Text>
-                    <DatabaseCellRenderer
-                      property={property}
-                      value={extractCurrentDatabaseCellValue(
-                        row.cells?.find((c) => c.propertyId === property.id)
-                          ?.value,
-                      )}
-                      spaceId={props.spaceId}
-                      isEditable={false}
-                      isEditing={false}
-                      editingValue={null}
-                      onStartEdit={() => {}}
-                      onChange={() => {}}
-                      onSave={() => {}}
-                    />
-                  </Stack>
-                ))}
-              {props.isEditable && row.canWrite !== false && (
-                <Group mt="sm" gap="xs">
-                  <Select
-                    size="xs"
-                    aria-label={t("dbBoard.moveTo")}
-                    data={props.columns.map((c) => ({
-                      value: c.key,
-                      label: c.label,
-                    }))}
-                    value={props.column.key}
-                    disabled={move.isPending}
-                    onChange={(key) => {
-                      const target = props.columns.find((c) => c.key === key);
-                      if (target) move.mutate({ row, value: target.value });
-                    }}
+        {items.map((row, index) => (
+          <Paper
+            key={row.pageId}
+            withBorder
+            p="sm"
+            radius="md"
+            draggable={
+              props.isEditable && row.canWrite !== false && !move.isPending
+            }
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", row.pageId);
+              props.onDrag(row);
+            }}
+            onDragEnd={() => props.onDrag(null)}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              drop(row.pageId);
+            }}
+          >
+            <Group wrap="nowrap" align="flex-start">
+              <Checkbox
+                aria-label={t("Select row")}
+                checked={Boolean(props.selection[row.pageId])}
+                onChange={(event) =>
+                  props.onSelect(row.pageId, event.currentTarget.checked)
+                }
+              />
+              <Button
+                variant="subtle"
+                color="gray"
+                styles={{
+                  label: {
+                    whiteSpace: "normal",
+                    textAlign: "start",
+                    color: "var(--mantine-color-text)",
+                  },
+                  root: { height: "auto", flex: 1, minWidth: 0 },
+                }}
+                onClick={() =>
+                  props.onOpen(
+                    row,
+                    items.map((r) => r.pageId),
+                  )
+                }
+              >
+                {getRowTitle(row, t("untitled"))}
+              </Button>
+            </Group>
+            {props.properties
+              .filter((p) => props.cardProperties.includes(p.id))
+              .map((property) => (
+                <Stack key={property.id} gap={2} mt="xs">
+                  <Text size="xs" c="dimmed">
+                    {property.name}
+                  </Text>
+                  <DatabaseCellRenderer
+                    property={property}
+                    value={extractCurrentDatabaseCellValue(
+                      row.cells?.find((c) => c.propertyId === property.id)
+                        ?.value,
+                    )}
+                    spaceId={props.spaceId}
+                    isEditable={false}
+                    isEditing={false}
+                    editingValue={null}
+                    onStartEdit={() => {}}
+                    onChange={() => {}}
+                    onSave={() => {}}
                   />
-                  {props.view && !props.state.sorts.length && index > 0 && (
-                    <AccessibleActionIcon
-                      label={t("Move up")}
-                      disabled={move.isPending}
-                      onClick={() =>
-                        move.mutate({
-                          row,
-                          value: props.column.value,
-                          before: items[index - 1].pageId,
-                        })
-                      }
-                    >
-                      <IconArrowUp size={16} />
-                    </AccessibleActionIcon>
-                  )}
-                </Group>
-              )}
-            </Paper>
-          ))
-        )}
+                </Stack>
+              ))}
+            {props.isEditable && row.canWrite !== false && (
+              <Group mt="sm" gap="xs">
+                <Select
+                  size="xs"
+                  aria-label={t("dbBoard.moveTo")}
+                  data={props.columns.map((c) => ({
+                    value: c.key,
+                    label: c.label,
+                  }))}
+                  value={props.column.key}
+                  disabled={move.isPending}
+                  onChange={(key) => {
+                    const target = props.columns.find((c) => c.key === key);
+                    if (target) move.mutate({ row, value: target.value });
+                  }}
+                />
+                {props.view && !props.state.sorts.length && index > 0 && (
+                  <AccessibleActionIcon
+                    label={t("Move up")}
+                    disabled={move.isPending}
+                    onClick={() =>
+                      move.mutate({
+                        row,
+                        value: props.column.value,
+                        before: items[index - 1].pageId,
+                      })
+                    }
+                  >
+                    <IconArrowUp size={16} />
+                  </AccessibleActionIcon>
+                )}
+              </Group>
+            )}
+          </Paper>
+        ))}
         {rows.isPending && <Text role="status">{t("Loading...")}</Text>}
         {!rows.isPending && !rows.isError && !items.length && (
           <Text size="sm" c="dimmed">
             {t("No results")}
           </Text>
         )}
-        {rows.data?.hasMore && (
+        {rows.isError && (
+          <Text role="alert" size="sm" c="red">
+            {t("database.editor.rowsFailed")}
+          </Text>
+        )}
+        {(rows.isError || rows.data?.hasMore) && (
           <Button
             variant="default"
-            loading={rows.isFetching}
-            onClick={() => void rows.fetchNextPage()}
+            aria-disabled={rows.isFetching}
+            aria-busy={rows.isFetching}
+            onClick={() => {
+              if (rows.isFetching) return;
+              if (rows.isError && !rows.isFetchNextPageError)
+                void rows.refetch();
+              else void rows.fetchNextPage({ cancelRefetch: false });
+            }}
           >
-            {t("Load more")}
+            {rows.isFetching
+              ? t("Loading...")
+              : rows.isError
+                ? t("Retry")
+                : t("Load more")}
           </Button>
         )}
         {move.isError && (
