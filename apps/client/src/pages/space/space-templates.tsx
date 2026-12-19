@@ -1488,18 +1488,22 @@ export function CreateTemplateWizard({
   }, [initialSourcePageId, opened]);
 
   useEffect(() => {
-    if (!opened || sourceMode !== "page") return;
+    if (!opened || step !== 0 || sourceMode !== "page") return;
     void loadSources();
-  }, [loadSources, opened, sourceMode]);
+    return () => {
+      sourceRequestRef.current += 1;
+    };
+  }, [loadSources, opened, sourceMode, step]);
 
   const selectedSource = sourcePages.find((page) => page.id === sourcePageId);
+  // A background search can start between pointer down and click on Next.
+  // It filters the list without changing an already resolved selection.
   const canContinue =
     Boolean(title.trim()) &&
-    (sourceMode === "blank" || Boolean(selectedSource)) &&
-    !sourceError;
+    (sourceMode === "blank" || (Boolean(selectedSource) && !sourceError));
 
   const submit = async () => {
-    if (submitting) return;
+    if (submitting || !canContinue) return;
     setSubmitting(true);
     setCollaborationUnavailable(false);
     try {
@@ -1556,13 +1560,35 @@ export function CreateTemplateWizard({
               value={title}
               onChange={(event) => setTitle(event.currentTarget.value)}
               placeholder={t("Untitled template")}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  canContinue
+                ) {
+                  event.preventDefault();
+                  setStep(1);
+                }
+              }}
               autoFocus
             />
             <Divider label={t("Source")} labelPosition="left" />
             <SegmentedControl
               fullWidth
+              orientation={isMobile ? "vertical" : "horizontal"}
+              styles={{
+                label: {
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                  minHeight: 32,
+                },
+              }}
               value={sourceMode}
               onChange={(value) => {
+                sourceRequestRef.current += 1;
+                setSourceError(false);
+                setSourceLoading(false);
+                setSourceLoadingMore(false);
                 initialSourceResolvedRef.current = true;
                 setInitialSourceError(false);
                 setSourceMode(value as SourceMode);

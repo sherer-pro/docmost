@@ -259,6 +259,31 @@ test.describe("page template lifecycle", () => {
     await api.dispose();
   });
 
+  test("keeps a blank template available after a source page error", async ({
+    page,
+  }) => {
+    await page.route(
+      "**/api/pages/templates/destinations**",
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 1 },
+    );
+    await page.goto(`/s/${state.spaceSlug}/templates`);
+    await page.getByRole("button", { name: "Create template" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create template" });
+    const title = dialog.getByRole("textbox", { name: "Template name" });
+    await title.fill("Offline source");
+    await dialog.getByText("Use an existing page", { exact: true }).click();
+    await expect(dialog.getByText("Could not load source pages")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+    await dialog.getByText("Start from scratch", { exact: true }).click();
+    await title.press("Enter");
+    await expect(
+      dialog.getByRole("button", { name: /Independent copy/ }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(title).toHaveValue("Offline source");
+  });
+
   test("creates and uses templates through the two-step UI", async ({
     page,
   }) => {

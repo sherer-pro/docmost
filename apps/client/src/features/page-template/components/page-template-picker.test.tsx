@@ -198,6 +198,10 @@ vi.mock("@/components/ui/empty-state", () => ({
   ),
 }));
 
+vi.mock("@/features/page/services/page-service", () => ({
+  getPageBreadcrumbs: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock("../services/page-template-api", () => ({
   createPageFromTemplate: mocks.create,
   discoverPageTemplates: mocks.discover,
@@ -262,6 +266,91 @@ describe("TemplateUseModal", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
+
+  it("keeps the selected destination visible after filtering", async () => {
+    mocks.discover.mockResolvedValue({
+      items: [template()],
+      nextCursor: null,
+      capabilities: {},
+    });
+    render();
+    await settle();
+    const button = (name: string) =>
+      Array.from(container!.querySelectorAll("button")).find((v) =>
+        v.textContent?.includes(name),
+      )!;
+    await act(async () => button("Meeting notes").click());
+    await settle();
+    expect(button("Current page").getAttribute("aria-pressed")).toBe("true");
+    mocks.destinations.mockResolvedValue({
+      items: [
+        {
+          id: "parent-2",
+          title: "Filtered parent",
+          slugId: "filtered",
+          parentPageId: null,
+          icon: null,
+        },
+      ],
+      nextCursor: null,
+      rootAllowed: false,
+    });
+    const input = container!.querySelector(
+      'input[aria-label="Search parent pages"]',
+    ) as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, "filtered");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(container!.textContent).toContain("Space root / Current page");
+    expect(button("Filtered parent")).toBeTruthy();
+    expect(button("Create page").disabled).toBe(false);
+    await act(async () => button("Create page").click());
+    await settle();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(button("Create page").disabled).toBe(true);
+  });
+
+  it("validates a blank title on retry as well as on create", async () => {
+    mocks.discover.mockResolvedValue({
+      items: [template()],
+      nextCursor: null,
+      capabilities: {},
+    });
+    mocks.create.mockRejectedValueOnce({
+      response: { status: 503, data: { code: "collaboration_unavailable" } },
+    });
+    render();
+    await settle();
+    const button = (name: string) =>
+      Array.from(container!.querySelectorAll("button")).find((v) =>
+        v.textContent?.includes(name),
+      )!;
+    await act(async () => button("Meeting notes").click());
+    await settle();
+    await act(async () => button("Create page").click());
+    await settle();
+    const input = container!.querySelector(
+      'input[aria-label="Page title"]',
+    ) as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(button("Create page").disabled).toBe(true);
+    expect(button("Retry").disabled).toBe(true);
+    await act(async () => button("Retry").click());
+    await settle();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
 
   it("keeps unavailable templates visible and confirms before creating", async () => {
     mocks.discover.mockResolvedValue({

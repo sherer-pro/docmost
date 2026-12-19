@@ -51,6 +51,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import { isEmptyTemplateTarget } from "@docmost/editor-ext";
 import { usePageTemplateCapabilitiesQuery } from "../queries/page-template-query";
 import { useEditorIsolation } from "@/features/editor/editor-isolation-context";
+import { getPageBreadcrumbs } from "@/features/page/services/page-service";
 import { queryClient } from "@/lib/query-client";
 
 type PickerRequest = {
@@ -182,7 +183,31 @@ export function TemplateUseModal({
     string | null
   >(null);
   const [rootAllowed, setRootAllowed] = useState(false);
-  const [selectedParent, setSelectedParent] = useState<"root" | string>();
+  const [parent, setParent] = useState<"root" | PageTemplateDestination>();
+  const selectedParent = parent === "root" ? parent : parent?.id;
+  const [path, setPath] = useState<string[]>([]);
+  const requireSelection = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    setPath((current) => (current.length ? [] : current));
+    if (!parent || parent === "root" || !parent.parentPageId) return;
+    let cancelled = false;
+    getPageBreadcrumbs(parent.id)
+      .then((items) => {
+        if (!cancelled)
+          setPath(
+            items
+              .filter((item) => item && item.id !== parent.id)
+              .map((item) => item.title ?? ""),
+          );
+      })
+      .catch(() => {
+        // The selected page's own title and slug remain available without ancestors.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [parent]);
   const [destinationsLoading, setDestinationsLoading] = useState(false);
   const [destinationsLoadingMore, setDestinationsLoadingMore] = useState(false);
   const [destinationsError, setDestinationsError] = useState(false);
@@ -252,7 +277,8 @@ export function TemplateUseModal({
     setTitle(initialTemplate?.title ?? "");
     setQuery("");
     setDestinationQuery("");
-    setSelectedParent(undefined);
+    setParent(undefined);
+    requireSelection.current = false;
     defaultParentResolvedRef.current = false;
     setCollaborationUnavailable(false);
   }, [initialTemplate, opened]);
@@ -313,6 +339,7 @@ export function TemplateUseModal({
         if (requestId !== destinationRequestRef.current) return;
         if (shouldResolveDefaultParent) {
           defaultParentResolvedRef.current = true;
+          if (!resolvedDefaultParentId) requireSelection.current = true;
         }
         setRootAllowed(result.rootAllowed);
         setDestinations((current) => {
@@ -322,13 +349,18 @@ export function TemplateUseModal({
           return [...byId.values()];
         });
         setDestinationNextCursor(result.nextCursor);
-        setSelectedParent((current) => {
-          if (current) return current;
-          return resolvedDefaultParentId
-            ? resolvedDefaultParentId
-            : result.rootAllowed
-              ? "root"
-              : undefined;
+        setParent((current) => {
+          if (current === "root")
+            return result.rootAllowed ? current : undefined;
+          if (current)
+            return nextItems.find((item) => item.id === current.id) ?? current;
+          if (requireSelection.current) return undefined;
+          if (resolvedDefaultParentId)
+            return nextItems.find(
+              (item) => item.id === resolvedDefaultParentId,
+            );
+          if (shouldResolveDefaultParent) return undefined;
+          return result.rootAllowed ? "root" : undefined;
         });
       } catch {
         if (requestId !== destinationRequestRef.current) return;
@@ -370,9 +402,20 @@ export function TemplateUseModal({
     setStep(1);
   };
 
+  const canSubmit = Boolean(
+    selectedTemplate &&
+      !submitting &&
+      (targetPageId ||
+        (title.trim() &&
+          selectedParent &&
+          !destinationsLoading &&
+          !destinationsError &&
+          (selectedParent !== "root" || rootAllowed))),
+  );
+
   const submit = async () => {
-    if (submitting || !selectedTemplate || (!targetPageId && !selectedParent))
-      return;
+    if (!canSubmit || !selectedTemplate || sending.current) return;
+    sending.current = true;
     setSubmitting(true);
     setCollaborationUnavailable(false);
     try {
@@ -381,14 +424,39 @@ export function TemplateUseModal({
         onCreated({ id: targetPageId });
         return;
       }
+      const destination = await getPageTemplateDestinations({
+        spaceId,
+        purpose: "destination",
+        pageId: selectedParent === "root" ? undefined : selectedParent,
+        limit: 1,
+      });
+      if (
+        selectedParent === "root"
+          ? !destination.rootAllowed
+          : !destination.items.some((item) => item.id === selectedParent)
+      ) {
+        requireSelection.current = true;
+        setParent(undefined);
+        void loadDestinations();
+        notifications.show({
+          color: "red",
+          message: t("Action is not allowed"),
+        });
+        return;
+      }
       const result = await createPageFromTemplate({
         templatePageId: selectedTemplate.id,
         spaceId,
         parentPageId: selectedParent === "root" ? undefined : selectedParent,
-        title: title.trim() || undefined,
+        title: title.trim(),
       });
       onCreated(result.page);
     } catch (error) {
+      if (!targetPageId && [403, 404].includes(error?.response?.status)) {
+        requireSelection.current = true;
+        setParent(undefined);
+        void loadDestinations();
+      }
       if (isCollaborationUnavailable(error)) {
         setCollaborationUnavailable(true);
       } else {
@@ -401,6 +469,7 @@ export function TemplateUseModal({
         });
       }
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
@@ -564,6 +633,7 @@ export function TemplateUseModal({
           ) : (
             <>
               <TextInput
+                disabled={submitting}
                 label={t("Page title")}
                 value={title}
                 onChange={(event) => setTitle(event.currentTarget.value)}
@@ -573,7 +643,27 @@ export function TemplateUseModal({
                 label={t("Choose page destination")}
                 labelPosition="left"
               />
+              {parent && (
+                <Text
+                  role="status"
+                  size="sm"
+                  fw={500}
+                  style={{ overflowWrap: "anywhere" }}
+                >
+                  {[
+                    t("Space root"),
+                    ...(parent === "root"
+                      ? []
+                      : [
+                          ...path.map((name) => name || t("Untitled")),
+                          parent.title || t("Untitled"),
+                        ]),
+                  ].join(" / ")}
+                  {parent !== "root" && parent.slugId && ` · ${parent.slugId}`}
+                </Text>
+              )}
               <TextInput
+                disabled={submitting}
                 label={t("Search parent pages")}
                 value={destinationQuery}
                 onChange={(event) =>
@@ -610,23 +700,26 @@ export function TemplateUseModal({
                   <Stack gap={4}>
                     {rootAllowed && (
                       <PickerOption
+                        disabled={submitting}
                         selected={selectedParent === "root"}
                         title={t("Space root")}
                         description={t("Create a top-level page.")}
                         icon={<IconFolder size={18} />}
                         onClick={() => {
-                          setSelectedParent("root");
+                          setParent("root");
                         }}
                       />
                     )}
                     {destinations.map((item) => (
                       <PickerOption
                         key={item.id}
+                        disabled={submitting}
                         selected={selectedParent === item.id}
+                        description={item.slugId}
                         title={item.title || t("Untitled")}
                         icon={item.icon || <IconFile size={18} />}
                         onClick={() => {
-                          setSelectedParent(item.id);
+                          setParent(item);
                         }}
                       />
                     ))}
@@ -673,6 +766,7 @@ export function TemplateUseModal({
                   variant="light"
                   leftSection={<IconRefresh size={15} />}
                   loading={submitting}
+                  disabled={!canSubmit}
                   onClick={() => void submit()}
                 >
                   {t("Retry")}
@@ -691,10 +785,7 @@ export function TemplateUseModal({
             </Button>
             <Button
               loading={submitting}
-              disabled={
-                !targetPageId &&
-                (!title.trim() || !selectedParent || destinationsError)
-              }
+              disabled={!canSubmit}
               onClick={() => void submit()}
             >
               {t(targetPageId ? "docBlocks.applyAction" : "Create page")}

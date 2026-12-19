@@ -12,6 +12,7 @@ import SpaceTemplates, {
 
 const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
+  debounce: vi.fn((value: unknown) => value),
   destinations: vi.fn(),
   discover: vi.fn(),
   getPageById: vi.fn(),
@@ -37,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@mantine/hooks", () => ({
-  useDebouncedValue: (value: unknown) => [value],
+  useDebouncedValue: (value: unknown) => [mocks.debounce(value)],
   useMediaQuery: () => false,
 }));
 
@@ -1043,6 +1044,97 @@ describe("space template catalog components", () => {
     });
     expect(container?.textContent).not.toContain("Stale template");
   });
+
+  it("allows a blank template after a source failure", async () => {
+    mocks.destinations.mockRejectedValueOnce(new Error("offline"));
+    render(
+      <CreateTemplateWizard
+        opened
+        spaceId="test-space"
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    );
+    const button = (name: string) =>
+      Array.from(container!.querySelectorAll("button")).find(
+        (v) => v.textContent === name,
+      )!;
+    const nameInput = container!.querySelector(
+      'input[aria-label="Template name"]',
+    ) as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(nameInput, "Check blank");
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Next").disabled).toBe(false);
+    await act(async () => button("Use an existing page").click());
+    await settle();
+    expect(container!.textContent).toContain("Could not load source pages");
+    await act(async () => button("Start from scratch").click());
+    await settle();
+    expect(nameInput.value).toBe("Check blank");
+    expect(button("Next").disabled).toBe(false);
+  });
+
+  it.each(["scheduled", "in flight"])(
+    "preserves the selected source when a search is %s at Next",
+    async (phase) => {
+      mocks.destinations.mockResolvedValue({
+        rootAllowed: false,
+        items: [{ id: "page-1", title: "Source page" }],
+        nextCursor: null,
+      });
+      render(
+        <CreateTemplateWizard
+          opened
+          spaceId="space-1"
+          initialSourcePageId="page-1"
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />,
+      );
+      await settle();
+      const button = (label: string) =>
+        Array.from(container!.querySelectorAll("button")).find(
+          (item) => item.textContent === label,
+        )!;
+      const search = container!.querySelector('input[aria-label="Search pages"]')!;
+      mocks.destinations.mockClear();
+      let failSearch: (error: Error) => void;
+      if (phase === "scheduled") mocks.debounce.mockReturnValueOnce("");
+      else
+        mocks.destinations.mockReturnValueOnce(
+          new Promise((_, reject) => {
+            failSearch = reject;
+          }),
+        );
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(search, "Source");
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(button("Next").disabled).toBe(false);
+      act(() => button("Next").click());
+      if (phase === "in flight") {
+        await act(async () => failSearch(new Error("late failure")));
+      }
+      await act(async () => button("Create template").click());
+      expect(mocks.destinations).toHaveBeenCalledTimes(
+        phase === "scheduled" ? 0 : 1,
+      );
+      expect(mocks.createTemplate).toHaveBeenCalledWith({
+        spaceId: "space-1",
+        title: "Source page",
+        sourcePageId: "page-1",
+        kind: "regular",
+      });
+    },
+  );
 
   it("keeps the two-step wizard independent by default", async () => {
     const onCreated = vi.fn();
