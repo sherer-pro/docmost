@@ -18,7 +18,10 @@ import useToggleAside from "@/hooks/use-toggle-aside.tsx";
 import { useAtom, useAtomValue } from "jotai";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
-import { historyAtoms } from "@/features/page-history/atoms/history-atoms.ts";
+import {
+  historyAtoms,
+  historyTriggerAtom,
+} from "@/features/page-history/atoms/history-atoms.ts";
 import { useDisclosure, useHotkeys, useMediaQuery } from "@mantine/hooks";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { useNavigate, useParams } from "react-router-dom";
@@ -82,10 +85,12 @@ import {
 } from "@/components/common/use-menu-modal-handoff";
 
 interface PageHeaderMenuProps {
+  compact?: boolean;
   readOnly?: boolean;
   canMoveDeleteShare?: boolean;
 }
 export default function PageHeaderMenu({
+  compact,
   readOnly,
   canMoveDeleteShare,
 }: PageHeaderMenuProps) {
@@ -96,7 +101,8 @@ export default function PageHeaderMenu({
     pageId: extractPageSlugId(pageSlug),
   });
   const assistantIdentity = useAiAssistantIdentity(page?.spaceId, page?.id);
-  const isMobileViewport = Boolean(useMediaQuery("(max-width: 48em)"));
+  const isMobileViewport =
+    Boolean(useMediaQuery("(max-width: 48em)")) || compact === true;
   const detailsTriggerRef = useRef<HTMLButtonElement>(null);
   const menuHandoff = useMenuModalHandoff<"details" | "export">(
     page?.id,
@@ -294,6 +300,7 @@ function PageActionMenu({
 }: PageActionMenuProps) {
   const { t } = useTranslation();
   const [, setHistoryModalOpen] = useAtom(historyAtoms);
+  const [, setHistoryTrigger] = useAtom(historyTriggerAtom);
   const clipboard = useClipboard({ timeout: 500 });
   const { pageSlug, spaceSlug } = useParams();
   const { data: page } = usePageQuery({
@@ -483,6 +490,7 @@ function PageActionMenu({
   };
 
   const openHistoryModal = () => {
+    setHistoryTrigger(handoff.triggerRef.current);
     setHistoryModalOpen(true);
   };
 

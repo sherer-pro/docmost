@@ -1,7 +1,16 @@
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
 import { createRoot } from "react-dom/client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useEditor } from "@tiptap/react";
+import { Document } from "@tiptap/extension-document";
+import { Text } from "@tiptap/extension-text";
+import { Heading } from "@tiptap/extension-heading";
+import { Paragraph } from "@tiptap/extension-paragraph";
+import {
+  pageEditorAtom,
+  titleEditorAtom,
+} from "@/features/editor/atoms/editor-atoms";
 import { HelmetProvider } from "react-helmet-async";
 import { Button, Group, MantineProvider, Stack } from "@mantine/core";
 import { ModalsProvider } from "@mantine/modals";
@@ -129,6 +138,22 @@ function Panels() {
   const index = (pageSlug ?? databaseSlug)?.endsWith("02") ? 2 : 1;
   const pageId = `10000000-0000-4000-8000-00000000000${index}`;
   const setHistoryOpen = useSetAtom(historyAtoms);
+  const title = useEditor({
+    extensions: [Document, Heading, Text],
+    editable: !reader,
+  });
+  const body = useEditor({
+    extensions: [Document, Paragraph, Text],
+    editable: !reader,
+  });
+  useEffect(() => {
+    store.set(titleEditorAtom, title);
+    store.set(pageEditorAtom, body);
+    return () => {
+      store.set(titleEditorAtom, null);
+      store.set(pageEditorAtom, null);
+    };
+  }, [title, body]);
   const nextPath = `/s/synthetic/${kind === "database" ? "db" : "p"}/page-synthetic0${index === 1 ? 2 : 1}`;
   return (
     <main style={{ padding: 12, minWidth: 0 }}>

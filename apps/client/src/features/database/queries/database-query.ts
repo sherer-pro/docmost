@@ -107,6 +107,7 @@ export function useUpdateDatabaseMutation(
   databaseId?: string,
 ) {
   return useMutation({
+    scope: { id: `database-metadata:${databaseId}` },
     mutationFn: (payload: IUpdateDatabasePayload) =>
       updateDatabase(databaseId as string, payload),
     onSuccess: (updatedDatabase) => {

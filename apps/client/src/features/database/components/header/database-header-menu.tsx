@@ -24,7 +24,10 @@ import {
 } from "@/features/database/types/database.types";
 import { useDatabasePropertiesQuery } from "@/features/database/queries/database-table-query.ts";
 import { useGetDatabaseQuery } from "@/features/database/queries/database-query.ts";
-import { historyAtoms } from "@/features/page-history/atoms/history-atoms.ts";
+import {
+  historyAtoms,
+  historyTriggerAtom,
+} from "@/features/page-history/atoms/history-atoms.ts";
 import MovePageModal from "@/features/page/components/move-page-modal.tsx";
 import { useDeletePageModal } from "@/features/page/hooks/use-delete-page-modal.tsx";
 import { buildDatabaseUrl } from "@/features/page/page.utils.ts";
@@ -81,6 +84,7 @@ import { useRef } from "react";
 import { useMenuModalHandoff } from "@/components/common/use-menu-modal-handoff";
 
 interface DatabaseHeaderMenuProps {
+  compact?: boolean;
   databaseId: string;
   databasePageId?: string;
   spaceSlug: string;
@@ -108,6 +112,7 @@ function normalizeRowsResponse(
 }
 
 export default function DatabaseHeaderMenu({
+  compact,
   databaseId,
   databasePageId,
   spaceSlug,
@@ -116,10 +121,12 @@ export default function DatabaseHeaderMenu({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toggleAside = useToggleAside();
-  const isMobileViewport = Boolean(useMediaQuery("(max-width: 48em)"));
+  const isMobileViewport =
+    Boolean(useMediaQuery("(max-width: 48em)")) || compact === true;
   const clipboard = useClipboard({ timeout: 500 });
   const [user] = useAtom(userAtom);
   const [, setHistoryModalOpen] = useAtom(historyAtoms);
+  const [, setHistoryTrigger] = useAtom(historyTriggerAtom);
   const databaseContext = useDatabasePageContext();
   const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
   const { data: database } = useGetDatabaseQuery(databaseId);
@@ -323,6 +330,7 @@ export default function DatabaseHeaderMenu({
   };
 
   const openHistoryModal = () => {
+    setHistoryTrigger(menuHandoff.triggerRef.current);
     setHistoryModalOpen(true);
   };
 

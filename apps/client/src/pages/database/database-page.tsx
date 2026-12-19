@@ -1,13 +1,5 @@
-import { Container, Loader, Stack } from "@mantine/core";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Button, Container, Group, Loader, Stack, Text } from "@mantine/core";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { Helmet } from "react-helmet-async";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,8 +16,7 @@ import { DatabaseTitleEditor } from "@/features/database/components/editors/data
 import DatabaseHeader from "@/features/database/components/header/database-header.tsx";
 import HistoryModal from "@/features/page-history/components/history-modal.tsx";
 import DocumentFieldsPanel from "@/features/page/components/document-fields/document-fields-panel.tsx";
-import { useUpdateDatabaseMutation } from "@/features/database/queries/database-query.ts";
-import { IUpdateDatabasePayload } from "@/features/database/types/database.types.ts";
+import { useDatabaseTitle } from "@/features/database/hooks/use-database-title";
 import {
   SpaceCaslAction,
   SpaceCaslSubject,
@@ -58,9 +49,16 @@ const DatabaseRecordDrawer = lazy(() =>
   ),
 );
 
-type SaveState = "idle" | "saving" | "saved" | "error";
-
 export default function DatabasePage() {
+  const context = useDatabasePageContext();
+  return <DatabaseDocument key={context.databaseId} context={context} />;
+}
+
+function DatabaseDocument({
+  context,
+}: {
+  context: ReturnType<typeof useDatabasePageContext>;
+}) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const location = useLocation();
@@ -75,17 +73,11 @@ export default function DatabasePage() {
     databasePageId,
     pageByRoute: databasePage,
     database,
-  } = useDatabasePageContext();
+  } = context;
   useCommentDeepLink(databasePageId ?? undefined);
   const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
-  const { mutateAsync: updateDatabaseMutationAsync } =
-    useUpdateDatabaseMutation(space?.id, databaseId);
   const currentUser = useAtomValue(currentUserAtom);
   const pageEditor = useAtomValue(pageEditorAtom);
-  const [draftName, setDraftName] = useState("");
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-
-  const lastRequestVersionRef = useRef(0);
 
   const spaceRules = space?.membership?.permissions;
   const spaceAbility = useSpaceAbility(spaceRules);
@@ -164,101 +156,15 @@ export default function DatabasePage() {
       ),
     );
 
-  useEffect(() => {
-    if (!database) {
-      return;
-    }
-
-    setDraftName(database.name ?? "");
-    setSaveState("idle");
-  }, [database?.id]);
-
-  /**
-   * Unified autosave of database metadata (title/description).
-   */
-  const commitMetaChanges = useCallback(
-    async (patch: IUpdateDatabasePayload) => {
-      if (!databaseId || !space?.id || Object.keys(patch).length === 0) {
-        return;
-      }
-
-      const requestVersion = lastRequestVersionRef.current + 1;
-      lastRequestVersionRef.current = requestVersion;
-      setSaveState("saving");
-
-      try {
-        const updatedDatabase = await updateDatabaseMutationAsync(patch);
-
-        if (requestVersion !== lastRequestVersionRef.current) {
-          return;
-        }
-
-        /**
-         * After rename, the backend can return a new slug for the linked database page.
-         * The canonical URL synchronization helper applies the same focus/blur/deferred
-         * algorithm as page title editor, so URL updates are consistent across editors.
-         */
-        /**
-         * Sync URL only from server-confirmed data:
-         * - slugId is taken strictly from PATCH response;
-         * - if pageSlugId is missing, keep current URL to avoid stale canonical path.
-         */
-        if (
-          typeof patch.name === "string" &&
-          spaceSlug &&
-          updatedDatabase.pageSlugId
-        ) {
-          const currentUrl = `${location.pathname}${location.search}${location.hash}`;
-          const canonicalPath = buildDatabaseUrl(
-            spaceSlug,
-            updatedDatabase.pageSlugId,
-            updatedDatabase.name ?? patch.name,
-          );
-
-          syncCanonicalUrl({
-            currentUrl,
-            nextUrl: `${canonicalPath}${location.search}${location.hash}`,
-          });
-        }
-
-        setDraftName(updatedDatabase.name ?? draftName);
-        setSaveState("saved");
-      } catch {
-        if (requestVersion !== lastRequestVersionRef.current) {
-          return;
-        }
-
-        setSaveState("error");
-      }
-    },
-    [
-      databaseId,
-      draftName,
-      location.hash,
-      location.pathname,
-      location.search,
-      space?.id,
-      spaceSlug,
-      syncCanonicalUrl,
-      updateDatabaseMutationAsync,
-    ],
-  );
-
-  const onTitleAutoSave = useCallback(
-    async (nextTitle: string) => {
-      const normalizedTitle = nextTitle.trim();
-      if (
-        !normalizedTitle ||
-        normalizedTitle === (database?.name ?? "").trim()
-      ) {
-        return;
-      }
-
-      await commitMetaChanges({ name: normalizedTitle });
-    },
-    [commitMetaChanges, database?.name],
-  );
-
+  const title = useDatabaseTitle(database, (updated) => {
+    if (!spaceSlug || !updated.pageSlugId) return;
+    const path = buildDatabaseUrl(spaceSlug, updated.pageSlugId, updated.name);
+    syncCanonicalUrl({
+      currentUrl: `${location.pathname}${location.search}${location.hash}`,
+      nextUrl: `${path}${location.search}${location.hash}`,
+    });
+  });
+  const draftName = title.value;
   const databaseDisplayName = useMemo(() => {
     const normalizedDraft = draftName.trim();
     if (normalizedDraft) {
@@ -314,6 +220,10 @@ export default function DatabasePage() {
         <HistoryModal
           pageId={database.pageId}
           pageTitle={databaseDisplayName}
+          readOnly={
+            readOnly || databasePage?.access?.capabilities?.canWrite !== true
+          }
+          titlePending={title.pending ? title.isPending : undefined}
         />
       )}
 
@@ -328,11 +238,31 @@ export default function DatabasePage() {
             <DatabaseTitleEditor
               databaseId={databaseId}
               value={draftName}
-              editable={isEditable}
-              onValueChange={setDraftName}
-              onAutoSave={onTitleAutoSave}
+              editable={isEditable && !!database}
+              onValueChange={title.change}
+              onAutoSave={title.save}
               onFocusChange={onTitleFocusChange}
             />
+            {title.status === "error" ? (
+              <Group gap="xs" role="alert">
+                <Text size="sm" c="red">
+                  {draftName.trim()
+                    ? t("database.editor.error")
+                    : t("database.editor.nameRequired")}
+                </Text>
+                {draftName.trim() && (
+                  <Button size="xs" variant="light" onClick={title.save}>
+                    {t("Try again")}
+                  </Button>
+                )}
+              </Group>
+            ) : title.status === "saving" || title.status === "saved" ? (
+              <Text size="xs" c="dimmed" role="status">
+                {title.status === "saving"
+                  ? t("database.editor.saving")
+                  : t("database.editor.saved")}
+              </Text>
+            ) : null}
           </div>
 
           {databasePageId && (

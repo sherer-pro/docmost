@@ -19,15 +19,15 @@ import {
 } from "@/features/page-history/atoms/history-atoms";
 import HistoryView from "@/features/page-history/components/history-view";
 import { HistoryComparisonSelect } from "./history-comparison-select";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { usePageHistoryListQuery } from "@/features/page-history/queries/page-history-query";
+import { useHistorySession } from "../hooks/use-history-session";
+import { HistoryListStatus } from "./history-list-status";
 import { formattedDate } from "@/lib/time";
 import {
   useDiffNavigation,
   useHistoryDelete,
-  useHistoryReset,
   useHistoryRestore,
 } from "@/features/page-history/hooks";
 import classes from "./css/history-mobile.module.css";
@@ -54,18 +54,14 @@ export default function HistoryModalMobile({
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const dropdownViewportRef = useRef<HTMLDivElement>(null);
 
+  const session = useHistorySession(pageId);
+  const { items: historyItems } = session;
   const {
-    data: pageHistoryData,
-    isLoading,
-    fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = usePageHistoryListQuery(pageId);
-
-  const historyItems = useMemo(
-    () => pageHistoryData?.pages.flatMap((page) => page.items) ?? [],
-    [pageHistoryData],
-  );
+    fetchNextPage,
+    isFetchNextPageError,
+  } = session.query;
 
   const selectData = useMemo(
     () =>
@@ -79,35 +75,27 @@ export default function HistoryModalMobile({
     [historyItems],
   );
 
-  useHistoryReset(pageId);
-  const { canRestore, confirmRestore } = useHistoryRestore();
-  const { canDelete, confirmDelete } = useHistoryDelete(pageId);
+  const { canRestore, ready, confirmRestore } = useHistoryRestore(
+    session,
+    readOnly,
+  );
+  const { canDelete, confirmDelete, isDeleting, retryId } =
+    useHistoryDelete(session);
   const { currentChangeIndex, handlePrevChange, handleNextChange } =
     useDiffNavigation(scrollViewportRef);
 
-  useEffect(() => {
-    if (historyItems.length > 0 && !activeHistoryId) {
-      setActiveHistoryId(historyItems[0].id);
-      setActiveHistoryPrevId(historyItems[1]?.id ?? "");
-    }
-  }, [
-    historyItems,
-    activeHistoryId,
-    setActiveHistoryId,
-    setActiveHistoryPrevId,
-  ]);
-
   const handleDropdownScroll = useCallback(() => {
     const viewport = dropdownViewportRef.current;
-    if (!viewport || !hasNextPage || isFetchingNextPage) return;
+    if (!viewport || !hasNextPage || isFetchNextPageError || isFetchingNextPage)
+      return;
 
     const { scrollTop, scrollHeight, clientHeight } = viewport;
     const isNearBottom = scrollTop + clientHeight >= scrollHeight - 50;
 
     if (isNearBottom) {
-      fetchNextPage();
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
   const handleSelectVersion = useCallback(
     (value: string | null) => {
@@ -121,15 +109,15 @@ export default function HistoryModalMobile({
     [historyItems, setActiveHistoryId, setActiveHistoryPrevId],
   );
 
-  if (isLoading) {
-    return null;
-  }
+  if (!historyItems.length) return <HistoryListStatus session={session} />;
 
   return (
     <Box className={classes.container}>
       <Box className={classes.selectorWrapper}>
-        <HistoryComparisonSelect pageId={pageId} />
+        <HistoryComparisonSelect session={session} />
         <Select
+          data-history-version={activeHistoryId}
+          aria-label={t("Select version")}
           data={selectData}
           value={activeHistoryId}
           onChange={handleSelectVersion}
@@ -161,9 +149,23 @@ export default function HistoryModalMobile({
         scrollbarSize={5}
       >
         <Box className={classes.editorContent}>
-          {activeHistoryId && <HistoryView />}
+          {activeHistoryId && <HistoryView session={session} />}
         </Box>
       </ScrollArea>
+
+      {retryId && canDelete && !readOnly && (
+        <Group role="alert" p="xs">
+          {t("history.deleteFailed")}
+          <Button
+            size="xs"
+            color="red"
+            variant="light"
+            onClick={() => confirmDelete(retryId)}
+          >
+            {t("Try again")}
+          </Button>
+        </Group>
+      )}
 
       {!readOnly && (canRestore || canDelete) && (
         <Group className={classes.actionButtons} justify="flex-end" gap="sm">
@@ -175,11 +177,14 @@ export default function HistoryModalMobile({
               >
                 {t("Cancel")}
               </Button>
-              <Button onClick={confirmRestore}>{t("Restore")}</Button>
+              <Button disabled={!ready || isDeleting} onClick={confirmRestore}>
+                {t("Restore")}
+              </Button>
             </>
           )}
           {canDelete && activeHistoryId && (
             <Button
+              loading={isDeleting}
               color="red"
               variant="light"
               onClick={() => confirmDelete(activeHistoryId)}
@@ -190,46 +195,53 @@ export default function HistoryModalMobile({
         </Group>
       )}
 
-      {activeHistoryId && (
-        <Paper
-          shadow="sm"
-          radius="xl"
-          px="md"
-          py="xs"
-          className={classes.floatingBar}
-        >
-          <Group gap="sm" wrap="nowrap">
-            <Switch
-              label={t("Highlight changes")}
-              checked={highlightChanges}
-              onChange={(e) => setHighlightChanges(e.currentTarget.checked)}
-              size="sm"
-              styles={{ label: { userSelect: "none", whiteSpace: "nowrap" } }}
-            />
-            {highlightChanges && diffCounts && diffCounts.total > 0 && (
-              <Group gap={4} wrap="nowrap">
-                <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-                  {currentChangeIndex} of {diffCounts.total}
-                </Text>
-                <ActionIcon
-                  variant="subtle"
-                  size="sm"
-                  onClick={handlePrevChange}
-                >
-                  <IconChevronUp size={16} />
-                </ActionIcon>
-                <ActionIcon
-                  variant="subtle"
-                  size="sm"
-                  onClick={handleNextChange}
-                >
-                  <IconChevronDown size={16} />
-                </ActionIcon>
-              </Group>
-            )}
-          </Group>
-        </Paper>
-      )}
+      {session.previousId &&
+        session.current.isSuccess &&
+        session.comparison.isSuccess && (
+          <Paper
+            shadow="sm"
+            radius="xl"
+            px="md"
+            py="xs"
+            className={classes.floatingBar}
+          >
+            <Group gap="xs" justify="center">
+              <Switch
+                label={t("Highlight changes")}
+                checked={highlightChanges}
+                onChange={(e) => setHighlightChanges(e.currentTarget.checked)}
+                size="sm"
+                styles={{ label: { userSelect: "none" } }}
+              />
+              {highlightChanges && diffCounts && diffCounts.total > 0 && (
+                <Group gap={4} wrap="nowrap">
+                  <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+                    {t("history.changePosition", {
+                      current: currentChangeIndex,
+                      total: diffCounts.total,
+                    })}
+                  </Text>
+                  <ActionIcon
+                    variant="subtle"
+                    size={32}
+                    aria-label={t("history.previousChange")}
+                    onClick={handlePrevChange}
+                  >
+                    <IconChevronUp size={16} />
+                  </ActionIcon>
+                  <ActionIcon
+                    variant="subtle"
+                    size={32}
+                    aria-label={t("history.nextChange")}
+                    onClick={handleNextChange}
+                  >
+                    <IconChevronDown size={16} />
+                  </ActionIcon>
+                </Group>
+              )}
+            </Group>
+          </Paper>
+        )}
     </Box>
   );
 }

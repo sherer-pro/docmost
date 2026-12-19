@@ -5,15 +5,19 @@ import {
   activeHistoryIdAtom,
   activeHistoryPrevIdAtom,
 } from "../atoms/history-atoms";
-import { usePageHistoryListQuery } from "../queries/page-history-query";
+import type { HistorySession } from "../hooks/use-history-session";
 import { formattedDate } from "@/lib/time";
 
-export function HistoryComparisonSelect({ pageId }: { pageId: string }) {
+export function HistoryComparisonSelect({
+  session,
+}: {
+  session: HistorySession;
+}) {
   const { t } = useTranslation();
   const current = useAtomValue(activeHistoryIdAtom);
   const [previous, setPrevious] = useAtom(activeHistoryPrevIdAtom);
-  const query = usePageHistoryListQuery(pageId);
-  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const { query, items } = session;
+  if (items.length < 2 && !query.hasNextPage) return null;
   return (
     <Group p="xs" align="flex-end">
       <Select
@@ -28,15 +32,19 @@ export function HistoryComparisonSelect({ pageId }: { pageId: string }) {
           }))}
         onChange={(id) => setPrevious(id ?? "")}
         clearable
-        style={{ flex: 1 }}
+        style={{ flex: 1, minWidth: 0 }}
       />
+      {query.isFetchNextPageError && (
+        <span role="alert">{t("Error loading page history.")}</span>
+      )}
       {query.hasNextPage && (
         <Button
           variant="subtle"
           loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
+          disabled={query.isFetching}
+          onClick={() => void query.fetchNextPage({ cancelRefetch: false })}
         >
-          {t("Load more")}
+          {query.isFetchNextPageError ? t("Try again") : t("Load more")}
         </Button>
       )}
     </Group>

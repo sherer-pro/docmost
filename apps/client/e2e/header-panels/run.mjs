@@ -657,6 +657,173 @@ try {
       }
     }
   }
+  for (const width of !setupOnly && ["all", "history"].includes(scope)
+    ? [320, 800, 801]
+    : []) {
+    await record(`history retry and selection ${width}`, async () => {
+      const { page, context, errors } = await fixture("page", width);
+      let listReads = 0;
+      let nextReads = 0;
+      let currentReads = 0;
+      let previousReads = 0;
+      const fail = (route) => route.fulfill({ status: 503, json: {} });
+      const reply = (route, data) =>
+        route.fulfill({ json: { success: true, status: 200, data } });
+      await page.route("**/api/pages/history**", (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith("/info")) {
+          const id = url.searchParams.get("historyId");
+          if (id === versions[0].id && ++currentReads === 1) return fail(route);
+          if (id === versions[1].id && ++previousReads === 1)
+            return fail(route);
+          return route.fallback();
+        }
+        if (url.searchParams.has("cursor")) {
+          assert.equal(url.searchParams.get("cursor"), "next");
+          if (++nextReads === 1) return fail(route);
+          return reply(route, { items: versions.slice(20), meta: {} });
+        }
+        if (++listReads <= 2) return fail(route);
+        return reply(route, {
+          items: versions.slice(0, 20),
+          meta: { nextCursor: "next" },
+        });
+      });
+      const dialog = page.getByRole("dialog", { name: "Page history" });
+      const retry = dialog.getByRole("button", {
+        name: "Try again",
+        exact: true,
+      });
+      const restore = dialog.getByRole("button", {
+        name: "Restore",
+        exact: true,
+      });
+      await page.locator("[data-open-history]").click();
+      await expect(retry).toBeVisible();
+      await expect(restore).toHaveCount(0);
+      await page.waitForTimeout(500);
+      assert.equal(listReads, 1);
+      await retry.click();
+      await expect.poll(() => listReads).toBe(2);
+      await retry.click();
+      await expect(restore).toBeDisabled();
+      await retry.click();
+      await expect(
+        dialog.getByText("Synthetic history 1", { exact: true }),
+      ).toBeVisible();
+      await expect(retry).toBeVisible();
+      await retry.click();
+      await expect(
+        dialog.getByRole("button", { name: "Next change" }),
+      ).toBeVisible();
+      await expect(restore).toBeEnabled();
+      assert.equal(currentReads, 2);
+      assert.equal(previousReads, 2);
+      await dialog.getByRole("button", { name: "Load more" }).click();
+      await expect(retry.first()).toBeVisible();
+      if (width > 800)
+        await expect(dialog.locator("[data-history-version]")).toHaveCount(20);
+      await expect(restore).toBeEnabled();
+      await retry.first().click();
+      await expect(retry).toHaveCount(0);
+      if (width > 800)
+        await expect(dialog.locator("[data-history-version]")).toHaveCount(40);
+      assert.equal(nextReads, 2);
+      assert.equal(listReads, 3);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+    await record(`history empty ${width}`, async () => {
+      const { page, context } = await fixture("page", width);
+      await page.route("**/api/pages/history**", (route) =>
+        route.fulfill({
+          json: { success: true, status: 200, data: { items: [], meta: {} } },
+        }),
+      );
+      await page.locator("[data-open-history]").click();
+      const dialog = page.getByRole("dialog", { name: "Page history" });
+      await expect(
+        dialog.getByText("No page history saved yet."),
+      ).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Restore" })).toHaveCount(
+        0,
+      );
+      await expect(dialog.getByRole("textbox")).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await context.close();
+    });
+  }
+
+  if (!setupOnly && ["all", "history"].includes(scope)) {
+    await record(
+      "history deletion retains the selection and checks ambiguous failures",
+      async () => {
+        const { page, context, errors } = await fixture("page", 1024);
+        const list = versions.slice(0, 5);
+        const requests = [];
+        const target = list[4].id;
+        await page.route("**/api/pages/history**", (route) => {
+          const url = new URL(route.request().url());
+          if (url.pathname === "/api/pages/history") {
+            return route.fulfill({
+              json: {
+                success: true,
+                status: 200,
+                data: { items: list, meta: {} },
+              },
+            });
+          }
+          if (route.request().method() === "DELETE") {
+            const id = url.pathname.split("/").at(-1);
+            requests.push(id);
+            if (requests.length === 1)
+              return route.fulfill({ status: 503, json: {} });
+            if (requests.length === 4)
+              return route.fulfill({ status: 403, json: {} });
+            list.splice(
+              list.findIndex((item) => item.id === id),
+              1,
+            );
+            return route.fulfill({ status: 204 });
+          }
+          if (requests.length && url.searchParams.get("historyId") === target)
+            requests.push("verify");
+          return route.fallback();
+        });
+        const dialog = page.getByRole("dialog", { name: "Page history" });
+        await page.locator("[data-open-history]").click();
+        await dialog.locator("[data-history-version]").nth(1).click();
+        const selected = dialog.getByText("Synthetic history 2", {
+          exact: true,
+        });
+        await expect(selected).toBeVisible();
+        const buttons = dialog.getByRole("button", { name: "Delete version" });
+        const confirm = page.getByRole("button", {
+          name: "Delete",
+          exact: true,
+        });
+        await buttons.last().click();
+        await confirm.click();
+        await expect(selected).toBeVisible();
+        await dialog.getByRole("button", { name: "Try again" }).click();
+        await confirm.click();
+        await expect(buttons).toHaveCount(4);
+        assert.deepEqual(requests, [target, "verify", target]);
+        await expect(selected).toBeVisible();
+        await buttons.nth(1).click();
+        await confirm.click();
+        await expect(buttons).toHaveCount(0);
+        await expect(selected).toBeVisible();
+        await expect(
+          dialog.getByRole("button", { name: "Try again" }),
+        ).toHaveCount(0);
+        assert.deepEqual(errors, []);
+        await context.close();
+      },
+    );
+  }
+
   for (const theme of !setupOnly && ["all", "history"].includes(scope)
     ? ["light", "dark"]
     : []) {

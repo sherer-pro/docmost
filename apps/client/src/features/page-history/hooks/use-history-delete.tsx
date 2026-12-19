@@ -1,41 +1,65 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
+import { isAxiosError } from "axios";
 import { Text } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
-import { useAtom, useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
 import useUserRole from "@/hooks/use-user-role";
 import {
-  activeHistoryIdAtom,
-  activeHistoryPrevIdAtom,
-  diffCountsAtom,
-} from "@/features/page-history/atoms/history-atoms";
-import { useDeletePageHistoryMutation } from "@/features/page-history/queries/page-history-query";
+  invalidateDeletedPageHistory,
+  useDeletePageHistoryMutation,
+} from "../queries/page-history-query";
+import { getPageHistoryById } from "../services/page-history-service";
+import type { HistorySession } from "./use-history-session";
 
-export function useHistoryDelete(pageId: string) {
+export function useHistoryDelete({ pageId, items }: HistorySession) {
   const { t } = useTranslation();
   const { isAdmin } = useUserRole();
-  const setActiveHistoryId = useSetAtom(activeHistoryIdAtom);
-  const setActiveHistoryPrevId = useSetAtom(activeHistoryPrevIdAtom);
-  const [, setDiffCounts] = useAtom(diffCountsAtom);
-  const deleteHistoryMutation = useDeletePageHistoryMutation(pageId);
+  const { mutateAsync, isPending } = useDeletePageHistoryMutation(pageId);
+  const uncertain = useRef(new Set<string>());
+  const [forbidden, setForbidden] = useState(false);
+  const [retryId, setRetryId] = useState("");
+  const busy = useRef(false);
 
   const handleDelete = useCallback(
     async (historyId: string) => {
-      await deleteHistoryMutation.mutateAsync(historyId);
-      setActiveHistoryId("");
-      setActiveHistoryPrevId("");
-      // @ts-ignore
-      setDiffCounts(null);
-      notifications.show({ message: t("Version deleted successfully") });
+      if (
+        busy.current ||
+        forbidden ||
+        !items.some((item) => item.id === historyId)
+      )
+        return;
+      busy.current = true;
+      setRetryId("");
+      try {
+        if (uncertain.current.has(historyId)) {
+          const version = await getPageHistoryById(historyId);
+          if (version.id !== historyId || version.pageId !== pageId) {
+            await invalidateDeletedPageHistory(pageId, historyId);
+            return;
+          }
+        }
+        await mutateAsync(historyId);
+        notifications.show({ message: t("Version deleted successfully") });
+      } catch (error) {
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status === 404) {
+          await invalidateDeletedPageHistory(pageId, historyId);
+        } else if (status === 403 || status === 401) {
+          setForbidden(true);
+          notifications.show({
+            color: "red",
+            message: t("Action is not allowed"),
+          });
+        } else {
+          uncertain.current.add(historyId);
+          setRetryId(historyId);
+        }
+      } finally {
+        busy.current = false;
+      }
     },
-    [
-      deleteHistoryMutation,
-      setActiveHistoryId,
-      setActiveHistoryPrevId,
-      setDiffCounts,
-      t,
-    ],
+    [items, mutateAsync, pageId, forbidden, t],
   );
 
   const confirmDelete = useCallback(
@@ -59,8 +83,9 @@ export function useHistoryDelete(pageId: string) {
   );
 
   return {
-    canDelete: isAdmin,
+    canDelete: isAdmin && !forbidden,
+    retryId,
     confirmDelete,
-    isDeleting: deleteHistoryMutation.isPending,
+    isDeleting: isPending,
   };
 }

@@ -1,4 +1,5 @@
 .header {
+  container-type: inline-size;
   height: 45px;
   background-color: var(--mantine-color-body);
   padding-left: var(--mantine-spacing-md);
@@ -20,7 +21,8 @@
 }
 
 .group {
-  @media (max-width: 48em) {
+  min-width: 0;
+  @container (max-width: 48em) {
     gap: var(--mantine-spacing-sm);
     min-width: 0;
     padding-inline: 0 !important;
@@ -28,8 +30,8 @@
 }
 
 .actions {
-  @media (max-width: 48em) {
-    flex: 0 0 auto;
+  flex: 0 0 auto;
+  @container (max-width: 48em) {
     justify-content: flex-end !important;
     gap: 4px !important;
     padding-inline: 0 !important;

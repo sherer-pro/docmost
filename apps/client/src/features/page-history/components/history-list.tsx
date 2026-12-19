@@ -1,7 +1,5 @@
-import {
-  usePageHistoryListQuery,
-  prefetchPageHistory,
-} from "@/features/page-history/queries/page-history-query";
+import type { HistorySession } from "../hooks/use-history-session";
+import { prefetchPageHistory } from "@/features/page-history/queries/page-history-query";
 import HistoryItem from "@/features/page-history/components/history-item";
 import {
   activeHistoryIdAtom,
@@ -9,7 +7,7 @@ import {
   historyAtoms,
 } from "@/features/page-history/atoms/history-atoms";
 import { useAtom, useSetAtom } from "jotai";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   Button,
   ScrollArea,
@@ -28,35 +26,32 @@ import classes from "./css/history.module.css";
 const PREFETCH_DELAY_MS = 150;
 
 interface Props {
-  pageId: string;
+  session: HistorySession;
   readOnly?: boolean;
 }
 
-function HistoryList({ pageId, readOnly }: Props) {
+function HistoryList({ session, readOnly }: Props) {
   const { t } = useTranslation();
   const [activeHistoryId, setActiveHistoryId] = useAtom(activeHistoryIdAtom);
   const setActiveHistoryPrevId = useSetAtom(activeHistoryPrevIdAtom);
   const setHistoryModalOpen = useSetAtom(historyAtoms);
 
+  const { query, items: historyItems } = session;
   const {
-    data: pageHistoryData,
-    isLoading,
-    isError,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = usePageHistoryListQuery(pageId);
-
-  const historyItems = useMemo(
-    () => pageHistoryData?.pages.flatMap((page) => page.items) ?? [],
-    [pageHistoryData],
-  );
-
+    isFetchNextPageError,
+  } = query;
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const prefetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { canRestore, confirmRestore } = useHistoryRestore();
-  const { canDelete, confirmDelete } = useHistoryDelete(pageId);
+  const { canRestore, ready, confirmRestore } = useHistoryRestore(
+    session,
+    readOnly,
+  );
+  const { canDelete, confirmDelete, isDeleting, retryId } =
+    useHistoryDelete(session);
 
   const clearPrefetchTimeout = useCallback(() => {
     if (prefetchTimeoutRef.current) {
@@ -92,25 +87,13 @@ function HistoryList({ pageId, readOnly }: Props) {
   );
 
   useEffect(() => {
-    if (historyItems.length > 0 && !activeHistoryId) {
-      setActiveHistoryId(historyItems[0].id);
-      setActiveHistoryPrevId(historyItems[1]?.id ?? "");
-    }
-  }, [
-    historyItems,
-    activeHistoryId,
-    setActiveHistoryId,
-    setActiveHistoryPrevId,
-  ]);
-
-  useEffect(() => {
     const sentinel = loadMoreRef.current;
-    if (!sentinel || !hasNextPage) return;
+    if (!sentinel || !hasNextPage || isFetchNextPageError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && !isFetchingNextPage) {
-          fetchNextPage();
+          void fetchNextPage({ cancelRefetch: false });
         }
       },
       { threshold: 0.1 },
@@ -118,19 +101,7 @@ function HistoryList({ pageId, readOnly }: Props) {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
-
-  if (isLoading) {
-    return <></>;
-  }
-
-  if (isError) {
-    return <div>{t("Error loading page history.")}</div>;
-  }
-
-  if (historyItems.length === 0) {
-    return <>{t("No page history saved yet.")}</>;
-  }
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
   return (
     <div className={classes.historyList}>
@@ -149,17 +120,42 @@ function HistoryList({ pageId, readOnly }: Props) {
             onHover={handleHover}
             onHoverEnd={clearPrefetchTimeout}
             isActive={historyItem.id === activeHistoryId}
-            canDelete={!readOnly && canDelete}
+            canDelete={!readOnly && canDelete && !isDeleting}
             onDelete={confirmDelete}
           />
         ))}
         {hasNextPage && <div ref={loadMoreRef} style={{ height: 1 }} />}
+        {isFetchNextPageError && (
+          <Group p="xs" role="alert">
+            {t("Error loading page history.")}
+            <Button
+              loading={isFetchingNextPage}
+              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+            >
+              {t("Try again")}
+            </Button>
+          </Group>
+        )}
         {isFetchingNextPage && (
           <Center py="sm">
             <Loader size="sm" />
           </Center>
         )}
       </ScrollArea>
+
+      {retryId && canDelete && !readOnly && (
+        <Group role="alert" p="xs">
+          {t("history.deleteFailed")}
+          <Button
+            size="xs"
+            color="red"
+            variant="light"
+            onClick={() => confirmDelete(retryId)}
+          >
+            {t("Try again")}
+          </Button>
+        </Group>
+      )}
 
       {!readOnly && canRestore && (
         <>
@@ -173,7 +169,12 @@ function HistoryList({ pageId, readOnly }: Props) {
             >
               {t("Cancel")}
             </Button>
-            <Button size="compact-md" mih={32} onClick={confirmRestore}>
+            <Button
+              size="compact-md"
+              mih={32}
+              disabled={!ready || isDeleting}
+              onClick={confirmRestore}
+            >
               {t("Restore")}
             </Button>
           </Group>

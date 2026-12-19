@@ -22,6 +22,7 @@ import {
   diffCountsAtom,
   highlightChangesAtom,
   historyAtoms,
+  historyTriggerAtom,
 } from "@/features/page-history/atoms/history-atoms";
 import { asideStateAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { databaseAiContextAtom } from "@/features/database/atoms/database-ai-context-atom";
@@ -45,6 +46,7 @@ const editorAtoms = [
   diffCountsAtom,
   highlightChangesAtom,
   historyAtoms,
+  historyTriggerAtom,
   asideStateAtom,
   databaseAiContextAtom,
 ];

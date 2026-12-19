@@ -241,7 +241,7 @@ function PageContent({
           templateKind={page.templateKind}
           editable={canEditPage}
         />
-        <MemoizedHistoryModal pageId={page.id} />
+        <MemoizedHistoryModal pageId={page.id} readOnly={!canEditPage} />
       </div>
     )
   );

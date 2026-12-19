@@ -1,5 +1,5 @@
 import "@/features/editor/styles/index.css";
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
@@ -7,7 +7,6 @@ import { Text } from "@tiptap/extension-text";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { History } from "@tiptap/extension-history";
 import { Selection } from "@tiptap/pm/state";
-import { useDebouncedCallback } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import { searchSpotlight } from "@/features/search/constants.ts";
 import { shouldApplyFocusSafeTitleSync } from "@/features/editor/utils/title-editor-sync.ts";
@@ -20,8 +19,21 @@ export interface DatabaseTitleEditorProps {
   value: string;
   editable: boolean;
   onValueChange?: (value: string) => void;
-  onAutoSave: (value: string) => Promise<void>;
+  onAutoSave: () => void;
   onFocusChange?: (isFocused: boolean) => void;
+}
+
+function titleContent(value: string) {
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 1 },
+        content: value ? [{ type: "text", text: value }] : [],
+      },
+    ],
+  };
 }
 
 /**
@@ -29,10 +41,9 @@ export interface DatabaseTitleEditorProps {
  *
  * The adapter repeats the key UX logic of `TitleEditor`:
  * - H1-structure and placeholder `Untitled`;
- * - debounce autosave;
- * - force saving when unmounting;
+ * - flush on blur and explicit save;
  * - initial focus for an empty header when no other control was chosen;
- * - `mod+s` blocking and `mod+k` support.
+ * - `mod+s` saving and `mod+k` support.
  */
 export function DatabaseTitleEditor({
   databaseId,
@@ -43,29 +54,9 @@ export function DatabaseTitleEditor({
   onFocusChange,
 }: DatabaseTitleEditorProps) {
   const { t } = useTranslation();
-  const lastCommittedRef = useRef(value);
   const [, setGlobalTitleEditor] = useAtom(titleEditorAtom);
   const didInitFocusRef = useRef(false);
   const lastSyncedDatabaseIdRef = useRef(databaseId);
-
-  const saveTitle = useCallback(async () => {
-    if (!titleEditor) {
-      return;
-    }
-
-    const nextTitle = titleEditor.getText().trim();
-
-    if (nextTitle === lastCommittedRef.current.trim()) {
-      return;
-    }
-
-    await onAutoSave(nextTitle);
-    lastCommittedRef.current = nextTitle;
-  }, [onAutoSave]);
-
-  const debounceUpdate = useDebouncedCallback(() => {
-    void saveTitle();
-  }, 500);
 
   const titleEditor = useEditor({
     extensions: [
@@ -88,10 +79,9 @@ export function DatabaseTitleEditor({
     onUpdate({ editor }) {
       const nextTitle = editor.getText();
       onValueChange?.(nextTitle);
-      debounceUpdate();
     },
     editable,
-    content: value,
+    content: titleContent(value),
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: {
@@ -102,11 +92,13 @@ export function DatabaseTitleEditor({
         },
         blur: () => {
           onFocusChange?.(false);
+          onAutoSave();
           return false;
         },
         keydown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.code === "KeyS") {
             event.preventDefault();
+            onAutoSave();
             return true;
           }
 
@@ -122,8 +114,6 @@ export function DatabaseTitleEditor({
   });
 
   useEffect(() => {
-    lastCommittedRef.current = value;
-
     if (!titleEditor) {
       return;
     }
@@ -148,7 +138,9 @@ export function DatabaseTitleEditor({
       return;
     }
 
-    titleEditor.commands.setContent(nextTitle);
+    titleEditor.commands.setContent(titleContent(nextTitle), {
+      emitUpdate: false,
+    });
     lastSyncedDatabaseIdRef.current = databaseId;
   }, [databaseId, titleEditor, value]);
 
@@ -170,7 +162,7 @@ export function DatabaseTitleEditor({
       return;
     }
 
-    titleEditor.setEditable(editable);
+    titleEditor.setEditable(editable, false);
   }, [editable, titleEditor]);
 
   useEffect(() => {
@@ -202,13 +194,6 @@ export function DatabaseTitleEditor({
       clearTimeout(focusTimer);
     };
   }, [editable, titleEditor]);
-
-  useEffect(() => {
-    return () => {
-      debounceUpdate.cancel();
-      void saveTitle();
-    };
-  }, [debounceUpdate, saveTitle]);
 
   return <EditorContent editor={titleEditor} />;
 }

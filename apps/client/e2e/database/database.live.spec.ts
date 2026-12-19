@@ -12,7 +12,7 @@ const test = base.extend({
   serviceWorkers: async ({ browserName: _browserName }, provide, info) => {
     // Network interception cannot see requests controlled by a Service Worker.
     const injectsNetworkFault =
-      /^live (network failure|delayed response|TSV|empty database|sidebar pagination)/.test(
+      /^live (database title|network failure|delayed response|TSV|empty database|sidebar pagination)/.test(
         info.title,
       );
     await provide(injectsNetworkFault ? "block" : "allow");
@@ -396,16 +396,93 @@ async function row(page: Page, index: number) {
   );
   return result.items.find((item: any) => item.pageId === fixture.ids[index]);
 }
-async function open(page: Page) {
+async function open(page: Page, expectedRows = 900) {
   const initialPage = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/pages/info" && response.ok(),
   );
   await page.goto(fixture.route);
   await initialPage;
-  await expect(page.getByText("Rows: 900", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(`Rows: ${expectedRows}`, { exact: true }),
+  ).toBeVisible();
   await expect(cell(page, 101)).toBeVisible();
 }
+for (const failure of [false, true]) {
+  test(`live database title ${failure ? "retries the unsaved draft" : "serializes delayed writes"}`, async ({
+    page,
+    request,
+  }) => {
+    const endpoint = `/databases/${fixture.databaseId}`;
+    const original = (await api(request, endpoint)).name;
+    const calls: string[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api${endpoint}`, async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      calls.push(route.request().postDataJSON().name);
+      if (calls.length === 1) {
+        if (failure) return route.fulfill({ status: 503, json: {} });
+        await first;
+      }
+      return route.continue();
+    });
+
+    try {
+      await open(page);
+      const title = page
+        .locator("[contenteditable=true]")
+        .filter({
+          has: page.locator("h1"),
+        })
+        .first();
+      await title.click();
+      const rename = async (value: string) => {
+        await page.keyboard.press("Control+a");
+        await page.keyboard.insertText(value);
+      };
+      const last = "Final database title";
+      await rename(failure ? last : "First edit");
+      if (failure) {
+        await page.keyboard.press("Tab");
+        const retry = page.getByRole("button", {
+          name: "Try again",
+          exact: true,
+        });
+        await expect(retry).toBeVisible();
+        await expect(title).toHaveText(last);
+        expect((await api(request, endpoint)).name).toBe(original);
+        await retry.click();
+      } else {
+        await expect.poll(() => calls.length).toBe(1);
+        await rename("Intermediate edit");
+        await page.keyboard.press("Control+s");
+        await rename(last);
+        await page.keyboard.press("Tab");
+        // Hold the first request beyond the debounce window.
+        await page.waitForTimeout(820);
+        expect(calls).toEqual(["First edit"]);
+        release();
+      }
+      await expect
+        .poll(async () => (await api(request, endpoint)).name)
+        .toBe(last);
+      await expect(title).toHaveText(last);
+      await expect(
+        page.getByRole("treeitem", { name: last, exact: true }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(/final-database-title-/);
+      expect(calls).toEqual([failure ? last : "First edit", last]);
+      await page.reload();
+      await expect(title).toHaveText(last);
+    } finally {
+      release();
+      await page.close();
+      await api(request, endpoint, "PATCH", { name: original });
+    }
+  });
+}
+
 const gridViewport = (page: Page) =>
   page
     .locator(".mantine-ScrollArea-viewport")
@@ -2029,8 +2106,13 @@ for (const undo of [true, false])
         entry.failed = true;
       }
     });
-    await open(page);
-    const checkbox = cell(page, 104)
+    const rowIndex = undo ? 104 : 105;
+    // A timeout in the other case can leave its deletion committed.
+    // Check our own target and account for that one row only.
+    const otherIndex = undo ? 105 : 104;
+    expect(await row(page, rowIndex)).toBeTruthy();
+    await open(page, (await row(page, otherIndex)) ? 900 : 899);
+    const checkbox = cell(page, rowIndex)
       .locator("xpath=..")
       .getByRole("checkbox", { name: "Select row", exact: true });
     await expect(checkbox).not.toBeChecked();
@@ -2107,13 +2189,15 @@ for (const undo of [true, false])
     }
     expect(navigationMs).toBeLessThan(5000);
     await page.waitForTimeout(Math.max(0, 4500 - (Date.now() - started)));
-    expect(await row(page, 104)).toBeTruthy();
+    expect(await row(page, rowIndex)).toBeTruthy();
     if (undo)
       await page.getByRole("button", { name: "Undo", exact: true }).click();
     await page.waitForTimeout(Math.max(0, 6500 - (Date.now() - started)));
-    if (undo) expect(await row(page, 104)).toBeTruthy();
+    if (undo) expect(await row(page, rowIndex)).toBeTruthy();
     else
-      await expect.poll(async () => Boolean(await row(page, 104))).toBe(false);
+      await expect
+        .poll(async () => Boolean(await row(page, rowIndex)))
+        .toBe(false);
     const otherRows = await api(
       page.request,
       `/databases/${fixture.otherDatabaseId}/rows?limit=100`,

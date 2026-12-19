@@ -46,7 +46,13 @@ const HistoryItem = memo(function HistoryItem({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={onHoverEnd}
     >
-      <UnstyledButton p="xs" onClick={handleClick} className={classes.history}>
+      <UnstyledButton
+        data-history-version={historyItem.id}
+        aria-pressed={isActive}
+        p="xs"
+        onClick={handleClick}
+        className={classes.history}
+      >
         <Text size="sm">{formattedDate(new Date(historyItem.createdAt))}</Text>
 
         <Group gap={6} wrap="nowrap" mt={4}>

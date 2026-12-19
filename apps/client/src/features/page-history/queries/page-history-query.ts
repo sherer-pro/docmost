@@ -46,6 +46,8 @@ export function usePageHistoryListQuery(
     queryFn: ({ pageParam }) => getPageHistoryList(pageId, pageParam),
     enabled: !!pageId,
     gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
     initialPageParam: undefined,
     getNextPageParam: (lastPage) => lastPage.meta?.nextCursor ?? undefined,
   });
@@ -58,6 +60,8 @@ export function usePageHistoryQuery(
     queryKey: ["page-history", historyId],
     queryFn: () => getPageHistoryById(historyId),
     enabled: !!historyId,
+    retry: false,
+    refetchOnWindowFocus: false,
     staleTime: HISTORY_STALE_TIME,
   });
 }

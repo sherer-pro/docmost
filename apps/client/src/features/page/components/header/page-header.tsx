@@ -1,3 +1,4 @@
+import { useElementSize } from "@mantine/hooks";
 import classes from "./page-header.module.css";
 import PageHeaderMenu from "@/features/page/components/header/page-header-menu.tsx";
 import { Group } from "@mantine/core";
@@ -8,8 +9,9 @@ interface Props {
   canMoveDeleteShare?: boolean;
 }
 export default function PageHeader({ readOnly, canMoveDeleteShare }: Props) {
+  const { ref, width } = useElementSize<HTMLDivElement>();
   return (
-    <div className={classes.header}>
+    <div ref={ref} className={classes.header}>
       <Group
         justify="space-between"
         h="100%"
@@ -29,6 +31,7 @@ export default function PageHeader({ readOnly, canMoveDeleteShare }: Props) {
           data-testid="page-header-actions"
         >
           <PageHeaderMenu
+            compact={width > 0 && width < 640}
             readOnly={readOnly}
             canMoveDeleteShare={canMoveDeleteShare}
           />

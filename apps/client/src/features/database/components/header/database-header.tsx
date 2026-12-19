@@ -1,4 +1,5 @@
 import { Group } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import classes from "@/features/page/components/header/page-header.module.css";
 import DatabaseHeaderMenu from "@/features/database/components/header/database-header-menu.tsx";
 import Breadcrumb from "@/features/page/components/breadcrumbs/breadcrumb.tsx";
@@ -16,8 +17,9 @@ export default function DatabaseHeader({
   spaceSlug,
   readOnly,
 }: DatabaseHeaderProps) {
+  const { ref, width } = useElementSize<HTMLDivElement>();
   return (
-    <div className={classes.header}>
+    <div ref={ref} className={classes.header}>
       <Group
         justify="space-between"
         h="100%"
@@ -40,6 +42,7 @@ export default function DatabaseHeader({
             databaseId={databaseId}
             databasePageId={databasePageId}
             spaceSlug={spaceSlug}
+            compact={width > 0 && width < 640}
             readOnly={readOnly}
           />
         </Group>

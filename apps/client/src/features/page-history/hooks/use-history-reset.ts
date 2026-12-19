@@ -18,7 +18,6 @@ export function useHistoryReset(pageId: string) {
   useEffect(() => {
     setActiveHistoryId("");
     setActiveHistoryPrevId("");
-    // @ts-ignore
     setDiffCounts(null);
   }, [pageId, setActiveHistoryId, setActiveHistoryPrevId, setDiffCounts]);
 }
