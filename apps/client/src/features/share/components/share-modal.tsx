@@ -1,6 +1,8 @@
 import {
   ActionIcon,
   Anchor,
+  Button,
+  Drawer,
   Group,
   Indicator,
   Popover,
@@ -8,6 +10,7 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { IconExternalLink, IconWorld } from "@tabler/icons-react";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -41,10 +44,12 @@ interface ShareModalProps {
    */
   pageId?: string;
   readOnly?: boolean;
+  onManageAccess?: () => void;
 }
 export default function ShareModal({
   pageId: pageIdProp,
   readOnly = false,
+  onManageAccess,
 }: ShareModalProps) {
   const { t } = useTranslation();
   const { pageSlug } = useParams();
@@ -62,7 +67,11 @@ export default function ShareModal({
   const sharingDisabled = workspaceDisabled || spaceDisabled;
   const shareLookupPageId = hasValidSharePageContext ? page.slugId : undefined;
   const pageId = pageIdProp ?? page?.id;
-  const { data: share } = useShareForPageQuery({
+  const {
+    data: share,
+    isFetching,
+    isError,
+  } = useShareForPageQuery({
     pageId: shareLookupPageId,
     queryKeyId: page?.id,
     enabled: hasValidSharePageContext && !sharingDisabled,
@@ -85,48 +94,49 @@ export default function ShareModal({
     pageTitle: page?.title,
   })}`;
 
-  const [isPagePublic, setIsPagePublic] = useState<boolean>(false);
-  useEffect(() => {
-    if (share) {
-      setIsPagePublic(true);
-    } else {
-      setIsPagePublic(false);
-    }
-  }, [share, pageId]);
+  const mobile = useMediaQuery("(max-width: 48em)");
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(false), [pageId, sharingDisabled]);
+  const isPagePublic = Boolean(share);
+  const sharingLocked =
+    readOnly ||
+    !hasValidSharePageContext ||
+    page?.access?.capabilities?.canMoveDeleteShare === false ||
+    isFetching ||
+    isError ||
+    createShareMutation.isPending ||
+    deleteShareMutation.isPending ||
+    updateShareMutation.isPending;
+  const internalLink =
+    hasValidSharePageContext && (page.space?.slug || spaceSlug)
+      ? `${getAppUrl()}${buildPageUrl(page.space?.slug ?? spaceSlug, page.slugId, page.title)}`
+      : null;
 
-  const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.currentTarget.checked;
-
-    if (value) {
-      createShareMutation.mutateAsync({
-        pageId: pageId,
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (event.currentTarget.checked) {
+      createShareMutation.mutate({
+        pageId,
         includeSubPages: true,
         searchIndexing: false,
       });
-      setIsPagePublic(value);
-    } else {
-      if (share && share.id) {
-        deleteShareMutation.mutateAsync(share.id);
-        setIsPagePublic(value);
-      }
+    } else if (share?.id) {
+      deleteShareMutation.mutate(share.id);
     }
   };
 
-  const handleSubPagesChange = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
+  const handleSubPagesChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.currentTarget.checked;
-    updateShareMutation.mutateAsync({
+    updateShareMutation.mutate({
       shareId: share.id,
       includeSubPages: value,
     });
   };
 
-  const handleIndexSearchChange = async (
+  const handleIndexSearchChange = (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const value = event.currentTarget.checked;
-    updateShareMutation.mutateAsync({
+    updateShareMutation.mutate({
       shareId: share.id,
       searchIndexing: value,
     });
@@ -162,116 +172,177 @@ export default function ShareModal({
     return null;
   }
 
-  return (
-    <Popover width={350} position="bottom" withArrow shadow="md">
-      <Popover.Target>
-        <AccessibleActionIcon
-          label={t("Share")}
-          tooltipProps={{ openDelay: 250, withArrow: true }}
-          variant="subtle"
-          color="dark"
-          data-page-header-action="share"
+  const trigger = (
+    <AccessibleActionIcon
+      label={t("Share")}
+      tooltipProps={{ openDelay: 250, withArrow: true }}
+      variant="subtle"
+      color="dark"
+      data-page-header-action="share"
+      aria-expanded={opened}
+      onClick={() => setOpened((previous) => !previous)}
+    >
+      <Indicator color="green" offset={5} disabled={!isPagePublic} withBorder>
+        <IconWorld size={20} stroke={1.5} />
+      </Indicator>
+    </AccessibleActionIcon>
+  );
+  const content = (
+    <>
+      {internalLink && (
+        <TextInput
+          label={t("Internal link")}
+          mb="sm"
+          value={internalLink}
+          readOnly
+          rightSection={<CopyTextButton text={internalLink} />}
+        />
+      )}
+      {onManageAccess && (
+        <Button
+          mb="md"
+          variant="default"
+          fullWidth
+          onClick={() => {
+            setOpened(false);
+            onManageAccess();
+          }}
         >
-          <Indicator
-            color="green"
-            offset={5}
-            disabled={!isPagePublic}
-            withBorder
+          {t("Manage access")}
+        </Button>
+      )}
+      {isDescendantShared ? (
+        <>
+          <Text size="sm">{t("Inherits public sharing from")}</Text>
+          <Anchor
+            size="sm"
+            underline="never"
+            style={{
+              cursor: "pointer",
+              color: "var(--mantine-color-text)",
+            }}
+            component={Link}
+            to={buildPageUrl(
+              page?.space?.slug ?? spaceSlug,
+              share.sharedPage.slugId,
+              share.sharedPage.title,
+            )}
           >
-            <IconWorld size={20} stroke={1.5} />
-          </Indicator>
-        </AccessibleActionIcon>
-      </Popover.Target>
-      <Popover.Dropdown style={{ userSelect: "none" }}>
-        {isDescendantShared ? (
-          <>
-            <Text size="sm">{t("Inherits public sharing from")}</Text>
-            <Anchor
-              size="sm"
-              underline="never"
-              style={{
-                cursor: "pointer",
-                color: "var(--mantine-color-text)",
-              }}
-              component={Link}
-              to={buildPageUrl(
-                page?.space?.slug ?? spaceSlug,
-                share.sharedPage.slugId,
-                share.sharedPage.title,
-              )}
-            >
-              <Group gap="4" wrap="nowrap" my="sm">
-                {getPageIcon(share.sharedPage.icon)}
-                <div className={classes.shareLinkText}>
-                  <Text fz="sm" fw={500} lineClamp={1}>
-                    {share.sharedPage.title || t("untitled")}
-                  </Text>
-                </div>
-              </Group>
-            </Anchor>
-
-            {shareLink}
-          </>
-        ) : (
-          <>
-            <Group justify="space-between" wrap="nowrap" gap="xl">
-              <div>
-                <Text size="sm">
-                  {isPagePublic ? t("Shared to web") : t("Share to web")}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {isPagePublic
-                    ? t("Anyone with the link can view this page")
-                    : t("Make this page publicly accessible")}
+            <Group gap="4" wrap="nowrap" my="sm">
+              {getPageIcon(share.sharedPage.icon)}
+              <div className={classes.shareLinkText}>
+                <Text fz="sm" fw={500} lineClamp={1}>
+                  {share.sharedPage.title || t("untitled")}
                 </Text>
               </div>
-              <Switch
-                aria-label={t("Share page to web")}
-                onChange={handleChange}
-                checked={isPagePublic}
-                disabled={readOnly}
-                size="xs"
-              />
             </Group>
+          </Anchor>
 
-            {pageIsShared && (
-              <>
-                {shareLink}
-                <Group justify="space-between" wrap="nowrap" gap="xl">
-                  <div>
-                    <Text size="sm">{t("Include sub-pages")}</Text>
-                    <Text size="xs" c="dimmed">
-                      {t("Make sub-pages public too")}
-                    </Text>
-                  </div>
+          {shareLink}
+        </>
+      ) : (
+        <>
+          <Group justify="space-between" wrap="nowrap" gap="xl">
+            <div>
+              <Text size="sm">
+                {isPagePublic ? t("Shared to web") : t("Share to web")}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {isPagePublic
+                  ? t("Anyone with the link can view this page")
+                  : t("Make this page publicly accessible")}
+              </Text>
+            </div>
+            <Switch
+              aria-label={t("Share page to web")}
+              onChange={handleChange}
+              checked={isPagePublic}
+              disabled={sharingLocked}
+              size={mobile ? "md" : "xs"}
+            />
+          </Group>
 
-                  <Switch
-                    aria-label={t("Include sub-pages")}
-                    onChange={handleSubPagesChange}
-                    checked={share.includeSubPages}
-                    size="xs"
-                    disabled={readOnly}
-                  />
-                </Group>
-                <Group justify="space-between" wrap="nowrap" gap="xl" mt="sm">
-                  <div>
-                    <Text size="sm">{t("Search engine indexing")}</Text>
-                    <Text size="xs" c="dimmed">
-                      {t("Allow search engines to index page")}
-                    </Text>
-                  </div>
-                  <Switch
-                    aria-label={t("Search engine indexing")}
-                    onChange={handleIndexSearchChange}
-                    checked={share.searchIndexing}
-                    size="xs"
-                    disabled={readOnly}
-                  />
-                </Group>
-              </>
-            )}
-          </>
-        )}
+          {pageIsShared && (
+            <>
+              {shareLink}
+              <Group justify="space-between" wrap="nowrap" gap="xl">
+                <div>
+                  <Text size="sm">{t("Include sub-pages")}</Text>
+                  <Text size="xs" c="dimmed">
+                    {t("Make sub-pages public too")}
+                  </Text>
+                </div>
+
+                <Switch
+                  aria-label={t("Include sub-pages")}
+                  onChange={handleSubPagesChange}
+                  checked={share.includeSubPages}
+                  size={mobile ? "md" : "xs"}
+                  disabled={sharingLocked}
+                />
+              </Group>
+              <Group justify="space-between" wrap="nowrap" gap="xl" mt="sm">
+                <div>
+                  <Text size="sm">{t("Search engine indexing")}</Text>
+                  <Text size="xs" c="dimmed">
+                    {t("Allow search engines to index page")}
+                  </Text>
+                </div>
+                <Switch
+                  aria-label={t("Search engine indexing")}
+                  onChange={handleIndexSearchChange}
+                  checked={share.searchIndexing}
+                  size={mobile ? "md" : "xs"}
+                  disabled={sharingLocked}
+                />
+              </Group>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+
+  if (mobile) {
+    return (
+      <>
+        {trigger}
+        <Drawer
+          opened={opened}
+          onClose={() => setOpened(false)}
+          position="bottom"
+          size="auto"
+          title={t("Share")}
+          closeButtonProps={{ "aria-label": t("Close"), size: 44 }}
+          styles={{
+            content: { maxHeight: "92dvh" },
+            body: { paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" },
+          }}
+        >
+          {content}
+        </Drawer>
+      </>
+    );
+  }
+
+  return (
+    <Popover
+      opened={opened}
+      onChange={setOpened}
+      width="min(350px, calc(100vw - 16px))"
+      position="bottom"
+      withArrow
+      shadow="md"
+    >
+      <Popover.Target>{trigger}</Popover.Target>
+      <Popover.Dropdown
+        style={{
+          userSelect: "none",
+          maxHeight: "calc(100dvh - 100px)",
+          overflowY: "auto",
+        }}
+      >
+        {content}
       </Popover.Dropdown>
     </Popover>
   );

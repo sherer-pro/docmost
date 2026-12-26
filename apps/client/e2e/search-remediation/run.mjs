@@ -305,7 +305,25 @@ async function record(name, test) {
   }
 }
 
+async function expandFilters(dialog) {
+  const toggle = dialog.locator("[data-search-filters-toggle]");
+  if (await toggle.isVisible()) {
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      await toggle.evaluate((button) => {
+        const body = document.getElementById(
+          button.getAttribute("aria-controls"),
+        );
+        return body && body.scrollWidth <= body.clientWidth + 1;
+      }),
+    ).toBe(true);
+  }
+}
+
 async function documents(dialog, page) {
+  await expandFilters(dialog);
   await dialog.getByRole("button", { name: "Type: All", exact: true }).click();
   await page.getByRole("menuitem", { name: "Documents", exact: true }).click();
   const authorInput = dialog.getByRole("textbox", {
@@ -525,6 +543,7 @@ try {
         });
         await showAll.first().focus();
         await page.keyboard.press("Enter");
+        await expandFilters(dialog);
         const authorInput = dialog.getByRole("textbox", {
           name: "Author",
           exact: true,

@@ -9,6 +9,7 @@ import {
 import {
   IconArrowDown,
   IconBook2,
+  IconChevronDown,
   IconChevronsDown,
   IconChevronsUp,
   IconDots,
@@ -24,7 +25,8 @@ import {
 } from "@tabler/icons-react";
 import classes from "./space-sidebar.module.css";
 import React, { useRef, useState } from "react";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
+import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { treeApiAtom } from "@/features/page/tree/atoms/tree-api-atom.ts";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
@@ -53,7 +55,8 @@ import { useCreateDatabaseMutation } from "@/features/database/queries/database-
 import { notifications } from "@mantine/notifications";
 import { queryClient } from "@/lib/query-client.ts";
 import { getPageById } from "@/features/page/services/page-service.ts";
-import { buildDatabaseUrl } from "@/features/page/page.utils.ts";
+import { invalidateOnCreatePage } from "@/features/page/queries/page-query";
+import { buildDatabaseUrl, buildPageUrl } from "@/features/page/page.utils.ts";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { buildPageEditModeByPageId } from "@/features/user/utils/page-edit-mode.ts";
@@ -74,7 +77,13 @@ import CustomLinkFormModal, {
 import type { ISpaceCustomLink } from "@/features/space/types/space.types.ts";
 import { usePageTemplateCapabilitiesQuery } from "@/features/page-template/queries/page-template-query";
 
-const PAGE_TREE_ACTION_SIZE = 24;
+const TemplateUseModal = React.lazy(async () => ({
+  default: (
+    await import("@/features/page-template/components/page-template-picker")
+  ).TemplateUseModal,
+}));
+
+const PAGE_TREE_ACTION_SIZE = 32;
 const PAGE_TREE_ACTION_ICON_SIZE = 16;
 
 const INITIAL_TREE_BULK_STATE: SpaceTreeBulkState = {
@@ -101,6 +110,8 @@ export function SpaceSidebar() {
   const [treeData, setTreeData] = useAtom(treeDataAtom);
   const emit = useQueryEmit();
   const navigate = useNavigate();
+  const setMobileSidebar = useSetAtom(mobileSidebarAtom);
+  const [templateSpaceId, setTemplateSpaceId] = useState<string | null>(null);
   const { mutate: updateSpace, isPending: isUpdatingCustomLinks } =
     useUpdateSpaceMutation();
 
@@ -129,6 +140,9 @@ export function SpaceSidebar() {
       templateCapabilities.manageTemplate ||
       templateCapabilities.useRegular ||
       templateCapabilities.useSynced);
+  const canUseTemplate =
+    showTemplateCatalog &&
+    (templateCapabilities.useRegular || templateCapabilities.useSynced);
 
   if (!space) {
     return <></>;
@@ -256,6 +270,7 @@ export function SpaceSidebar() {
         }, 50);
       }
 
+      setMobileSidebar(false);
       navigate(
         buildDatabaseUrl(spaceSlug, databasePage.slugId, databasePage.title),
       );
@@ -269,6 +284,23 @@ export function SpaceSidebar() {
 
   return (
     <>
+      {canManageSpacePages &&
+        canUseTemplate &&
+        templateSpaceId === space.id && (
+          <React.Suspense fallback={null}>
+            <TemplateUseModal
+              opened
+              spaceId={space.id}
+              onClose={() => setTemplateSpaceId(null)}
+              onCreated={(page) => {
+                invalidateOnCreatePage(page);
+                setTemplateSpaceId(null);
+                setMobileSidebar(false);
+                navigate(buildPageUrl(space.slug, page.slugId, page.title));
+              }}
+            />
+          </React.Suspense>
+        )}
       <div className={classes.navbar}>
         <div
           className={classes.section}
@@ -426,9 +458,8 @@ export function SpaceSidebar() {
               {t("Pages")}
             </Text>
 
-            <Group gap="xs">
+            <Group gap={4} wrap="nowrap">
               <AccessibleActionIcon
-                className={classes.pagesHeaderAction}
                 variant="default"
                 size={PAGE_TREE_ACTION_SIZE}
                 minTargetSize={PAGE_TREE_ACTION_SIZE}
@@ -467,22 +498,6 @@ export function SpaceSidebar() {
 
               {canManageSpacePages && (
                 <>
-                  <Tooltip
-                    label={t("Create database")}
-                    withArrow
-                    position="right"
-                  >
-                    <ActionIcon
-                      variant="default"
-                      size={PAGE_TREE_ACTION_SIZE}
-                      onClick={handleCreateDatabase}
-                      disabled={createDatabaseMutation.isPending}
-                      aria-label={t("Create database")}
-                    >
-                      <IconHexagonPlus size={PAGE_TREE_ACTION_ICON_SIZE} />
-                    </ActionIcon>
-                  </Tooltip>
-
                   <Tooltip label={t("Create page")} withArrow position="right">
                     <ActionIcon
                       variant="default"
@@ -495,6 +510,44 @@ export function SpaceSidebar() {
                       />
                     </ActionIcon>
                   </Tooltip>
+                  <Menu
+                    position="bottom-end"
+                    width="min(300px, calc(100vw - 16px))"
+                    shadow="md"
+                  >
+                    <Menu.Target>
+                      <AccessibleActionIcon
+                        variant="default"
+                        size={PAGE_TREE_ACTION_SIZE}
+                        label={t("Create")}
+                      >
+                        <IconChevronDown size={PAGE_TREE_ACTION_ICON_SIZE} />
+                      </AccessibleActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<IconSquareRoundedPlus size={18} />}
+                        onClick={handleCreatePage}
+                      >
+                        {t("Create page")}
+                      </Menu.Item>
+                      {canUseTemplate && (
+                        <Menu.Item
+                          leftSection={<IconTemplate size={18} />}
+                          onClick={() => setTemplateSpaceId(space.id)}
+                        >
+                          {t("Create page from template")}
+                        </Menu.Item>
+                      )}
+                      <Menu.Item
+                        leftSection={<IconHexagonPlus size={18} />}
+                        disabled={createDatabaseMutation.isPending}
+                        onClick={handleCreateDatabase}
+                      >
+                        {t("Create database")}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
                 </>
               )}
             </Group>

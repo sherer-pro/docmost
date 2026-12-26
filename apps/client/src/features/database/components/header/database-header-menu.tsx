@@ -38,6 +38,7 @@ import {
   ActivePageUsers,
   ConnectionWarning,
 } from "@/features/page/components/header/page-header-menu.tsx";
+import documentMenuClasses from "@/features/page/components/header/page-header-menu.module.css";
 import ShareModal from "@/features/share/components/share-modal.tsx";
 import { PageStateSegmentedControl } from "@/features/user/components/page-state-pref.tsx";
 import { useClipboard } from "@/hooks/use-clipboard";
@@ -496,6 +497,7 @@ export default function DatabaseHeaderMenu({
         <ShareModal
           pageId={resolvedDatabasePageId}
           readOnly={Boolean(readOnly)}
+          onManageAccess={canOpenAccessModal ? openAccessModal : undefined}
         />
       )}
 
@@ -519,9 +521,8 @@ export default function DatabaseHeaderMenu({
         {...menuHandoff.menuProps}
         shadow="xl"
         position="bottom-end"
-        offset={20}
-        width={230}
-        withArrow
+        offset={8}
+        width={isMobileViewport ? "min(23rem, calc(100vw - 16px))" : 264}
         arrowPosition="center"
       >
         <Menu.Target>
@@ -536,7 +537,7 @@ export default function DatabaseHeaderMenu({
           </AccessibleActionIcon>
         </Menu.Target>
 
-        <Menu.Dropdown>
+        <Menu.Dropdown className={documentMenuClasses.documentMenu}>
           {isMobileViewport && hasDatabasePage && (
             <>
               {!readOnly &&

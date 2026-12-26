@@ -66,10 +66,28 @@
         background-color: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-6));
     }
 
-      &:hover .actions {
-       visibility: visible;
+    &:hover .actions,
+    &:focus-within .actions,
+    .row:focus & .actions {
+        visibility: visible;
     }
 
+    @media (max-width: 48em), (pointer: coarse) {
+        width: 100%;
+
+        .actions {
+            position: static;
+            visibility: visible;
+            display: flex;
+            align-items: center;
+            background: transparent;
+        }
+
+        .actions button {
+            width: 44px;
+            height: 44px;
+        }
+    }
 }
 
 .node:global(.willReceiveDrop) {
@@ -122,6 +140,7 @@
 }
 
 .text {
+    min-width: 0;
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;

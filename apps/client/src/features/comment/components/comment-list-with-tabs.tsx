@@ -23,6 +23,10 @@ import { COMMENT_LIMIT } from "@/features/comment/comment.constants";
 import { CommentThreadList } from "./comment-thread-list";
 import { shouldRevealResolvedComments } from "../utils/comment-collapse";
 
+const LoadedPageCommentSection = React.lazy(async () => ({
+  default: (await import("./page-comment-section")).LoadedPageCommentSection,
+}));
+
 function CommentListWithTabs() {
   const { t } = useTranslation();
   const { databasePageId, pageByRoute } = useDatabasePageContext();
@@ -138,13 +142,25 @@ function CommentListWithTabs() {
   const totalComments = activeComments.length + resolvedComments.length;
 
   if (totalComments === 0) {
-    return <>{t("No comments yet.")}</>;
+    return (
+      <ScrollArea style={{ flex: "1 1 auto", minHeight: 0 }} scrollbarSize={5}>
+        <React.Suspense fallback={<Text size="sm">{t("Loading...")}</Text>}>
+          <LoadedPageCommentSection
+            key={commentsPageId}
+            pageId={commentsPageId}
+            readOnly={!canWrite}
+            inPanel
+          />
+        </React.Suspense>
+      </ScrollArea>
+    );
   }
 
   return (
     <div
       style={{
-        height: "85vh",
+        height: "100%",
+        minHeight: 0,
         display: "flex",
         flexDirection: "column",
       }}
@@ -155,7 +171,11 @@ function CommentListWithTabs() {
         </Text>
       </Group>
 
-      <ScrollArea style={{ flex: "1 1 auto" }} scrollbarSize={5} type="scroll">
+      <ScrollArea
+        style={{ flex: "1 1 auto", minHeight: 0 }}
+        scrollbarSize={5}
+        type="scroll"
+      >
         <div style={{ paddingBottom: "200px" }}>
           {activeComments.length === 0 ? (
             <Text size="sm" c="dimmed" py="md">

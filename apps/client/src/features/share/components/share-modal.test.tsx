@@ -122,6 +122,7 @@ vi.mock("@mantine/core", () => {
     Anchor: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
     Group: Container,
     Indicator: Container,
+    Button: Container,
     Popover,
     Switch: ({
       checked,

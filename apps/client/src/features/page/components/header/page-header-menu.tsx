@@ -113,6 +113,14 @@ export default function PageHeaderMenu({
   const canMoveDeleteSharePage =
     pageCapabilities?.canMoveDeleteShare ?? canMoveDeleteShare ?? !readOnly;
   const isReadOnly = !canWritePage;
+  const [
+    accessModalOpened,
+    { open: openAccessModal, close: closeAccessModal },
+  ] = useDisclosure(false);
+  const canOpenAccessModal = canOpenPageAccessModal({
+    pageId: page?.id,
+    canManageAccess: page?.access?.capabilities?.canManageAccess,
+  });
 
   useHotkeys([
     [
@@ -193,7 +201,10 @@ export default function PageHeaderMenu({
 
       {!isMobileViewport && <PageFavoriteAction readOnly={isReadOnly} />}
 
-      <ShareModal readOnly={!canMoveDeleteSharePage} />
+      <ShareModal
+        readOnly={!canMoveDeleteSharePage}
+        onManageAccess={canOpenAccessModal ? openAccessModal : undefined}
+      />
 
       {!isMobileViewport && page?.id && (
         <Tooltip label={t("Page details")} openDelay={250} withArrow>
@@ -216,7 +227,15 @@ export default function PageHeaderMenu({
         canMoveDeleteShare={canMoveDeleteSharePage}
         mobile={isMobileViewport}
         handoff={menuHandoff}
+        onOpenAccess={canOpenAccessModal ? openAccessModal : undefined}
       />
+      {page?.id && (
+        <PageAccessModal
+          pageId={page.id}
+          open={accessModalOpened}
+          onClose={closeAccessModal}
+        />
+      )}
 
       {page?.id && (
         <PageDetailsModal
@@ -287,6 +306,7 @@ interface PageActionMenuProps {
   canMoveDeleteShare?: boolean;
   mobile?: boolean;
   handoff: MenuModalHandoff<"details" | "export">;
+  onOpenAccess?: () => void;
 }
 const PresentationModal = React.lazy(
   () => import("@/features/editor/components/presentation/presentation-modal"),
@@ -297,6 +317,7 @@ function PageActionMenu({
   canMoveDeleteShare,
   mobile = false,
   handoff,
+  onOpenAccess,
 }: PageActionMenuProps) {
   const { t } = useTranslation();
   const [, setHistoryModalOpen] = useAtom(historyAtoms);
@@ -324,10 +345,6 @@ function PageActionMenu({
     copyPageModalOpened,
     { open: openCopyPageModal, close: closeCopySpaceModal },
   ] = useDisclosure(false);
-  const [
-    accessModalOpened,
-    { open: openAccessModal, close: closeAccessModal },
-  ] = useDisclosure(false);
   const [pageEditor] = useAtom(pageEditorAtom);
   const [presentation, setPresentation] = useState<{
     content: any;
@@ -336,10 +353,6 @@ function PageActionMenu({
   } | null>(null);
   const [user] = useAtom(userAtom);
   const isWorkspaceAdmin = user?.role === "owner" || user?.role === "admin";
-  const canOpenAccessModal = canOpenPageAccessModal({
-    pageId: page?.id,
-    canManageAccess: page?.access?.capabilities?.canManageAccess,
-  });
   const canMoveDeleteSharePage =
     page?.access?.capabilities?.canMoveDeleteShare ??
     canMoveDeleteShare ??
@@ -537,6 +550,7 @@ function PageActionMenu({
     if (!page?.id || !spaceSlug) return;
     navigate(
       `/s/${spaceSlug}/templates?sourcePageId=${encodeURIComponent(page.id)}`,
+      { state: { templateSourcePageId: page.id } },
     );
   };
 
@@ -592,9 +606,8 @@ function PageActionMenu({
         {...handoff.menuProps}
         shadow="xl"
         position="bottom-end"
-        offset={20}
-        width={230}
-        withArrow
+        offset={8}
+        width={mobile ? "min(23rem, calc(100vw - 16px))" : 264}
         arrowPosition="center"
       >
         <Menu.Target>
@@ -609,7 +622,7 @@ function PageActionMenu({
           </AccessibleActionIcon>
         </Menu.Target>
 
-        <Menu.Dropdown>
+        <Menu.Dropdown className={classes.documentMenu}>
           {mobile && page?.id && (
             <>
               <PageFavoriteAction
@@ -623,9 +636,32 @@ function PageActionMenu({
               >
                 {t("Page details")}
               </Menu.Item>
-              <Menu.Divider />
             </>
           )}
+
+          {!page?.databaseId &&
+            (canCreateTemplateFromPage || canCreateChildFromTemplate) && (
+              <>
+                <Menu.Divider />
+                {canCreateTemplateFromPage && (
+                  <Menu.Item
+                    leftSection={<IconTemplate size={16} />}
+                    onClick={handleCreateTemplateFromPage}
+                  >
+                    {t("Create template from this page")}
+                  </Menu.Item>
+                )}
+                {canCreateChildFromTemplate && (
+                  <Menu.Item
+                    leftSection={<IconTemplate size={16} />}
+                    onClick={handleCreateFromTemplate}
+                  >
+                    {t("Create child from template")}
+                  </Menu.Item>
+                )}
+                <Menu.Divider />
+              </>
+            )}
 
           {page?.id && !page.databaseId && (
             <Menu.Item
@@ -655,7 +691,7 @@ function PageActionMenu({
             onOpenExport={
               canExportPage ? () => handoff.openModal("export") : undefined
             }
-            onOpenAccess={canOpenAccessModal ? openAccessModal : undefined}
+            onOpenAccess={onOpenAccess}
             onPrint={handlePrint}
             pageId={page?.id}
             fullPageWidth={fullPageWidth}
@@ -693,29 +729,6 @@ function PageActionMenu({
                       {t("Convert to database")}
                     </Menu.Item>
                   </>
-                )}
-              </>
-            )}
-
-          {!page?.databaseId &&
-            (canCreateTemplateFromPage || canCreateChildFromTemplate) && (
-              <>
-                <Menu.Divider />
-                {canCreateTemplateFromPage && (
-                  <Menu.Item
-                    leftSection={<IconTemplate size={16} />}
-                    onClick={handleCreateTemplateFromPage}
-                  >
-                    {t("Create template from this page")}
-                  </Menu.Item>
-                )}
-                {canCreateChildFromTemplate && (
-                  <Menu.Item
-                    leftSection={<IconTemplate size={16} />}
-                    onClick={handleCreateFromTemplate}
-                  >
-                    {t("Create child from template")}
-                  </Menu.Item>
                 )}
               </>
             )}
@@ -811,14 +824,6 @@ function PageActionMenu({
         onClose={closeCopySpaceModal}
         open={copyPageModalOpened}
       />
-
-      {page?.id && (
-        <PageAccessModal
-          pageId={page.id}
-          open={accessModalOpened}
-          onClose={closeAccessModal}
-        />
-      )}
     </>
   );
 }

@@ -137,6 +137,7 @@ async function fixture(
   height = 850,
   theme = "light",
   reader = false,
+  sharing = false,
 ) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -197,7 +198,9 @@ async function fixture(
       return;
     }
     let data;
-    if (/\/pages\/[^/]+\/attachments$/.test(url.pathname)) {
+    if (url.pathname.includes("/shares")) {
+      data = null;
+    } else if (/\/pages\/[^/]+\/attachments$/.test(url.pathname)) {
       const matching = files.filter((file) =>
         file.fileName.includes(url.searchParams.get("query") ?? ""),
       );
@@ -234,7 +237,7 @@ async function fixture(
   });
   try {
     await page.goto(
-      `http://127.0.0.1:5209/e2e/header-panels/fixture.html?kind=${kind}&theme=${theme}${reader ? "&reader=1" : ""}`,
+      `http://127.0.0.1:5209/e2e/header-panels/fixture.html?kind=${kind}&theme=${theme}${reader ? "&reader=1" : ""}${sharing ? "&share=1" : ""}`,
     );
     diagnostic.navigationMs = Math.round(performance.now() - navigationStarted);
   } catch (error) {
@@ -302,6 +305,56 @@ try {
     await context.close();
   }
   for (const kind of setupOnly ? [] : ["page", "database"]) {
+    if (["all", "details"].includes(scope)) {
+      await record(`${kind} compact menu and sharing`, async () => {
+        const { page, context, errors } = await fixture(
+          kind,
+          320,
+          568,
+          "dark",
+          false,
+          true,
+        );
+        const trigger = page.locator('[data-page-header-action="menu"]');
+        await trigger.click();
+        const menu = page.getByRole("menu");
+        const last = menu.getByRole("menuitem").last();
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ ratio: 0.98 });
+        expect(
+          await menu.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            return (
+              rect.x >= 0 &&
+              rect.right <= innerWidth &&
+              rect.bottom <= innerHeight &&
+              node.scrollWidth <= node.clientWidth + 1
+            );
+          }),
+        ).toBe(true);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-page-header-action="share"]').click();
+        const panel = page.getByRole("dialog", { name: "Share" });
+        await expect(panel.getByLabel("Internal link")).toBeVisible();
+        await expect(
+          panel.getByRole("switch", { name: "Share page to web" }),
+        ).toBeDisabled();
+        await expect(panel).toBeInViewport({ ratio: 0.98 });
+        expect(
+          await panel.evaluate(
+            (node) => node.scrollWidth <= node.clientWidth + 1,
+          ),
+        ).toBe(true);
+        await page.screenshot({
+          path: path.join(output, `${kind}-share-320.png`),
+          animations: "disabled",
+        });
+        await panel.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(panel).toBeHidden();
+        assert.deepEqual(errors, []);
+        await context.close();
+      });
+    }
     for (const width of ["all", "export"].includes(scope) ? [390, 1440] : []) {
       for (const input of ["mouse", "keyboard"]) {
         await record(`${kind} export ${width} ${input}`, async () => {

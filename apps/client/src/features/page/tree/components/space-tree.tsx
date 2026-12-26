@@ -50,9 +50,7 @@ import {
   IconTrash,
   IconUsersGroup,
 } from "@tabler/icons-react";
-import {
-  treeDataAtom,
-} from "@/features/page/tree/atoms/tree-data-atom.ts";
+import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import clsx from "clsx";
 import EmojiPicker from "@/components/ui/emoji-picker.tsx";
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
@@ -83,7 +81,12 @@ import {
 } from "@/features/page/services/page-service.ts";
 import { IPage } from "@/features/page/types/page.types.ts";
 import { queryClient } from "@/lib/query-client.ts";
-import { useDisclosure, useElementSize, useMergedRef } from "@mantine/hooks";
+import {
+  useDisclosure,
+  useElementSize,
+  useMediaQuery,
+  useMergedRef,
+} from "@mantine/hooks";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { dfs } from "react-arborist/dist/module/utils";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
@@ -155,7 +158,7 @@ interface PendingBulkOpen {
   hasFailures: boolean;
 }
 
-const TREE_ACTION_SIZE = 24;
+const TREE_ACTION_SIZE = 32;
 const TREE_ACTION_ICON_SIZE = 16;
 
 function SpaceTreeComponent(
@@ -201,6 +204,9 @@ function SpaceTreeComponent(
   const rootElement = useRef<HTMLDivElement>();
   const [isRootReady, setIsRootReady] = useState(false);
   const { ref: sizeRef, width, height } = useElementSize();
+  const rowHeight = useMediaQuery("(max-width: 48em), (pointer: coarse)")
+    ? 46
+    : 34;
   const mergedRef = useMergedRef((element) => {
     rootElement.current = element;
     if (element && !isRootReady) {
@@ -345,9 +351,7 @@ function SpaceTreeComponent(
       const ancestorChildren = await Promise.all(
         ancestors
           .filter((ancestor: IPage) => ancestor.id !== activeTreeNodeId)
-          .map((ancestor: IPage) =>
-            loadBranch(ancestor.id),
-          ),
+          .map((ancestor: IPage) => loadBranch(ancestor.id)),
       );
 
       if (isCancelled || spaceIdRef.current !== spaceId) {
@@ -683,7 +687,7 @@ function SpaceTreeComponent(
           height={Math.max(
             0,
             height -
-              (isError || hasNextPage ? 30 : 0) -
+              (isError || hasNextPage ? rowHeight : 0) -
               (failedIds.length ? 32 : 0),
           )}
           onScroll={({ scrollOffset, scrollDirection }) => {
@@ -691,7 +695,7 @@ function SpaceTreeComponent(
             if (
               scrollDirection === "forward" &&
               scrollOffset > 0 &&
-              scrollOffset + height >= (count - 5) * 30
+              scrollOffset + height >= (count - 5) * rowHeight
             )
               loadMore();
           }}
@@ -702,7 +706,7 @@ function SpaceTreeComponent(
           className={classes.tree}
           rowClassName={classes.row}
           renderRow={AccessibleTreeRow}
-          rowHeight={30}
+          rowHeight={rowHeight}
           overscanCount={10}
           dndRootElement={rootElement.current}
           dndManager={dndManager}
@@ -767,7 +771,7 @@ function SpaceTreeComponent(
         <Button
           fullWidth
           size="compact-xs"
-          h={30}
+          h={rowHeight}
           variant="subtle"
           loading={isFetching}
           disabled={isBulkBusy}

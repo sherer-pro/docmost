@@ -30,11 +30,13 @@ import { useLazyCommentTrigger } from "../hooks/use-lazy-comment-trigger";
 interface PageCommentSectionProps {
   pageId: string;
   readOnly?: boolean;
+  inPanel?: boolean;
 }
 
-function LoadedPageCommentSection({
+export function LoadedPageCommentSection({
   pageId,
   readOnly,
+  inPanel = false,
 }: PageCommentSectionProps) {
   const { t } = useTranslation();
   const emit = useQueryEmit();
@@ -163,10 +165,12 @@ function LoadedPageCommentSection({
   }
 
   return (
-    <div className={classes.container}>
-      <Text size="md" fw={600} my="md">
-        {t("Comments")}
-      </Text>
+    <div className={inPanel ? undefined : classes.container}>
+      {!inPanel && (
+        <Text size="md" fw={600} my="md">
+          {t("Comments")}
+        </Text>
+      )}
 
       {canWrite && (
         <Paper

@@ -55,7 +55,7 @@ const space = {
     role: reader ? "reader" : "admin",
     permissions: [{ action: reader ? "read" : "manage", subject: "page" }],
   },
-  settings: { sharing: { disabled: true } },
+  settings: { sharing: { disabled: !params.has("share") } },
 };
 store.set(currentUserAtom, {
   user: {
@@ -82,8 +82,7 @@ for (const index of [1, 2]) {
     spaceId: space.id,
     space,
     title: `Synthetic page ${index}`,
-    parentPageId:
-      reader && kind === "database" ? "synthetic-parent" : null,
+    parentPageId: reader && kind === "database" ? "synthetic-parent" : null,
     creator: { name: "Synthetic creator" },
     lastUpdatedBy: { name: "Synthetic editor" },
     createdAt: "2026-10-01T10:00:00Z",

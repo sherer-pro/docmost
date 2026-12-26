@@ -3,6 +3,39 @@
   max-width: 100%;
 }
 
+.filtersToggle {
+  display: none;
+}
+
+@media (max-width: 48em) {
+  .filtersToggle {
+    display: inline-flex;
+    min-height: 44px;
+  }
+
+  .filtersBody {
+    max-height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .filtersBody[data-open="false"] {
+    display: none;
+  }
+
+  .filtersBody .filterChips {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 4px;
+  }
+
+  .filterChips .filterButton {
+    height: 44px;
+    max-width: 100%;
+    padding-inline: 8px;
+  }
+}
+
 .filterChips {
   display: flex;
   gap: 8px;
