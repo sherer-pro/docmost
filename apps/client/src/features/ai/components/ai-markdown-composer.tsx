@@ -1,6 +1,6 @@
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   composerHtmlToMarkdown,
   isSupportedMarkdownPaste,
@@ -24,7 +24,7 @@ export function AiMarkdownComposer({
 }: {
   value: string;
   onChange: (value: string) => void;
-  onSubmit: () => void;
+  onSubmit: (markdown: string) => void;
   onKeyDown?: (event: KeyboardEvent) => boolean;
   onEditorChange?: (editor: Editor | null) => void;
   ariaLabel: string;
@@ -35,17 +35,11 @@ export function AiMarkdownComposer({
   const onKeyDownRef = useRef(onKeyDown);
   const lastValueRef = useRef(value);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onChangeRef.current = onChange;
-  }, [onChange]);
-
-  useEffect(() => {
     onSubmitRef.current = onSubmit;
-  }, [onSubmit]);
-
-  useEffect(() => {
     onKeyDownRef.current = onKeyDown;
-  }, [onKeyDown]);
+  }, [onChange, onSubmit, onKeyDown]);
 
   const editor = useEditor({
     extensions: createAiMarkdownComposerExtensions(placeholder),
@@ -73,7 +67,7 @@ export function AiMarkdownComposer({
 
         if (shouldSubmitAiComposer(event)) {
           event.preventDefault();
-          onSubmitRef.current();
+          onSubmitRef.current(lastValueRef.current);
           return true;
         }
 
@@ -87,7 +81,7 @@ export function AiMarkdownComposer({
     },
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor || value === lastValueRef.current) {
       return;
     }

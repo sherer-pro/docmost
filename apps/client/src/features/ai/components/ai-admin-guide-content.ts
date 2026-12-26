@@ -120,6 +120,7 @@ export const AI_ADMIN_GUIDE_SCENARIOS: readonly AiAdminGuideScenario[] = [
       "step15",
       "step16",
       "step17",
+      "step18",
     ],
     profileIconCount: AI_ASSISTANT_PROFILE_ICONS.length,
   },

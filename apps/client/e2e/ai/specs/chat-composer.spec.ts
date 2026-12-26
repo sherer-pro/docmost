@@ -24,6 +24,15 @@ test("chat lifecycle, Markdown composer, shortcuts, draft and quick commands", a
   const composer = messageComposer(page);
   await composer.fill("**bold**\n\n- item");
   await page.reload();
+  const draftSurvived = await page.evaluate((pageId) => {
+    return Object.keys(sessionStorage).some((key) => {
+      if (!key.startsWith("docmost:ai-draft:") || !key.endsWith(`:${pageId}`)) {
+        return false;
+      }
+      return JSON.parse(sessionStorage.getItem(key)!).text.includes("bold");
+    });
+  }, state.pageId);
+  expect(draftSurvived).toBe(true);
   await openAssistant(page, state);
   await expect(composer).toContainText("bold");
   await composer.press("Shift+Enter");

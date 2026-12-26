@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 58 -->
+<!-- ai-admin-guide-contract-version: 59 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -180,7 +180,10 @@ call.
 
 1. Opening the panel or choosing **New chat** creates only a local draft. The
    draft text, mode flags, and `assistantProfileId` are stored in `sessionStorage`, scoped by
-   workspace, user, and page. An empty draft never creates a database row.
+   workspace, user, and page. The composer saves local text on each edit so
+   reloading the same tab immediately retains the last input. Enter submits the
+   latest editor text even before React renders it. An empty draft never creates
+   a database row.
 2. The first meaningful action (send, private-file upload, or context change)
    creates exactly one private conversation bound to the `pageId`, using the
    current `agentMode`, `useSpaceSearch`, and selected assistant profile. The

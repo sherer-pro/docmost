@@ -456,8 +456,9 @@ export function AiPanel() {
       skipLocalDraftWriteFor.current = null;
       return;
     }
+    // An options change must not overwrite a newer editor transaction.
     writeAiLocalDraft(sessionStorage, localDraftKey, {
-      text: draft,
+      text: readAiLocalDraft(sessionStorage, localDraftKey)?.text ?? "",
       useSpaceSearch,
       agentMode,
       assistantProfileId,
@@ -465,9 +466,9 @@ export function AiPanel() {
   }, [
     agentMode,
     assistantProfileId,
-    draft,
     isLocalDraft,
     localDraftKey,
+    profilesQuery.isLoading,
     useSpaceSearch,
   ]);
 
@@ -822,6 +823,7 @@ export function AiPanel() {
         });
         draftHydratedFor.current = `local:${localDraftKey}`;
       }
+      skipLocalDraftWriteFor.current = null;
       ensureConversationRef.current = null;
       setActiveByPage((current) => ({ ...current, [pageId]: null }));
       setDraft("");
@@ -2349,9 +2351,22 @@ export function AiPanel() {
               onChange={(nextDraft) => {
                 setDraft(nextDraft);
                 setDraftStatus(activeConversation ? "saving" : "idle");
+                // Persist the edit before a reload can interrupt React effects.
+                if (
+                  isLocalDraft &&
+                  localDraftKey &&
+                  draftHydratedFor.current === `local:${localDraftKey}`
+                ) {
+                  writeAiLocalDraft(sessionStorage, localDraftKey, {
+                    text: nextDraft,
+                    useSpaceSearch,
+                    agentMode,
+                    assistantProfileId,
+                  });
+                }
               }}
               onKeyDown={handleComposerKeyDown}
-              onSubmit={() => void submit(draft)}
+              onSubmit={(markdown) => void submit(markdown)}
             />
           }
           commandPalette={
