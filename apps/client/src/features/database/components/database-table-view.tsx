@@ -78,9 +78,9 @@ import {
 import {
   type CSSProperties,
   Fragment,
-  lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -193,12 +193,7 @@ import {
 } from "@/features/page/queries/cache-invalidation.ts";
 import { DatabaseFilterEditor } from "./database-filter-editor";
 import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
-
-const DatabaseRecordDrawer = lazy(() =>
-  import("./database-record-drawer").then((module) => ({
-    default: module.DatabaseRecordDrawer,
-  })),
-);
+import { DatabaseRecordContext } from "./database-record-context";
 
 interface DatabaseTableViewProps {
   canEditRecords?: boolean;
@@ -298,6 +293,7 @@ export function DatabaseTableView({
   rowLimit = 10,
 }: DatabaseTableViewProps) {
   const { t, i18n } = useTranslation();
+  const DatabaseRecordDrawer = useContext(DatabaseRecordContext);
   const toolbarUser = useAtomValue(currentUserAtom);
   const [toolbarPinned, setToolbarPinned] = useLocalStorage({
     key: `database-toolbar:${toolbarUser?.user?.id ?? "anonymous"}:${databaseId}`,
@@ -2736,7 +2732,7 @@ export function DatabaseTableView({
       radius={0}
       p={0}
     >
-      {record.pageId && (
+      {record.pageId && DatabaseRecordDrawer && (
         <Suspense fallback={<Loader aria-label={t("Loading...")} />}>
           <DatabaseRecordDrawer
             pageId={record.pageId}

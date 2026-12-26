@@ -35,30 +35,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import HistoryModal from "@/features/page-history/components/history-modal";
 import { IconFileOff } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import type { DatabaseViewState } from "@docmost/api-contract";
+import type { RecordDrawerProps, RecordScope } from "./database-record-context";
 import { getDatabaseRows } from "../services/database-service";
 import { useDatabaseRowContextQuery } from "../queries/database-table-query";
-
-type RecordScope = {
-  databaseId: string;
-  viewState: DatabaseViewState;
-  viewId?: string;
-  groupKey?: string;
-  adjacent?: (string | undefined)[];
-};
 
 const Comments = lazy(
   () => import("@/features/comment/components/page-comment-section"),
 );
-
-type RecordDrawerProps = {
-  pageId: string | null;
-  scope: RecordScope;
-  spaceSlug: string;
-  isEditable: boolean;
-  onNavigate: (pageId: string, direction: -1 | 1) => void;
-  onClose: () => void;
-};
 
 export function DatabaseRecordDrawer(props: RecordDrawerProps) {
   const [propertiesOpened, setPropertiesOpened] = useState(true);

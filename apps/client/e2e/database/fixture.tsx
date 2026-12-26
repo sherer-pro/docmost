@@ -12,6 +12,7 @@ import { useState } from "react";
 import i18n, { i18nReady } from "@/i18n";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import { queryClient } from "@/lib/query-client";
+import { DatabaseRecordProvider } from "@/features/database/components/database-record-provider";
 import { DatabaseTableView } from "@/features/database/components/database-table-view";
 import { DatabaseTitleEditor } from "@/features/database/components/editors/database-title-editor";
 
@@ -92,4 +93,8 @@ function Fixture() {
 }
 await i18nReady;
 await i18n.changeLanguage(params.get("locale") ?? "en-US");
-createRoot(document.getElementById("root")!).render(<Fixture />);
+createRoot(document.getElementById("root")!).render(
+  <DatabaseRecordProvider>
+    <Fixture />
+  </DatabaseRecordProvider>,
+);

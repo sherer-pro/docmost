@@ -1,3 +1,4 @@
+import { DatabaseRecordProvider } from "@/features/database/components/database-record-provider";
 import { UserProvider } from "@/features/user/user-provider.tsx";
 import { Outlet, useParams } from "react-router-dom";
 import GlobalAppShell from "@/components/layouts/global/global-app-shell.tsx";
@@ -103,7 +104,9 @@ function AuthenticatedLayout() {
   return (
     <>
       <GlobalAppShell restricted={restricted}>
-        <Outlet />
+        <DatabaseRecordProvider>
+          <Outlet />
+        </DatabaseRecordProvider>
       </GlobalAppShell>
       {!restricted && <SearchSpotlight spaceId={spaceContext?.id} />}
     </>
