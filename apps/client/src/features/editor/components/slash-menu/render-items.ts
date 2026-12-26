@@ -6,13 +6,26 @@ import {
   flip,
   offset,
   shift,
+  size,
 } from "@floating-ui/dom";
 
 const renderItems = () => {
-  let component: ReactRenderer | null = null;
+  let component: ReactRenderer<{
+    onKeyDown: (props: { event: KeyboardEvent }) => boolean;
+  }> | null = null;
   let popup: HTMLElement | null = null;
   let cleanup: (() => void) | null = null;
   let getReferenceClientRect: (() => DOMRect) | null = null;
+
+  const closePopup = () => {
+    cleanup?.();
+    cleanup = null;
+    popup?.remove();
+    popup = null;
+    component?.destroy();
+    component = null;
+    getReferenceClientRect = null;
+  };
 
   const updatePosition = () => {
     if (!popup || !getReferenceClientRect) return;
@@ -22,7 +35,20 @@ const renderItems = () => {
 
     computePosition({ getBoundingClientRect: () => rect }, popup, {
       placement: "bottom-start",
-      middleware: [offset(0), flip(), shift()],
+      middleware: [
+        offset(4),
+        flip({ padding: 8 }),
+        shift({ padding: 8 }),
+        size({
+          padding: 8,
+          apply({ availableHeight, elements }) {
+            elements.floating.style.setProperty(
+              "--slash-available-height",
+              `${availableHeight}px`,
+            );
+          },
+        }),
+      ],
     }).then(({ x, y }) => {
       if (popup) {
         popup.style.left = `${x}px`;
@@ -74,7 +100,8 @@ const renderItems = () => {
       editor: ReturnType<typeof useEditor>;
       clientRect: DOMRect;
     }) => {
-      component?.updateProps(props);
+      if (!component) return;
+      component.updateProps(props);
 
       if (!props.clientRect) {
         return;
@@ -85,33 +112,16 @@ const renderItems = () => {
       updatePosition();
     },
     onKeyDown: (props: { event: KeyboardEvent }) => {
+      if (!component) return false;
       if (props.event.key === "Escape") {
-        if (popup) {
-          popup.style.display = "none";
-        }
-
+        // Keep the dismissed match active until the slash is removed, so a
+        // selection-only transaction cannot reopen it in WebKit.
+        closePopup();
         return true;
       }
-
-      // @ts-ignore
-      return component?.ref?.onKeyDown(props);
+      return component.ref?.onKeyDown(props) ?? false;
     },
-    onExit: () => {
-      if (cleanup) {
-        cleanup();
-        cleanup = null;
-      }
-
-      if (popup) {
-        popup.remove();
-        popup = null;
-      }
-
-      if (component) {
-        component.destroy();
-        component = null;
-      }
-    },
+    onExit: closePopup,
   };
 };
 

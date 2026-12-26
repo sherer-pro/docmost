@@ -5,11 +5,7 @@ import { ReactNode } from "react";
 import { TFunction } from "i18next";
 
 export function formatMemberCount(memberCount: number, t: TFunction): string {
-  if (memberCount === 1) {
-    return `1 ${t("member")}`;
-  } else {
-    return `${memberCount} ${t("members")}`;
-  }
+  return t("spaceAdmin.memberCount", { count: Number(memberCount) });
 }
 
 export function extractPageSlugId(slug: string): string {

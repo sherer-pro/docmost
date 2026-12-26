@@ -16,6 +16,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import DocumentFieldsPanel from "@/features/page/components/document-fields/document-fields-panel.tsx";
 import { TemplateEditingAlert } from "@/features/page/components/template-editing-alert.tsx";
 import { TemplateInstanceAlert } from "@/features/page/components/template-instance-alert.tsx";
+import { CancelPageCreation } from "@/features/page/components/cancel-page-creation";
 import { useAtom } from "jotai";
 import { asideStateAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
 import { useSpaceQuery } from "@/features/space/queries/space-query";
@@ -190,7 +191,7 @@ function PageContent({
           canWrite={canEditPage}
         />
         <Helmet>
-          <title>{`${page?.icon || ""}  ${page?.title || t("untitled")}`}</title>
+          <title>{`${page?.icon || ""}  ${page?.title || t("Untitled")}`}</title>
         </Helmet>
 
         <MemoizedPageHeader
@@ -216,9 +217,29 @@ function PageContent({
           }
           footer={
             isCommentsAsideOpen ? undefined : (
-              <Suspense fallback={null}>
-                <LazyPageCommentSection pageId={page.id} />
-              </Suspense>
+              <>
+                <Suspense fallback={null}>
+                  <LazyPageCommentSection pageId={page.id} documentFooter />
+                </Suspense>
+                {location.state?.newBlankPageId === page.id &&
+                  canMoveDeleteSharePage &&
+                  canEditPage &&
+                  user?.id === page.creatorId &&
+                  !page.hasChildren &&
+                  !page.templateKind &&
+                  !page.databaseId &&
+                  !page.title &&
+                  !page.icon &&
+                  !page.coverPhoto && (
+                    <CancelPageCreation
+                      key={page.id}
+                      pageId={page.id}
+                      userId={user.id}
+                      spaceId={page.spaceId}
+                      onConflict={() => void refetch()}
+                    />
+                  )}
+              </>
             )
           }
           pageId={page.id}

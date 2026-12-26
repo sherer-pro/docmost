@@ -1,0 +1,27 @@
+.touchActions,
+.withToolbar {
+  --table-action-size: 44px;
+  --table-action-gap: 2px;
+}
+
+.touchActions {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, var(--table-action-size)));
+  gap: var(--table-action-gap);
+  max-width: calc(100vw - 16px);
+}
+
+.touchActions > button {
+  width: 100%;
+  min-width: 0;
+  height: var(--table-action-size);
+}
+
+@media screen {
+  :global(.tableWrapper).withToolbar {
+    /* Reserve both rows and the gap below the table while the menu is open. */
+    margin-bottom: calc(
+      1rem + 8px + 2 * var(--table-action-size) + var(--table-action-gap)
+    );
+  }
+}

@@ -67,6 +67,22 @@ describe('WorkspaceService', () => {
     };
   };
 
+  it('saves a changed name and initial editor mode in the same transaction', async () => {
+    const trx = {};
+    const db = { transaction: () => ({ execute: (work) => work(trx) }) };
+    const { service, workspaceRepo } = createService(true, db);
+    await service.update(workspaceId, {
+      name: 'Team',
+      defaultPageEditMode: 'edit',
+    } as any);
+    expect(workspaceRepo.updateDefaultPageEditMode).toHaveBeenCalledWith(
+      workspaceId, 'edit', trx,
+    );
+    expect(workspaceRepo.updateWorkspace).toHaveBeenCalledWith(
+      { name: 'Team' }, workspaceId, trx,
+    );
+  });
+
   it('stores the initial editor mode separately without updating existing users', async () => {
     const { service, workspaceRepo, userRepo } = createService();
     await service.update(workspaceId, { defaultPageEditMode: 'edit' } as any);
@@ -74,7 +90,7 @@ describe('WorkspaceService', () => {
       workspaceId,
       'edit',
     );
-    expect(workspaceRepo.updateWorkspace).toHaveBeenCalledWith({}, workspaceId);
+    expect(workspaceRepo.updateWorkspace).not.toHaveBeenCalled();
     expect(userRepo.updateUser).not.toHaveBeenCalled();
   });
 

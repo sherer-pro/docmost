@@ -1,32 +1,28 @@
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { updateUser } from "@/features/user/services/user-service.ts";
 import { normalizeFullPageWidthByPageId } from "@/features/user/utils/page-width.ts";
-import { MantineSize, Switch, Text } from "@mantine/core";
+import { MantineSize, Switch } from "@mantine/core";
 import { useAtom } from "jotai/index";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ResponsiveSettingsRow, ResponsiveSettingsContent, ResponsiveSettingsControl } from "@/components/ui/responsive-settings-row";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
 
 export default function PageWidthPref() {
   const { t } = useTranslation();
 
   return (
-    <ResponsiveSettingsRow>
-      <ResponsiveSettingsContent>
-        <Text size="md">{t("Full page width")}</Text>
-        <Text size="sm" c="dimmed">
-          {t("Choose your preferred page width.")}
-        </Text>
-      </ResponsiveSettingsContent>
-
-      <ResponsiveSettingsControl>
-        <PageWidthToggle scope="user" />
-      </ResponsiveSettingsControl>
-    </ResponsiveSettingsRow>
+    <SettingsSwitchRow
+      title={t("Full page width")}
+      description={t("Choose your preferred page width.")}
+      control={(id) => (
+        <PageWidthToggle id={id} scope="user" />
+      )}
+    />
   );
 }
 
 interface PageWidthToggleProps {
+  id?: string;
   size?: MantineSize;
   label?: string;
   scope?: "user" | "page";
@@ -40,6 +36,7 @@ interface PageWidthToggleProps {
  * - `scope="page"` - user-specific override for a specific document.
  */
 export function PageWidthToggle({
+  id,
   size,
   label,
   scope = "user",
@@ -92,6 +89,7 @@ export function PageWidthToggle({
 
   return (
     <Switch
+      id={id}
       size={size}
       label={label}
       labelPosition="left"

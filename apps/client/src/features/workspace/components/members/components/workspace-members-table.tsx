@@ -35,7 +35,7 @@ const ADMIN_TABLE_MIN_WIDTH = 720;
 const MEMBER_TABLE_MIN_WIDTH = 560;
 
 const columnWidths = {
-  status: 96,
+  status: 144,
   presence: 158,
   role: 144,
   actions: 44,
@@ -143,6 +143,15 @@ export default function WorkspaceMembersTable() {
                         w={columnWidths.status}
                       >
                         <Badge
+                          tt="none"
+                          styles={{
+                            label: {
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
+                            },
+                          }}
+                          h="auto"
+                          py={3}
                           variant="light"
                           color={user.deactivatedAt ? "orange" : undefined}
                         >

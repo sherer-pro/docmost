@@ -289,6 +289,8 @@ test("mobile and touch rendering reflows without document-level horizontal overf
       1,
     );
     for (const metric of compactControlMetrics) {
+      expect(metric.width).toBeGreaterThanOrEqual(44);
+      expect(metric.height).toBeGreaterThanOrEqual(44);
       expect(metric.paddingLeft).toBe("0px");
       expect(metric.paddingRight).toBe("0px");
       expect(

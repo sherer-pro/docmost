@@ -1,49 +1,30 @@
-import {
-  Group,
-  Box,
-  Button,
-  TextInput,
-  Stack,
-  Textarea,
-  Text,
-} from "@mantine/core";
-import React, { useEffect, useState } from "react";
+import { Box, TextInput, Stack, Textarea } from "@mantine/core";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSettingsDirty, SettingsSaveBar } from "./settings/settings-draft";
 import { useForm } from "@mantine/form";
-import { zodResolver } from "@/lib/zod-resolver";
-import * as z from "zod";
+import {
+  isSpaceAddressTaken,
+  spaceFormValidation,
+} from "./space-form-validation";
+import classes from "./settings/space-settings-page.module.css";
 import { useUpdateSpaceMutation } from "@/features/space/queries/space-query.ts";
 import { ISpace } from "@/features/space/types/space.types.ts";
 import { useTranslation } from "react-i18next";
 
-const formSchema = z.object({
-  name: z.string().min(2).max(100),
-  description: z.string().max(500),
-  slug: z
-    .string()
-    .min(2)
-    .max(100)
-    .regex(
-      /^[a-zA-Z0-9]+$/,
-      "Space slug must be alphanumeric. No special characters",
-    ),
-});
-
-type FormValues = z.infer<typeof formSchema>;
 interface EditSpaceFormProps {
   space: ISpace;
   readOnly?: boolean;
 }
 export function EditSpaceForm({ space, readOnly }: EditSpaceFormProps) {
   const { t } = useTranslation();
-  const updateSpaceMutation = useUpdateSpaceMutation();
+  const updateSpaceMutation = useUpdateSpaceMutation({ inlineErrors: true });
   const navigate = useNavigate();
   const location = useLocation();
   const [saveError, setSaveError] = useState(false);
 
-  const form = useForm<FormValues>({
-    validate: zodResolver(formSchema),
+  const form = useForm<{ name: string; description: string; slug: string }>({
+    validate: spaceFormValidation(t),
     initialValues: {
       name: space?.name,
       description: space?.description || "",
@@ -99,15 +80,22 @@ export function EditSpaceForm({ space, readOnly }: EditSpaceFormProps) {
           replace: true,
           state: location.state,
         });
-    } catch {
-      setSaveError(true);
+    } catch (error) {
+      if (isSpaceAddressTaken(error)) {
+        form.setFieldError("slug", t("spaceAdmin.addressTaken"));
+      } else {
+        setSaveError(true);
+      }
     }
   };
 
   return (
     <>
       <Box>
-        <form onSubmit={form.onSubmit((values) => handleSubmit(values))}>
+        <form
+          className={classes.identityForm}
+          onSubmit={form.onSubmit(handleSubmit)}
+        >
           <Stack>
             <TextInput
               id="name"
@@ -123,6 +111,9 @@ export function EditSpaceForm({ space, readOnly }: EditSpaceFormProps) {
               id="slug"
               label={t("spaceAdmin.spaceAddress")}
               description={`${window.location.origin}/s/${form.values.slug}`}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               variant="filled"
               readOnly={readOnly}
               disabled={updateSpaceMutation.isPending}
@@ -155,6 +146,7 @@ export function EditSpaceForm({ space, readOnly }: EditSpaceFormProps) {
                   slug: space.slug,
                 });
                 form.resetDirty();
+                form.clearErrors();
                 setSaveError(false);
                 release();
               }}

@@ -1,4 +1,5 @@
-import { Group, Text, Switch } from "@mantine/core";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
+import { Text, Switch } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { useAtom } from "jotai";
 import { workspaceAtom } from "@/features/user/atoms/current-user-atom.ts";
@@ -11,20 +12,15 @@ export default function DisablePublicSharing() {
   const { t } = useTranslation();
 
   return (
-    <Group justify="space-between" wrap="nowrap" gap="xl">
-        <div>
-          <Text size="md">{t("Disable public sharing")}</Text>
-          <Text size="sm" c="dimmed">
-            {t("Prevent members from sharing pages publicly.")}
-          </Text>
-        </div>
-
-        <DisablePublicSharingToggle />
-    </Group>
+    <SettingsSwitchRow
+      title={t("Disable public sharing")}
+      description={t("Prevent members from sharing pages publicly.")}
+      control={(id) => <DisablePublicSharingToggle id={id} />}
+    />
   );
 }
 
-function DisablePublicSharingToggle() {
+function DisablePublicSharingToggle({ id }: { id: string }) {
   const { t } = useTranslation();
   const [workspace, setWorkspace] = useAtom(workspaceAtom);
   const [checked, setChecked] = useState(
@@ -70,6 +66,7 @@ function DisablePublicSharingToggle() {
 
   return (
     <Switch
+      id={id}
       checked={checked}
       onChange={handleChange}
       aria-label={t("Toggle public sharing")}

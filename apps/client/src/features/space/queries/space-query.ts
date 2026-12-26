@@ -136,11 +136,11 @@ export function useCreateSpaceMutation() {
       queryClient.invalidateQueries({
         queryKey: ["spaces"],
       });
-      notifications.show({ message: t("Space created successfully") });
-    },
-    onError: (error) => {
-      const errorMessage = error["response"]?.data?.message;
-      notifications.show({ message: errorMessage, color: "red" });
+      notifications.show({
+        id: "space-created",
+        position: "top-center",
+        message: t("Space created successfully"),
+      });
     },
   });
 }
@@ -156,7 +156,7 @@ export function useGetSpaceBySlugQuery(
   });
 }
 
-export function useUpdateSpaceMutation() {
+export function useUpdateSpaceMutation({ inlineErrors = false } = {}) {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
   const emit = useQueryEmit();
@@ -164,7 +164,13 @@ export function useUpdateSpaceMutation() {
   return useMutation<ISpace, Error, Partial<ISpace>>({
     mutationFn: (data) => updateSpace(data),
     onSuccess: (data, variables) => {
-      notifications.show({ message: t("Space updated successfully") });
+      notifications.show({
+        ...(inlineErrors && {
+          id: `space-updated-${data.id}`,
+          position: "top-center" as const,
+        }),
+        message: t("Space updated successfully"),
+      });
 
       const space = queryClient.getQueryData([
         "space",
@@ -198,6 +204,7 @@ export function useUpdateSpaceMutation() {
       });
     },
     onError: (error) => {
+      if (inlineErrors) return;
       const errorMessage = error["response"]?.data?.message;
       notifications.show({ message: errorMessage, color: "red" });
     },

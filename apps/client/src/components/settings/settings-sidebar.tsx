@@ -58,7 +58,7 @@ const groupedData: DataGroup[] = [
       { label: "Profile", icon: IconUser, path: "/settings/account/profile" },
       { label: "mcpOAuth.title", icon: IconKey, path: "/settings/account/connections" },
       {
-        label: "Preferences",
+        label: "My preferences",
         icon: IconBrush,
         path: "/settings/account/preferences",
       },
@@ -79,7 +79,7 @@ const groupedData: DataGroup[] = [
         path: "/settings/members",
       },
       {
-        label: "Security & SSO",
+        label: "Security",
         icon: IconLock,
         path: "/settings/security",
         isAdmin: true,
@@ -179,7 +179,7 @@ export default function SettingsSidebar() {
             case "Groups":
               prefetchHandler = prefetchGroups;
               break;
-            case "Security & SSO":
+            case "Security":
               prefetchHandler = prefetchSsoProviders;
               break;
             case "Public sharing":
@@ -194,6 +194,7 @@ export default function SettingsSidebar() {
 
           return (
             <Link
+              tabIndex={0}
               onMouseEnter={prefetchHandler}
               className={classes.link}
               data-active={isSettingsItemActive(active, item.path) || undefined}
@@ -225,6 +226,7 @@ export default function SettingsSidebar() {
             }
           }}
           variant="transparent"
+          size={36}
           c="gray"
           aria-label={t("apiKeys.back")}
         >
@@ -243,6 +245,7 @@ export default function SettingsSidebar() {
             size="sm"
             c="dimmed"
             component="a"
+            tabIndex={0}
             href="mailto:help@docmost.com"
           >
             help@docmost.com

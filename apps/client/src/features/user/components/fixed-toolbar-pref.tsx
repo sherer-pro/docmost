@@ -1,11 +1,7 @@
-import {
-  ResponsiveSettingsContent,
-  ResponsiveSettingsControl,
-  ResponsiveSettingsRow,
-} from "@/components/ui/responsive-settings-row";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { updateUser } from "@/features/user/services/user-service.ts";
-import { Switch, Text } from "@mantine/core";
+import { Switch } from "@mantine/core";
 import { useAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,23 +34,19 @@ export default function FixedToolbarPref() {
   };
 
   return (
-    <ResponsiveSettingsRow>
-      <ResponsiveSettingsContent>
-        <Text size="md">{t("Fixed editor toolbar")}</Text>
-        <Text size="sm" c="dimmed">
-          {t("Always show the formatting toolbar above the editor.")}
-        </Text>
-      </ResponsiveSettingsContent>
-
-      <ResponsiveSettingsControl>
+    <SettingsSwitchRow
+      title={t("Fixed editor toolbar")}
+      description={t("Always show the formatting toolbar above the editor.")}
+      control={(id) => (
         <Switch
+          id={id}
           checked={checked}
           disabled={isSaving}
           onChange={(event) => void handleChange(event.currentTarget.checked)}
           aria-busy={isSaving}
           aria-label={t("Fixed editor toolbar")}
         />
-      </ResponsiveSettingsControl>
-    </ResponsiveSettingsRow>
+      )}
+    />
   );
 }

@@ -32,6 +32,7 @@ interface CustomLinkFormModalProps {
   onClose: () => void;
   onSubmit: (value: CustomLinkFormValue) => void;
   isPending?: boolean;
+  submitLabel?: string;
   initialValue?: CustomLinkFormValue;
 }
 
@@ -40,6 +41,7 @@ export default function CustomLinkFormModal({
   onClose,
   onSubmit,
   isPending,
+  submitLabel,
   initialValue,
 }: CustomLinkFormModalProps) {
   const { t } = useTranslation();
@@ -189,7 +191,7 @@ export default function CustomLinkFormModal({
             loading={isPending}
             disabled={!!urlError}
           >
-            {t("Save")}
+            {submitLabel ?? t("Save")}
           </Button>
         </Group>
       </Stack>

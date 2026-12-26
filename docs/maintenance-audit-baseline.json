@@ -93,7 +93,6 @@
       "exports|apps/client/src/features/favorite/queries/favorite-query.ts|FAVORITE_QUERY_KEYS",
       "exports|apps/client/src/features/file-task/services/file-task-service.ts|getFileTasks",
       "exports|apps/client/src/features/notification/notification.utils.ts|getTimeGroup",
-      "exports|apps/client/src/features/page-template/components/page-template-picker.tsx|PAGE_TEMPLATE_PICKER_EVENT",
       "exports|apps/client/src/features/page/components/document-fields/assignee-space-member-select.tsx|default",
       "exports|apps/client/src/features/page/components/document-fields/space-member-select-utils.tsx|normalizeSpaceMemberValue",
       "exports|apps/client/src/features/page/components/document-fields/stakeholders-space-member-multiselect.tsx|default",

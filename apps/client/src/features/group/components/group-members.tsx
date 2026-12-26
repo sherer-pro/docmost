@@ -5,7 +5,7 @@ import {
 } from "@/features/group/queries/group-query";
 import { useParams } from "react-router-dom";
 import React from "react";
-import { IconDots } from "@tabler/icons-react";
+import { IconDots, IconUsers } from "@tabler/icons-react";
 import { modals } from "@mantine/modals";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
 import useUserRole from "@/hooks/use-user-role.tsx";
@@ -126,7 +126,11 @@ export default function GroupMembersList() {
                 </Table.Tr>
               ))
             ) : (
-              <NoTableResults colSpan={3} />
+              <NoTableResults
+                colSpan={3}
+                icon={IconUsers}
+                text={t("workspace.emptyGroup")}
+              />
             )}
           </Table.Tbody>
         </Table>

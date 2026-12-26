@@ -1,5 +1,5 @@
 import { AppShell, Drawer } from "@mantine/core";
-import { useMediaQuery, useViewportSize } from "@mantine/hooks";
+import { useFocusTrap, useMediaQuery, useMergedRef, useViewportSize } from "@mantine/hooks";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import SettingsSidebar from "@/components/settings/settings-sidebar.tsx";
@@ -66,7 +66,8 @@ export default function GlobalAppShell({
   const isAsideResizingRef = useRef(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
-  const isMobileViewport = useMediaQuery("(max-width: 48em)");
+  const mainRef = useRef<HTMLElement | null>(null);
+  const isMobileViewport = useMediaQuery("(width < 48em)");
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const { width: viewportWidth } = useViewportSize();
 
@@ -202,6 +203,37 @@ export default function GlobalAppShell({
   const isDatabaseRoute = location.pathname.includes("/db/");
   const shouldShowAside = !restricted && (isPageRoute || isDatabaseRoute);
   const hideSidebar = isHomeRoute || isSpacesRoute;
+  const overlayOpen = Boolean(!hideSidebar && isMobileViewport && mobileOpened);
+  const trapRef = useFocusTrap(overlayOpen && isSettingsRoute);
+  const navbarRef = useMergedRef(sidebarRef, trapRef);
+
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const main = mainRef.current;
+    main?.setAttribute("inert", "");
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        !target.closest(
+          "#docmost-primary-sidebar, [aria-controls='docmost-primary-sidebar']",
+        )
+      )
+        return;
+      event.preventDefault();
+      setMobileOpened(false);
+      document
+        .querySelector<HTMLElement>("[data-mobile-sidebar-toggle]")
+        ?.focus();
+    };
+    window.addEventListener("keydown", handleEscape, isSettingsRoute);
+    return () => {
+      main?.removeAttribute("inert");
+      window.removeEventListener("keydown", handleEscape, isSettingsRoute);
+    };
+  }, [overlayOpen, isSettingsRoute, setMobileOpened]);
   const isDesktopSidebarVisible =
     !isMobileViewport && desktopOpened && !hideSidebar;
   const isAiFocusMode = aiFocusMode && asideState.tab === "ai";
@@ -314,7 +346,7 @@ export default function GlobalAppShell({
             id="docmost-primary-sidebar"
             className={classes.navbar}
             withBorder={false}
-            ref={sidebarRef}
+            ref={navbarRef}
             aria-hidden={isNavbarHidden || undefined}
           >
             <div className={classes.resizeHandle} onMouseDown={startResizing} />
@@ -322,21 +354,30 @@ export default function GlobalAppShell({
             {isSettingsRoute && <SettingsSidebar />}
           </AppShell.Navbar>
         )}
-        {!hideSidebar && isMobileViewport && mobileOpened && (
+        {overlayOpen && (
           <button
             type="button"
             className={classes.mobileSidebarBackdrop}
             aria-label={t("Close")}
-            onClick={() => setMobileOpened(false)}
+            onClick={() => {
+              setMobileOpened(false);
+              document
+                .querySelector<HTMLElement>("[data-mobile-sidebar-toggle]")
+                ?.focus();
+            }}
           />
         )}
         <AppShell.Main
+          ref={mainRef}
           id="docmost-main-content"
           className={classes.main}
           tabIndex={-1}
         >
           {isSettingsRoute ? (
-            <PageFrame size={isWideSettingsRoute ? "wide" : "settings"}>
+            <PageFrame
+              size={isWideSettingsRoute ? "wide" : "settings"}
+              px={{ base: 0, sm: "md" }}
+            >
               {children}
             </PageFrame>
           ) : (

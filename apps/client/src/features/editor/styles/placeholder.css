@@ -1,4 +1,5 @@
-.ProseMirror .is-editor-empty:first-child::before {
+.ProseMirror .is-editor-empty:first-child::before,
+.ProseMirror .is-empty::before {
   content: attr(data-placeholder);
   float: left;
   color: #adb5bd;
@@ -10,16 +11,21 @@
   }
 }
 
-.ProseMirror .is-empty::before {
-  content: attr(data-placeholder);
-  float: left;
-  color: #adb5bd;
-  pointer-events: none;
-  height: 0;
+/* Include wrapped hints in the paragraph height without moving the caret. */
+.ProseMirror[data-editor-page-id] > p.is-editor-empty:first-child {
+  display: flow-root;
 
-  @media print {
-    display: none;
+  &::before {
+    float: inline-start;
+    width: 100%;
+    margin-inline-end: -100%;
+    height: auto;
   }
+}
+
+.ProseMirror[data-editor-page-id] > p.is-editor-empty:first-child::before,
+.ProseMirror[data-page-title] > h1.is-editor-empty:first-child::before {
+  color: light-dark(var(--mantine-color-dimmed), var(--mantine-color-dark-1));
 }
 
 .ProseMirror table .is-editor-empty:first-child::before,

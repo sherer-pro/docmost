@@ -1,5 +1,11 @@
 import "@/features/editor/styles/index.css";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
@@ -20,7 +26,7 @@ import { useAtom } from "jotai";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
 import { History } from "@tiptap/extension-history";
 import { buildPageUrl } from "@/features/page/page.utils.ts";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import EmojiCommand from "@/features/editor/extensions/emoji-command.ts";
 import { UpdateEvent } from "@/features/websocket/types";
@@ -57,8 +63,14 @@ export function TitleEditor({
   const emit = useQueryEmit();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const [activePageId, setActivePageId] = useState(pageId);
-  const didInitFocusRef = useRef(false);
+  const initialFocusPageId = useRef<string | null>(null);
+  const pendingEnter = useRef<{
+    pageId: string;
+    position: number;
+    prefix: string;
+  } | null>(null);
   const lastSyncedPageIdRef = useRef(pageId);
   const [currentUser] = useAtom(currentUserAtom);
   const userPageEditMode = resolvePageEditMode({
@@ -112,6 +124,7 @@ export function TitleEditor({
     editorProps: {
       attributes: {
         "aria-label": t("Title"),
+        "data-page-title": "",
       },
       handleDOMEvents: {
         focus: () => {
@@ -119,6 +132,7 @@ export function TitleEditor({
           return false;
         },
         blur: () => {
+          pendingEnter.current = null;
           onTitleFocusChange(false);
           return false;
         },
@@ -234,13 +248,30 @@ export function TitleEditor({
     lastSyncedPageIdRef.current = pageId;
   }, [pageId, title, titleEditor]);
 
-  useEffect(() => {
-    if (!titleEditor || didInitFocusRef.current) {
+  const newBlankPage =
+    syncUrl &&
+    navigationType === "PUSH" &&
+    location.state?.newBlankPageId === pageId;
+  useLayoutEffect(() => {
+    if (
+      !newBlankPage ||
+      !titleEditor ||
+      !isTitleEditable ||
+      initialFocusPageId.current === pageId
+    )
       return;
+    initialFocusPageId.current = pageId;
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest("[data-create-page]"))
+      return;
+    if (!titleEditor.isDestroyed && titleEditor.isEmpty) {
+      titleEditor.view.focus();
     }
+  }, [isTitleEditable, newBlankPage, pageId, titleEditor]);
 
-    didInitFocusRef.current = true;
-
+  useEffect(() => {
+    // Keep the independent record drawer's existing focus behavior.
+    if (syncUrl || !titleEditor) return;
     const focusTimer = setTimeout(() => {
       // guard against Cannot access view['hasFocus'] error
       if (
@@ -257,7 +288,7 @@ export function TitleEditor({
     return () => {
       clearTimeout(focusTimer);
     };
-  }, [titleEditor]);
+  }, [syncUrl, titleEditor]);
 
   useEffect(() => {
     return () => {
@@ -279,8 +310,60 @@ export function TitleEditor({
     document.dispatchEvent(event);
   };
 
+  // A new title is editable while the document still shows the static preview.
+  // Only hand the split to this page's live editor, including any text typed
+  // after Enter while the collaboration connection was starting.
+  const completeEnter = useCallback(() => {
+    const split = pendingEnter.current;
+    if (
+      !split ||
+      split.pageId !== pageId ||
+      !isTitleEditable ||
+      !titleEditor ||
+      titleEditor.isDestroyed ||
+      !pageEditor ||
+      pageEditor.isDestroyed ||
+      !pageEditor.isEditable ||
+      !pageEditor.view.dom.isConnected ||
+      pageEditor.view.dom.dataset.editorPageId !== pageId
+    )
+      return;
+
+    pendingEnter.current = null;
+    const text = titleEditor.getText();
+    if (!titleEditor.isFocused || !text.startsWith(split.prefix)) return;
+
+    const suffix = text.slice(split.prefix.length);
+    const typed = Math.max(
+      0,
+      titleEditor.state.selection.from - split.position,
+    );
+    const inserted = pageEditor
+      .chain()
+      .command(({ tr }) => {
+        tr.setMeta("addToHistory", false);
+        return true;
+      })
+      .insertContentAt(0, {
+        type: "paragraph",
+        content: suffix ? [{ type: "text", text: suffix }] : undefined,
+      })
+      .setTextSelection(1 + Math.min(typed, suffix.length))
+      .run();
+    if (!inserted) return;
+    if (suffix) {
+      titleEditor.commands.deleteRange({
+        from: split.position,
+        to: titleEditor.state.doc.content.size,
+      });
+    }
+    pageEditor.view.focus();
+  }, [isTitleEditable, pageEditor, pageId, titleEditor]);
+
+  useEffect(completeEnter, [completeEnter]);
+
   function handleTitleKeyDown(event: any) {
-    if (!titleEditor || !pageEditor || event.shiftKey) return;
+    if (!titleEditor || !isTitleEditable || event.shiftKey) return;
 
     // Prevent focus shift when IME composition is active
     // `keyCode === 229` is added to support Safari where `isComposing` may not be reliable
@@ -292,43 +375,21 @@ export function TitleEditor({
 
     if (key === "Enter") {
       event.preventDefault();
-
+      if (pendingEnter.current || event.repeat) return;
       const { $from } = titleEditor.state.selection;
-      const titleText = titleEditor.getText();
-
-      // Get the text offset within the heading node (not document position)
-      const textOffset = $from.parentOffset;
-
-      const textAfterCursor = titleText.slice(textOffset);
-
-      // Delete text after cursor from title (this will be in undo history)
-      const endPos = titleEditor.state.doc.content.size;
-      if (textAfterCursor) {
-        titleEditor.commands.deleteRange({ from: $from.pos, to: endPos });
-      }
-
-      // Don't add to history so undo in page editor won't remove this split
-      pageEditor
-        .chain()
-        .command(({ tr }) => {
-          tr.setMeta("addToHistory", false);
-          return true;
-        })
-        .insertContentAt(0, {
-          type: "paragraph",
-          content: textAfterCursor
-            ? [{ type: "text", text: textAfterCursor }]
-            : undefined,
-        })
-        .focus("start")
-        .run();
+      pendingEnter.current = {
+        pageId,
+        position: $from.pos,
+        prefix: titleEditor.getText().slice(0, $from.parentOffset),
+      };
+      completeEnter();
       return;
     }
 
     const shouldFocusEditor =
       key === "ArrowDown" || (key === "ArrowRight" && !$head.nodeAfter);
 
-    if (shouldFocusEditor) {
+    if (shouldFocusEditor && pageEditor && !pageEditor.isDestroyed) {
       pageEditor.commands.focus("start");
     }
   }

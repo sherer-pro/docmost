@@ -20,6 +20,9 @@
     color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
     padding-left: var(--mantine-spacing-xs) ;
     min-height: 30px;
+    @media (width < 48em) {
+        min-height: 44px;
+    }
     border-radius: var(--mantine-radius-sm);
     font-weight: 500;
     user-select: none;

@@ -377,15 +377,31 @@ export class WorkspaceService {
       delete updateWorkspaceDto.disablePublicSharing;
     }
 
-    if (updateWorkspaceDto.defaultPageEditMode !== undefined) {
+    const { defaultPageEditMode, ...workspaceChanges } = updateWorkspaceDto;
+    if (
+      defaultPageEditMode !== undefined &&
+      Object.keys(workspaceChanges).length
+    ) {
+      await executeTx(this.db, async (trx) => {
+        await this.workspaceRepo.updateDefaultPageEditMode(
+          workspaceId,
+          defaultPageEditMode,
+          trx,
+        );
+        await this.workspaceRepo.updateWorkspace(
+          workspaceChanges,
+          workspaceId,
+          trx,
+        );
+      });
+    } else if (defaultPageEditMode !== undefined) {
       await this.workspaceRepo.updateDefaultPageEditMode(
         workspaceId,
-        updateWorkspaceDto.defaultPageEditMode,
+        defaultPageEditMode,
       );
-      delete updateWorkspaceDto.defaultPageEditMode;
+    } else {
+      await this.workspaceRepo.updateWorkspace(workspaceChanges, workspaceId);
     }
-
-    await this.workspaceRepo.updateWorkspace(updateWorkspaceDto, workspaceId);
 
     if (updatesAuthenticationPolicy) {
       await this.eventEmitter.emitAsync(EventName.AUTHORIZATION_CHANGED, {

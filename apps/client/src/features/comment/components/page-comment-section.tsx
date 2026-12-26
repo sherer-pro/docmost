@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { Badge, Button, Collapse, Paper, Text } from "@mantine/core";
 import { useFocusWithin } from "@mantine/hooks";
+import { IconMessagePlus } from "@tabler/icons-react";
 import CommentActions from "@/features/comment/components/comment-actions";
 import CommentEditor from "@/features/comment/components/comment-editor";
 import {
@@ -20,6 +21,7 @@ import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts"
 import { useDatabasePageContext } from "@/features/database/hooks/use-database-page-context.ts";
 import { isPageLevelComment } from "@/features/comment/utils/comment-type-filter";
 import classes from "./page-comment-section.module.css";
+import editorLayout from "@/features/editor/styles/editor.module.css";
 import { useAtomValue } from "jotai";
 import { activeCommentIdAtom } from "@/features/comment/atoms/comment-atom";
 import { COMMENT_LIMIT } from "@/features/comment/comment.constants";
@@ -31,12 +33,14 @@ interface PageCommentSectionProps {
   pageId: string;
   readOnly?: boolean;
   inPanel?: boolean;
+  documentFooter?: boolean;
 }
 
 export function LoadedPageCommentSection({
   pageId,
   readOnly,
   inPanel = false,
+  documentFooter = false,
 }: PageCommentSectionProps) {
   const { t } = useTranslation();
   const emit = useQueryEmit();
@@ -52,6 +56,7 @@ export function LoadedPageCommentSection({
   const createCommentMutation = useCreateCommentMutation();
   const [isReplyLoading, setIsReplyLoading] = useState(false);
   const [isRootLoading, setIsRootLoading] = useState(false);
+  const [composerOpened, setComposerOpened] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const activeCommentId = useAtomValue(activeCommentIdAtom);
   const [rootContent, setRootContent] = useState("");
@@ -164,8 +169,37 @@ export function LoadedPageCommentSection({
     return null;
   }
 
+  const empty = activeComments.length === 0 && resolvedComments.length === 0;
+  const containerClass = documentFooter
+    ? editorLayout.editorContentInset
+    : classes.container;
+
+  if (
+    documentFooter &&
+    empty &&
+    !isError &&
+    !composerOpened &&
+    !rootContent &&
+    !rootComposerFocused
+  ) {
+    return canWrite ? (
+      <div className={containerClass}>
+        <Button
+          variant="subtle"
+          color="gray"
+          mt="md"
+          mih={44}
+          leftSection={<IconMessagePlus size={18} aria-hidden="true" />}
+          onClick={() => setComposerOpened(true)}
+        >
+          {t("Add a comment")}
+        </Button>
+      </div>
+    ) : null;
+  }
+
   return (
-    <div className={inPanel ? undefined : classes.container}>
+    <div className={inPanel ? undefined : containerClass}>
       {!inPanel && (
         <Text size="md" fw={600} my="md">
           {t("Comments")}
@@ -187,6 +221,7 @@ export function LoadedPageCommentSection({
             onSave={handleAddRootComment}
             placeholder={t("Write a comment")}
             editable={true}
+            autofocus={composerOpened}
           />
           {rootComposerFocused && (
             <CommentActions
@@ -203,14 +238,11 @@ export function LoadedPageCommentSection({
         </Text>
       )}
 
-      {!isCommentsLoading &&
-        !isError &&
-        activeComments.length === 0 &&
-        resolvedComments.length === 0 && (
-          <Text size="sm" c="dimmed" py="sm">
-            {t("No comments yet.")}
-          </Text>
-        )}
+      {!documentFooter && !isCommentsLoading && !isError && empty && (
+        <Text size="sm" c="dimmed" py="sm">
+          {t("No comments yet.")}
+        </Text>
+      )}
 
       {comments && (
         <CommentThreadList
@@ -272,7 +304,11 @@ export function LoadedPageCommentSection({
   );
 }
 
-function PageCommentSection({ pageId, readOnly }: PageCommentSectionProps) {
+function PageCommentSection({
+  pageId,
+  readOnly,
+  documentFooter,
+}: PageCommentSectionProps) {
   const { t } = useTranslation();
   const activeCommentId = useAtomValue(activeCommentIdAtom);
   const { targetRef, shouldLoad } = useLazyCommentTrigger(activeCommentId);
@@ -284,8 +320,13 @@ function PageCommentSection({ pageId, readOnly }: PageCommentSectionProps) {
   return (
     <div ref={targetRef}>
       {shouldLoad ? (
-        <LoadedPageCommentSection pageId={pageId} readOnly={readOnly} />
-      ) : (
+        <LoadedPageCommentSection
+          key={pageId}
+          pageId={pageId}
+          readOnly={readOnly}
+          documentFooter={documentFooter}
+        />
+      ) : documentFooter ? null : (
         <div className={classes.container}>
           <Text size="md" fw={600} my="md">
             {t("Comments")}

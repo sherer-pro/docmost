@@ -187,6 +187,7 @@
 | POST | `/pages/actions/copy-markdown-with-comments` | `apps/server/src/integrations/export/export.controller.ts` |
 | POST | `/pages/actions/create-from-template` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/actions/delete` | `apps/server/src/core/page/page.controller.ts` |
+| POST | `/pages/actions/discard-empty` | `apps/server/src/core/page/page.controller.ts` |
 | POST | `/pages/actions/export` | `apps/server/src/integrations/export/export.controller.ts` |
 | POST | `/pages/actions/import` | `apps/server/src/integrations/import/import.controller.ts` |
 | POST | `/pages/actions/import-zip` | `apps/server/src/integrations/import/import.controller.ts` |

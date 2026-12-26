@@ -11,12 +11,19 @@ import {
 import { useBlocker } from "react-router-dom";
 import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
+import classes from "./space-settings-page.module.css";
 
 const DraftContext = createContext<(id: string, dirty: boolean) => void>(
   () => {},
 );
 
-export function SettingsDraftProvider({ children }: { children: ReactNode }) {
+export function SettingsDraftProvider({
+  children,
+  showStatus = true,
+}: {
+  children: ReactNode;
+  showStatus?: boolean;
+}) {
   const { t } = useTranslation();
   const drafts = useRef(new Set<string>());
   const [dirty, setDirty] = useState(false);
@@ -42,7 +49,7 @@ export function SettingsDraftProvider({ children }: { children: ReactNode }) {
   }, []);
   return (
     <DraftContext.Provider value={register}>
-      {dirty && (
+      {showStatus && dirty && (
         <Text size="sm" c="dimmed" role="status" mb="sm">
           {t("spaceAdmin.unsaved")}
         </Text>
@@ -57,11 +64,15 @@ export function SettingsDraftProvider({ children }: { children: ReactNode }) {
         <Stack>
           <Text>{t("spaceAdmin.leaveDescription")}</Text>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => blocker.reset?.()}>
+            <Button
+              variant="default"
+              className={classes.wrapAction}
+              onClick={() => blocker.reset?.()}
+            >
               {t("spaceAdmin.keepEditing")}
             </Button>
             <Button
-              color="orange"
+              className={classes.dangerAction}
               onClick={() => {
                 drafts.current.clear();
                 setDirty(false);
@@ -103,10 +114,13 @@ export function useSettingsDraft<T>(source: T) {
     }
     lastSource.current = sourceKey;
   }, [sourceKey, dirty, pending]);
-  const reset = (next = source) => {
+  const replaceSaved = (next: T, draft: T) => {
     setInitial(next);
-    setValue(next);
+    setValue(draft);
     setError(false);
+  };
+  const reset = (next = source) => {
+    replaceSaved(next, next);
     release();
   };
   const save = async (
@@ -130,7 +144,17 @@ export function useSettingsDraft<T>(source: T) {
       setPending(false);
     }
   };
-  return { value, setValue, initial, dirty, pending, error, reset, save };
+  return {
+    value,
+    setValue,
+    initial,
+    dirty,
+    pending,
+    error,
+    reset,
+    replaceSaved,
+    save,
+  };
 }
 
 export function SettingsSaveBar({
@@ -138,31 +162,73 @@ export function SettingsSaveBar({
   pending,
   error,
   onCancel,
+  sectionLabel,
 }: {
   dirty: boolean;
   pending: boolean;
   error: boolean;
   onCancel: () => void;
+  sectionLabel?: string;
 }) {
   const { t } = useTranslation();
+  const barRef = useRef<HTMLDivElement>(null);
+  const sticky = Boolean(sectionLabel && dirty);
+  useEffect(() => {
+    const bar = barRef.current;
+    const form = bar?.closest("form");
+    if (!sticky || !bar || !form) return;
+    const showFocus = () => {
+      const active = document.activeElement;
+      if (
+        !(active instanceof HTMLElement) ||
+        !form.contains(active) ||
+        bar.contains(active)
+      )
+        return;
+      const target = active.getBoundingClientRect();
+      const bounds = bar.getBoundingClientRect();
+      if (target.bottom > bounds.top && target.top < bounds.bottom) {
+        active.scrollIntoView({ block: "center" });
+      }
+    };
+    showFocus();
+    form.addEventListener("focusin", showFocus);
+    return () => form.removeEventListener("focusin", showFocus);
+  }, [sticky, error]);
   return (
-    <Stack gap="xs" mt="md">
+    <Stack
+      gap="xs"
+      mt="md"
+      ref={barRef}
+      className={sticky ? classes.stickySave : undefined}
+    >
       {error && (
         <Alert color="red" role="alert">
           {t("spaceAdmin.saveFailed")}
         </Alert>
       )}
-      <Group justify="flex-end">
-        <Button
-          variant="default"
-          disabled={!dirty || pending}
-          onClick={() => onCancel()}
+      <Group justify="flex-end" gap="xs">
+        {sticky && (
+          <Text role="status" size="sm" fw={500} me="auto">
+            {sectionLabel} · {t("Draft")}
+          </Text>
+        )}
+        <Group
+          gap="xs"
+          justify="flex-end"
+          className={sectionLabel ? classes.saveActions : undefined}
         >
-          {t("Cancel")}
-        </Button>
-        <Button type="submit" disabled={!dirty} loading={pending}>
-          {t("Save")}
-        </Button>
+          <Button
+            variant="default"
+            disabled={!dirty || pending}
+            onClick={() => onCancel()}
+          >
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" disabled={!dirty} loading={pending}>
+            {sectionLabel ? t("spaceAdmin.saveChanges") : t("Save")}
+          </Button>
+        </Group>
       </Group>
     </Stack>
   );

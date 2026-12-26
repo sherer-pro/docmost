@@ -28,6 +28,10 @@ import React, { useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { treeApiAtom } from "@/features/page/tree/atoms/tree-api-atom.ts";
+import {
+  handleCreatePageKeyDown,
+  useCreatePageAction,
+} from "@/features/page/tree/hooks/use-create-page-action";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
@@ -96,6 +100,7 @@ const INITIAL_TREE_BULK_STATE: SpaceTreeBulkState = {
 export function SpaceSidebar() {
   const { t } = useTranslation();
   const [tree] = useAtom(treeApiAtom);
+  const { loading: creatingPage, createPage } = useCreatePageAction(tree);
   const spaceTreeRef = useRef<SpaceTreeHandle>(null);
   const [treeBulkState, setTreeBulkState] = useState<SpaceTreeBulkState>(
     INITIAL_TREE_BULK_STATE,
@@ -188,10 +193,6 @@ export function SpaceSidebar() {
       onConfirm: () =>
         persistCustomLinks(customLinks.filter((item) => item.id !== link.id)),
     });
-  }
-
-  function handleCreatePage() {
-    tree?.create({ parentId: null, type: "internal", index: 0 });
   }
 
   async function handleCreateDatabase() {
@@ -502,7 +503,12 @@ export function SpaceSidebar() {
                     <ActionIcon
                       variant="default"
                       size={PAGE_TREE_ACTION_SIZE}
-                      onClick={handleCreatePage}
+                      data-create-page
+                      aria-busy={creatingPage}
+                      loading={creatingPage}
+                      disabled={!tree || creatingPage}
+                      onKeyDown={handleCreatePageKeyDown}
+                      onClick={(event) => void createPage(event.detail)}
                       aria-label={t("Create page")}
                     >
                       <IconSquareRoundedPlus
@@ -517,6 +523,7 @@ export function SpaceSidebar() {
                   >
                     <Menu.Target>
                       <AccessibleActionIcon
+                        data-create-page
                         variant="default"
                         size={PAGE_TREE_ACTION_SIZE}
                         label={t("Create")}
@@ -527,7 +534,8 @@ export function SpaceSidebar() {
                     <Menu.Dropdown>
                       <Menu.Item
                         leftSection={<IconSquareRoundedPlus size={18} />}
-                        onClick={handleCreatePage}
+                        disabled={!tree || creatingPage}
+                        onClick={(event) => void createPage(event.detail)}
                       >
                         {t("Create page")}
                       </Menu.Item>

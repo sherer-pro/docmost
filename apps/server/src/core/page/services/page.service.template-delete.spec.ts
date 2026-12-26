@@ -1,5 +1,6 @@
 jest.mock('lib0/decoding.js', () => ({ readVarString: jest.fn() }));
 
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { PageService } from './page.service';
 
 const ROOT_PAGE_ID = '10000000-0000-4000-8000-000000000001';
@@ -24,6 +25,7 @@ function chain(execute: () => unknown, executeTakeFirst?: () => unknown) {
 }
 
 describe('PageService template subtree deletion guard', () => {
+  const collaboration = { getPageContent: jest.fn() };
   const pageRepo = { removePage: jest.fn() };
   const attachmentQueue = { add: jest.fn() };
   const queueOutbox = {
@@ -134,7 +136,7 @@ describe('PageService template subtree deletion guard', () => {
       {} as any,
       {} as any,
       eventEmitter as any,
-      {} as any,
+      collaboration as any,
       {} as any,
       {} as any,
       {} as any,
@@ -150,6 +152,31 @@ describe('PageService template subtree deletion guard', () => {
       {} as any,
       queueOutbox as any,
     );
+  });
+
+  it('does not discard a draft by another author or a changed page', async () => {
+    const user = { id: 'user-1', workspaceId: 'workspace-1' } as any;
+    const page = {
+      id: ROOT_PAGE_ID,
+      creatorId: user.id,
+      workspaceId: user.workspaceId,
+    } as any;
+    await expect(
+      service.discardEmptyPage({ ...page, creatorId: 'other' }, user),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.discardEmptyPage({ ...page, title: 'Edited' }, user),
+    ).rejects.toThrow(ConflictException);
+    expect(collaboration.getPageContent).not.toHaveBeenCalled();
+    collaboration.getPageContent.mockResolvedValue({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'New' }] }],
+    });
+    await expect(service.discardEmptyPage(page, user)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
   });
 
   it.each([

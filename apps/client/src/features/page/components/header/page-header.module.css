@@ -27,6 +27,10 @@
     min-width: 0;
     padding-inline: 0 !important;
   }
+
+  @container (max-width: 21em) {
+    gap: 4px;
+  }
 }
 
 .actions {
@@ -35,5 +39,9 @@
     justify-content: flex-end !important;
     gap: 4px !important;
     padding-inline: 0 !important;
+  }
+
+  @container (max-width: 21em) {
+    gap: 2px !important;
   }
 }

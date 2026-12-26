@@ -1,4 +1,5 @@
-import { Group, Text, Switch, MantineSize } from "@mantine/core";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
+import { Switch, MantineSize } from "@mantine/core";
 import { useAtom } from "jotai";
 import { workspaceAtom } from "@/features/user/atoms/current-user-atom.ts";
 import React, { useState } from "react";
@@ -10,50 +11,51 @@ export default function EnforceSso() {
   const { t } = useTranslation();
 
   return (
-    <Group justify="space-between" wrap="nowrap" gap="xl">
-      <div>
-        <Text size="md">{t("Enforce SSO")}</Text>
-        <Text size="sm" c="dimmed">
-          {t(
-            "Once enforced, members will not be able to login with email and password.",
-          )}
-        </Text>
-      </div>
-
-      <EnforceSsoToggle />
-    </Group>
+    <SettingsSwitchRow
+      title={t("Enforce SSO")}
+      description={t(
+        "Once enforced, members will not be able to login with email and password.",
+      )}
+      control={(id) => <EnforceSsoToggle id={id} />}
+    />
   );
 }
 
 interface EnforceSsoToggleProps {
+  id?: string;
   size?: MantineSize;
   label?: string;
 }
-export function EnforceSsoToggle({ size, label }: EnforceSsoToggleProps) {
+export function EnforceSsoToggle({ id, size, label }: EnforceSsoToggleProps) {
   const { t } = useTranslation();
   const [workspace, setWorkspace] = useAtom(workspaceAtom);
-  const [checked, setChecked] = useState(workspace?.enforceSso);
+  const [pending, setPending] = useState(false);
 
   const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.currentTarget.checked;
+    setPending(true);
     try {
       const updatedWorkspace = await updateWorkspace({ enforceSso: value });
-      setChecked(value);
       setWorkspace(updatedWorkspace);
     } catch (err) {
       notifications.show({
         message: err?.response?.data?.message,
         color: "red",
       });
+    } finally {
+      setPending(false);
     }
   };
 
   return (
     <Switch
+      id={id}
       size={size}
       label={label}
       labelPosition="left"
-      defaultChecked={checked}
+      checked={Boolean(workspace?.enforceSso)}
+      disabled={pending}
+      aria-busy={pending}
       onChange={handleChange}
       aria-label={t("Toggle sso enforcement")}
     />

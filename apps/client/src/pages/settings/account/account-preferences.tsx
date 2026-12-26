@@ -17,10 +17,10 @@ export default function AccountPreferences() {
     <>
       <Helmet>
         <title>
-          {t("Preferences")} - {getAppName()}
+          {t("My preferences")} - {getAppName()}
         </title>
       </Helmet>
-      <SettingsTitle title={t("Preferences")} />
+      <SettingsTitle title={t("My preferences")} />
 
       <AccountTheme />
 

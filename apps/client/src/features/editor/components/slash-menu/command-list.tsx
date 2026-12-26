@@ -167,12 +167,22 @@ const CommandList = forwardRef<
   }, [selectedIndex]);
 
   return flatItems.length > 0 ? (
-    <Paper id="slash-command" shadow="md" p="xs" withBorder>
-      <ScrollArea viewportRef={viewportRef} h={350} w={270} scrollbarSize={8}>
+    <Paper
+      id="slash-command"
+      className={classes.menu}
+      shadow="md"
+      p="xs"
+      withBorder
+    >
+      <ScrollArea.Autosize
+        viewportRef={viewportRef}
+        mah="min(350px, var(--slash-menu-height))"
+        scrollbarSize={8}
+      >
         {groupedItemsWithGlobalIndex.map(({ category, categoryItems }) => (
           <div key={category}>
-            <Text c="dimmed" mb={4} fw={500} tt="capitalize">
-              {category}
+            <Text c="dimmed" mb={4} fw={500}>
+              {category === "basic" ? t("Basic") : t(category)}
             </Text>
             {categoryItems.map(({ item, globalIndex }) => (
               <UnstyledButton
@@ -183,12 +193,12 @@ const CommandList = forwardRef<
                   [classes.selectedItem]: globalIndex === selectedIndex,
                 })}
               >
-                <Group>
+                <Group wrap="nowrap">
                   <ActionIcon variant="default" component="div">
                     <item.icon size={18} />
                   </ActionIcon>
 
-                  <div style={{ flex: 1 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <Text size="sm" fw={500}>
                       {t(item.title)}
                     </Text>
@@ -202,7 +212,7 @@ const CommandList = forwardRef<
             ))}
           </div>
         ))}
-      </ScrollArea>
+      </ScrollArea.Autosize>
     </Paper>
   ) : null;
 });

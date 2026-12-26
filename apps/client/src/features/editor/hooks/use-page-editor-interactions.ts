@@ -112,13 +112,8 @@ export function usePageEditorInteractions({
         plainTextPasteRequestedRef.current = true;
       }
 
-      if (["ArrowUp", "ArrowDown", "Enter"].includes(event.key)) {
-        const slashCommand = document.querySelector("#slash-command");
-        if (slashCommand) {
-          return true;
-        }
-      }
-
+      // Let the active editor's slash suggestion handle navigation and Enter.
+      // Returning true here prevents ProseMirror from invoking its key handler.
       if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(
           event.key,

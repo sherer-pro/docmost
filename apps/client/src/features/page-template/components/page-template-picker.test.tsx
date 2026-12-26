@@ -338,6 +338,65 @@ describe("TemplateUseModal", () => {
     expect(button("Create page").disabled).toBe(true);
   });
 
+  it("keeps each title draft and rechecks the chosen destination across templates", async () => {
+    mocks.discover.mockResolvedValue({
+      items: [template(), template({ id: "review", title: "Review notes" })],
+      nextCursor: null,
+    });
+    const parents = [
+      { id: "parent-1", title: "Current page", parentPageId: null },
+      { id: "parent-2", title: "Team plans", parentPageId: null },
+    ];
+    mocks.destinations.mockImplementation(async ({ pageId }) => ({
+      rootAllowed: true,
+      items: parents.filter((parent) => !pageId || parent.id === pageId),
+      nextCursor: null,
+    }));
+    const choose = async (name: string) => {
+      const button = Array.from(container!.querySelectorAll("button")).find(
+        (v) => v.textContent?.includes(name),
+      )!;
+      await act(async () => button.click());
+      await settle();
+    };
+    const title = () =>
+      container!.querySelector<HTMLInputElement>(
+        'input[aria-label="Page title"]',
+      )!;
+    render();
+    await settle();
+    await choose("Meeting notes");
+    await choose("Change");
+    await choose("Team plans");
+    act(() => {
+      const input = title();
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, "Decisions");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await choose("Back");
+    await choose("Review notes");
+    expect(title().value).toBe("Review notes");
+    expect(container!.textContent).toContain("Space root / Team plans");
+    await choose("Back");
+    await choose("Meeting notes");
+    expect(title().value).toBe("Decisions");
+    expect(container!.textContent).toContain("Space root / Team plans");
+    expect(mocks.destinations).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pageId: "parent-2" }),
+    );
+    await choose("Create page");
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentPageId: "parent-2",
+        title: "Decisions",
+        templatePageId: "regular-1",
+      }),
+    );
+  });
+
   it("validates a blank title on retry as well as on create", async () => {
     mocks.discover.mockResolvedValue({
       items: [template()],

@@ -5,12 +5,14 @@ import { useTranslation } from "react-i18next";
 
 interface NoTableResultsProps {
   colSpan: number;
+  icon?: typeof IconSearchOff;
   text?: string;
   description?: string;
 }
 
 export default function NoTableResults({
   colSpan,
+  icon: Icon = IconSearchOff,
   text,
   description,
 }: NoTableResultsProps) {
@@ -21,7 +23,7 @@ export default function NoTableResults({
       <Table.Td colSpan={colSpan}>
         <Box py="xl">
           <Stack align="center" gap={6}>
-            <IconSearchOff
+            <Icon
               size={28}
               stroke={1.6}
               color="var(--mantine-color-dimmed)"

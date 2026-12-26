@@ -1,22 +1,28 @@
-.compactControl {
+.compactControl:global(.mantine-SegmentedControl-root) {
+  --mode-size: 44px;
   flex: 0 0 auto;
+  padding: 0;
 }
 
 .compactControl :global(.mantine-SegmentedControl-control) {
-  flex: 0 0 32px;
-  width: 32px;
-  min-width: 32px;
+  flex: 0 0 var(--mode-size);
+  width: var(--mode-size);
+  min-width: var(--mode-size);
 }
 
 .compactControl :global(.mantine-SegmentedControl-label) {
   box-sizing: border-box;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: var(--mode-size);
+  height: var(--mode-size);
   padding: 0;
   display: grid;
   place-items: center;
   line-height: 1;
+}
+
+.compactControl :global(.mantine-SegmentedControl-label[data-active]) {
+  color: light-dark(var(--mantine-color-blue-8), var(--mantine-color-blue-2));
+  box-shadow: inset 0 -3px currentColor;
 }
 
 .compactLabel {

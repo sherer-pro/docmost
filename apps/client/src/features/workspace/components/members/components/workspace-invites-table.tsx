@@ -11,7 +11,6 @@ import Paginate from "@/components/common/paginate.tsx";
 import { useCursorPaginate } from "@/hooks/use-cursor-paginate";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
 import tableClasses from "@/components/ui/responsive-table.module.css";
-import NoTableResults from "@/components/common/no-table-results.tsx";
 import {
   getResponsiveActionCellProps,
   getResponsiveMetaCellProps,
@@ -21,20 +20,24 @@ import {
 export default function WorkspaceInvitesTable() {
   const { t } = useTranslation();
   const { cursor, goNext, goPrev } = useCursorPaginate();
-  const { data, isLoading } = useWorkspaceInvitationsQuery({
+  const { data } = useWorkspaceInvitationsQuery({
     cursor,
     limit: 100,
   });
   const { isAdmin } = useUserRole();
 
+  const explanation = (
+    <Alert variant="light" color="blue" icon={<IconInfoCircle />}>
+      {t(
+        "Invited members who are yet to accept their invitation will appear here.",
+      )}
+    </Alert>
+  );
+  if (!data?.items.length) return explanation;
+
   return (
     <>
-      <Alert variant="light" color="blue" icon={<IconInfoCircle />}>
-        {t(
-          "Invited members who are yet to accept their invitation will appear here.",
-        )}
-      </Alert>
-
+      {explanation}
       <Table.ScrollContainer
         minWidth={600}
         className={tableClasses.responsiveScroll}
@@ -54,50 +57,42 @@ export default function WorkspaceInvitesTable() {
           </Table.Thead>
 
           <Table.Tbody>
-            {data?.items.length > 0 ? (
-              data?.items.map((invitation, index) => (
-                <Table.Tr key={index}>
-                  <Table.Td {...getResponsivePrimaryCellProps(t("Email"))}>
-                    <Group gap="sm" wrap="nowrap">
-                      <CustomAvatar avatarUrl="" name={invitation.email} />
-                      <div>
-                        <Text fz="sm" fw={500}>
-                          {invitation.email}
-                        </Text>
-                      </div>
-                    </Group>
-                  </Table.Td>
+            {data.items.map((invitation, index) => (
+              <Table.Tr key={index}>
+                <Table.Td {...getResponsivePrimaryCellProps(t("Email"))}>
+                  <Group gap="sm" wrap="nowrap">
+                    <CustomAvatar avatarUrl="" name={invitation.email} />
+                    <div>
+                      <Text fz="sm" fw={500}>
+                        {invitation.email}
+                      </Text>
+                    </div>
+                  </Group>
+                </Table.Td>
 
-                  <Table.Td {...getResponsiveMetaCellProps(t("Role"))}>
-                    {t(getUserRoleLabel(invitation.role))}
-                  </Table.Td>
+                <Table.Td {...getResponsiveMetaCellProps(t("Role"))}>
+                  {t(getUserRoleLabel(invitation.role))}
+                </Table.Td>
 
-                  <Table.Td {...getResponsiveMetaCellProps(t("Date"))}>
-                    {timeAgo(invitation.createdAt)}
-                  </Table.Td>
+                <Table.Td {...getResponsiveMetaCellProps(t("Date"))}>
+                  {timeAgo(invitation.createdAt)}
+                </Table.Td>
 
-                  <Table.Td {...getResponsiveActionCellProps()}>
-                    {isAdmin && (
-                      <InviteActionMenu invitationId={invitation.id} />
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))
-            ) : (
-              <NoTableResults colSpan={4} />
-            )}
+                <Table.Td {...getResponsiveActionCellProps()}>
+                  {isAdmin && <InviteActionMenu invitationId={invitation.id} />}
+                </Table.Td>
+              </Table.Tr>
+            ))}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
 
-      {data?.items.length > 0 && (
-        <Paginate
-          hasPrevPage={data?.meta?.hasPrevPage}
-          hasNextPage={data?.meta?.hasNextPage}
-          onNext={() => goNext(data?.meta?.nextCursor)}
-          onPrev={goPrev}
-        />
-      )}
+      <Paginate
+        hasPrevPage={data?.meta?.hasPrevPage}
+        hasNextPage={data?.meta?.hasNextPage}
+        onNext={() => goNext(data?.meta?.nextCursor)}
+        onPrev={goPrev}
+      />
     </>
   );
 }

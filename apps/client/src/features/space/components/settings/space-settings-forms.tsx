@@ -2,19 +2,23 @@ import { useState } from "react";
 import {
   Alert,
   Anchor,
+  Badge,
   Button,
   Checkbox,
   Divider,
   Group,
+  Menu,
   Paper,
-  Select,
+  Radio,
   Stack,
   Text,
+  Title,
 } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import {
   IconArrowDown,
   IconArrowUp,
+  IconDots,
   IconEdit,
   IconTrash,
 } from "@tabler/icons-react";
@@ -56,7 +60,13 @@ import { useSettingsDraft, SettingsSaveBar } from "./settings-draft";
 import { SpaceStartPageSettings } from "./space-start-page-settings";
 import classes from "./space-settings-page.module.css";
 
-export function SpaceGeneralSettings({ space }: { space: ISpace }) {
+export function SpaceSettingsIdentity({
+  space,
+  editIcon,
+}: {
+  space: ISpace;
+  editIcon: boolean;
+}) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -77,26 +87,50 @@ export function SpaceGeneralSettings({ space }: { space: ISpace }) {
     }
   };
   return (
-    <Stack gap="lg">
-      <Group>
-        <AvatarUploader
-          currentImageUrl={space.logo}
-          fallbackName={space.name}
-          size="60px"
-          variant="filled"
-          type={AvatarIconType.SPACE_ICON}
-          onUpload={changeIcon}
-          onRemove={() => changeIcon()}
-          isLoading={pending}
-        />
-        <div>
-          <Text fw={500}>{t("Icon")}</Text>
-          <Text size="sm" c="dimmed">
-            {t("spaceAdmin.iconImmediate")}
-          </Text>
+    <div className={classes.identity}>
+      <Group wrap="nowrap" gap="sm">
+        {editIcon && (
+          <AvatarUploader
+            currentImageUrl={space.logo}
+            fallbackName={space.name}
+            size="44px"
+            variant="filled"
+            type={AvatarIconType.SPACE_ICON}
+            onUpload={changeIcon}
+            onRemove={() => changeIcon()}
+            isLoading={pending}
+          />
+        )}
+        <div className={classes.identityText}>
+          <Group gap="xs">
+            <Title order={1} size="h2">
+              {space.name}
+            </Title>
+            <Badge
+              color={space.archivedAt ? "gray" : "green"}
+              variant="light"
+              c="var(--mantine-color-text)"
+            >
+              {t(space.archivedAt ? "Archived" : "spaceAdmin.active")}
+            </Badge>
+          </Group>
+          {editIcon && (
+            <Text size="sm" c="dimmed">
+              {t("spaceAdmin.iconImmediate")}
+            </Text>
+          )}
         </div>
       </Group>
-      {error && <Alert color="red">{t("spaceAdmin.saveFailed")}</Alert>}
+      {error && editIcon && (
+        <Alert color="red">{t("spaceAdmin.saveFailed")}</Alert>
+      )}
+    </div>
+  );
+}
+
+export function SpaceGeneralSettings({ space }: { space: ISpace }) {
+  return (
+    <Stack gap="lg">
       <EditSpaceForm space={space} />
       {!space.archivedAt && <SpaceStartPageSettings spaceId={space.id} />}
     </Stack>
@@ -105,7 +139,7 @@ export function SpaceGeneralSettings({ space }: { space: ISpace }) {
 
 export function SpaceDocumentSettings({ space }: { space: ISpace }) {
   const { t } = useTranslation();
-  const mutation = useUpdateSpaceMutation();
+  const mutation = useUpdateSpaceMutation({ inlineErrors: true });
   const form = useSettingsDraft({
     documentFields: space.settings?.documentFields ?? {},
     dictionaryEnabled: space.settings?.dictionary?.enabled === true,
@@ -215,7 +249,11 @@ export function SpaceDocumentSettings({ space }: { space: ISpace }) {
             }
           />
         </Stack>
-        <SettingsSaveBar {...form} onCancel={form.reset} />
+        <SettingsSaveBar
+          {...form}
+          sectionLabel={t("spaceAdmin.sections.documents")}
+          onCancel={form.reset}
+        />
       </form>
       <Divider />
       <Text size="sm" c="dimmed">
@@ -231,7 +269,7 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
   const { t } = useTranslation();
   const user = useAtomValue(userAtom);
   const workspace = useAtomValue(workspaceAtom);
-  const mutation = useUpdateSpaceMutation();
+  const mutation = useUpdateSpaceMutation({ inlineErrors: true });
   const defaults = {
     enforceMfa: workspace?.enforceMfa === true,
     enforceSso: workspace?.enforceSso === true,
@@ -312,8 +350,11 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
           )}
         </Stack>
       ),
-      labels: { confirm: t("Save"), cancel: t("Cancel") },
-      confirmProps: { color: "orange" },
+      labels: {
+        confirm: deletesShares ? t("spaceAdmin.deleteShares") : t("Save"),
+        cancel: t("Cancel"),
+      },
+      confirmProps: { className: classes.dangerAction },
       onConfirm: save,
     });
   };
@@ -332,7 +373,7 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
         </Text>
         {rows.map(([key, label, yes, no]) => (
           <Paper withBorder p="md" key={key}>
-            <Select
+            <Radio.Group
               label={t(label)}
               value={
                 form.value[key] === null
@@ -341,26 +382,40 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
                     ? "true"
                     : "false"
               }
-              data={[
-                {
-                  value: "inherit",
-                  label: t("spaceAdmin.inheritValue", {
-                    value: t(defaults[key] ? yes : no),
-                  }),
-                  disabled: !canLoosen,
-                },
-                { value: "true", label: t(yes) },
-                { value: "false", label: t(no), disabled: !canLoosen },
-              ]}
-              disabled={form.pending}
-              allowDeselect={false}
               onChange={(value) =>
                 form.setValue({
                   ...form.value,
                   [key]: value === "inherit" ? null : value === "true",
                 })
               }
-            />
+            >
+              <Group gap="md" mt="sm" align="start">
+                <Radio
+                  value="inherit"
+                  label={t("spaceAdmin.inherit")}
+                  description={t(defaults[key] ? yes : no)}
+                  disabled={form.pending || !canLoosen}
+                />
+                <Radio
+                  value="true"
+                  label={
+                    key === "disablePublicSharing"
+                      ? t("spaceAdmin.deny")
+                      : t("spaceAdmin.require")
+                  }
+                  disabled={form.pending}
+                />
+                <Radio
+                  value="false"
+                  label={
+                    key === "disablePublicSharing"
+                      ? t("spaceAdmin.allow")
+                      : t("spaceAdmin.optional")
+                  }
+                  disabled={form.pending || !canLoosen}
+                />
+              </Group>
+            </Radio.Group>
             <Text size="sm" mt="xs">
               {t("spaceAdmin.currentValue", {
                 value: t(
@@ -368,7 +423,7 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
                 ),
               })}
             </Text>
-            {form.dirty && (
+            {form.value[key] !== form.initial[key] && (
               <Text size="sm" mt="xs">
                 {t("spaceAdmin.afterSave", {
                   value: t((form.value[key] ?? defaults[key]) ? yes : no),
@@ -390,9 +445,40 @@ export function SpaceAccessSettings({ space }: { space: ISpace }) {
   );
 }
 
+function LinkAddress({ url }: { url: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const chars = Array.from(url);
+  if (chars.length <= 32) {
+    return (
+      <Text size="xs" c="dimmed" dir="ltr">
+        {url}
+      </Text>
+    );
+  }
+  return (
+    <Anchor
+      component="button"
+      type="button"
+      size="xs"
+      className={classes.linkAddress}
+      dir="ltr"
+      aria-label={t(expanded ? "spaceAdmin.hideUrl" : "spaceAdmin.showUrl")}
+      aria-description={url}
+      aria-expanded={expanded}
+      title={url}
+      onClick={() => setExpanded((open) => !open)}
+    >
+      {expanded
+        ? url
+        : `${chars.slice(0, 18).join("")}…${chars.slice(-11).join("")}`}
+    </Anchor>
+  );
+}
+
 export function SpaceNavigationSettings({ space }: { space: ISpace }) {
   const { t } = useTranslation();
-  const mutation = useUpdateSpaceMutation();
+  const mutation = useUpdateSpaceMutation({ inlineErrors: true });
   const form = useSettingsDraft<ISpaceCustomLink[]>(
     space.settings?.customLinks?.links ?? [],
   );
@@ -434,16 +520,21 @@ export function SpaceNavigationSettings({ space }: { space: ISpace }) {
             const Icon = getCustomLinkIcon(link.icon);
             return (
               <Paper withBorder p="sm" key={link.id} className={classes.row}>
-                <Icon size={20} />
+                <Icon size={20} className={classes.linkIcon} />
                 <div className={classes.rowContent}>
                   <Text fw={500}>{link.label}</Text>
-                  <Text size="xs" c="dimmed">
-                    {link.url}
-                  </Text>
+                  <LinkAddress url={link.url} />
                 </div>
-                <Group gap={2}>
+                <Group
+                  gap="xs"
+                  className={classes.linkActions}
+                  role="group"
+                  aria-label={link.label}
+                >
                   <AccessibleActionIcon
                     label={t("spaceAdmin.moveUp")}
+                    variant="default"
+                    size={36}
                     disabled={index === 0 || form.pending}
                     onClick={() => move(index, -1)}
                   >
@@ -451,29 +542,44 @@ export function SpaceNavigationSettings({ space }: { space: ISpace }) {
                   </AccessibleActionIcon>
                   <AccessibleActionIcon
                     label={t("spaceAdmin.moveDown")}
+                    variant="default"
+                    size={36}
                     disabled={index === form.value.length - 1 || form.pending}
                     onClick={() => move(index, 1)}
                   >
                     <IconArrowDown size={16} />
                   </AccessibleActionIcon>
-                  <AccessibleActionIcon
-                    label={t("Edit")}
-                    disabled={form.pending}
-                    onClick={() => setEditing(link)}
-                  >
-                    <IconEdit size={16} />
-                  </AccessibleActionIcon>
-                  <AccessibleActionIcon
-                    label={t("Delete")}
-                    disabled={form.pending}
-                    onClick={() =>
-                      form.setValue(
-                        form.value.filter((item) => item.id !== link.id),
-                      )
-                    }
-                  >
-                    <IconTrash size={16} />
-                  </AccessibleActionIcon>
+                  <Menu position="bottom-end" shadow="sm">
+                    <Menu.Target>
+                      <AccessibleActionIcon
+                        label={t("spaceAdmin.actions")}
+                        tooltip={false}
+                        disabled={form.pending}
+                        variant="default"
+                        size={36}
+                      >
+                        <IconDots size={18} />
+                      </AccessibleActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<IconEdit size={16} />}
+                        onClick={() => setEditing(link)}
+                      >
+                        {t("Edit")}
+                      </Menu.Item>
+                      <Menu.Item
+                        leftSection={<IconTrash size={16} />}
+                        onClick={() =>
+                          form.setValue(
+                            form.value.filter((item) => item.id !== link.id),
+                          )
+                        }
+                      >
+                        {t("Delete")}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
                 </Group>
               </Paper>
             );
@@ -486,13 +592,18 @@ export function SpaceNavigationSettings({ space }: { space: ISpace }) {
             {t("spaceAdmin.addLink")}
           </Button>
         </Stack>
-        <SettingsSaveBar {...form} onCancel={form.reset} />
+        <SettingsSaveBar
+          {...form}
+          sectionLabel={t("spaceAdmin.sections.navigation")}
+          onCancel={form.reset}
+        />
       </form>
       <CustomLinkFormModal
         opened={editing !== null}
         onClose={() => setEditing(null)}
         onSubmit={apply}
         isPending={false}
+        submitLabel={editing === "new" ? t("Add") : t("spaceAdmin.applyLink")}
         initialValue={editing && editing !== "new" ? editing : undefined}
       />
     </>

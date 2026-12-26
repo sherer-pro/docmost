@@ -521,7 +521,6 @@ export default function PageEditor({
     handleEditorDrop,
     handleScrollTo,
     debouncedUpdateContent,
-    setEditor,
     templateKind,
   });
   liveEditorRuntimeRef.current = {
@@ -533,7 +532,6 @@ export default function PageEditor({
     handleEditorDrop,
     handleScrollTo,
     debouncedUpdateContent,
-    setEditor,
     templateKind,
   };
 
@@ -581,8 +579,6 @@ export default function PageEditor({
       onCreate({ editor }) {
         if (editor) {
           // @ts-ignore
-          liveEditorRuntimeRef.current.setEditor(editor);
-          // @ts-ignore
           editor.storage.pageId = pageId;
           (editor.storage as any).templateKind =
             liveEditorRuntimeRef.current.templateKind;
@@ -611,11 +607,18 @@ export default function PageEditor({
   }, [extensions, pageId, showStatic]);
 
   useEffect(() => {
-    if (!editor) {
+    if (!editor || editor.isDestroyed) {
       return;
     }
 
+    // Tiptap can fire create before React attaches EditorContent. Consumers
+    // such as the title editor need a mounted view that can receive focus.
+    const publish = () => setEditor(editor);
+    if (editor.isInitialized) publish();
+    else editor.on("create", publish);
+
     return () => {
+      editor.off("create", publish);
       if (editorRef.current === editor) {
         editorRef.current = null;
       }

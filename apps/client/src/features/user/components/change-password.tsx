@@ -14,8 +14,8 @@ export default function ChangePassword() {
   const [opened, { open, close }] = useDisclosure(false);
 
   return (
-    <Group justify="space-between" wrap="nowrap" gap="xl">
-      <div style={{ minWidth: 0, flex: 1 }}>
+    <Group justify="space-between" gap="md">
+      <div style={{ minWidth: 0, flex: "1 1 16rem" }}>
         <Text size="md">{t("Password")}</Text>
         <Text size="sm" c="dimmed">
           {t("You can change your password here.")}

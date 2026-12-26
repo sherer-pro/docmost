@@ -1,11 +1,12 @@
 import { posToDOMRect, findParentNode, useEditorState } from "@tiptap/react";
 import { Node as PMNode } from "@tiptap/pm/model";
-import React, { useCallback } from "react";
+import React, { useCallback, useRef } from "react";
 import {
   EditorMenuProps,
   ShouldShowProps,
 } from "@/features/editor/components/table/types/types.ts";
 import { ActionIcon, Tooltip } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import {
   IconColumnInsertLeft,
   IconColumnInsertRight,
@@ -23,10 +24,17 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import { isCellSelection } from "@docmost/editor-ext";
 import { useTranslation } from "react-i18next";
 import { TableWidthModeSelector } from "./table-width-mode";
+import classes from "./table-menu.module.css";
 
 export const TableMenu = React.memo(
   ({ editor }: EditorMenuProps): JSX.Element => {
     const { t } = useTranslation();
+    const compact = useMediaQuery("(max-width: 30em)");
+    const activeTable = useRef<HTMLElement | null>(null);
+    const releaseSpace = useCallback(() => {
+      activeTable.current?.classList.remove(classes.withToolbar);
+      activeTable.current = null;
+    }, []);
     const columnMoveState = useEditorState({
       editor,
       selector: ({ editor: currentEditor }) => ({
@@ -52,6 +60,11 @@ export const TableMenu = React.memo(
 
       if (parent) {
         const dom = editor.view.nodeDOM(parent?.pos) as HTMLElement;
+        if (compact && activeTable.current !== dom) {
+          releaseSpace();
+          dom.classList.add(classes.withToolbar);
+          activeTable.current = dom;
+        }
         const rect = dom.getBoundingClientRect();
         return {
           getBoundingClientRect: () => rect,
@@ -64,7 +77,7 @@ export const TableMenu = React.memo(
         getBoundingClientRect: () => rect,
         getClientRects: () => [rect],
       };
-    }, [editor]);
+    }, [editor, compact, releaseSpace]);
 
     const toggleHeaderColumn = useCallback(() => {
       editor.chain().focus().toggleHeaderColumn().run();
@@ -110,8 +123,23 @@ export const TableMenu = React.memo(
       editor.chain().focus().deleteTable().run();
     }, [editor]);
 
+    const Actions = compact ? "div" : ActionIcon.Group;
+    const headerColumn = (
+      <Tooltip position="top" label={t("Toggle header column")}>
+        <ActionIcon
+          onClick={toggleHeaderColumn}
+          variant="default"
+          size="lg"
+          aria-label={t("Toggle header column")}
+        >
+          <IconTableColumn size={18} />
+        </ActionIcon>
+      </Tooltip>
+    );
+
     return (
       <BubbleMenu
+        key={compact ? "compact" : "desktop"}
         editor={editor}
         pluginKey="table-menu"
         resizeDelay={0}
@@ -120,23 +148,28 @@ export const TableMenu = React.memo(
           element.style.zIndex = "99";
         }}
         options={{
-          placement: "top",
+          placement: compact ? "bottom" : "top",
           offset: {
-            mainAxis: 15,
+            mainAxis: compact ? 8 : 15,
           },
-          flip: {
+          flip: !compact && {
             fallbackPlacements: ["top", "bottom"],
             padding: { top: 35 + 15, left: 8, right: 8, bottom: -Infinity },
             boundary: editor.options.element as HTMLElement,
           },
           shift: {
-            padding: 8 + 15,
-            crossAxis: true,
+            padding: compact ? 8 : 8 + 15,
+            crossAxis: !compact,
           },
+          onHide: releaseSpace,
         }}
         shouldShow={shouldShow}
       >
-        <ActionIcon.Group>
+        <Actions
+          role="group"
+          aria-label={t("Table")}
+          className={compact ? classes.touchActions : undefined}
+        >
           <Tooltip position="top" label={t("Add left column")}>
             <ActionIcon
               onClick={addColumnLeft}
@@ -194,6 +227,8 @@ export const TableMenu = React.memo(
             </ActionIcon>
           </Tooltip>
 
+          {compact && headerColumn}
+
           <Tooltip position="top" label={t("Add row above")}>
             <ActionIcon
               onClick={addRowAbove}
@@ -238,16 +273,7 @@ export const TableMenu = React.memo(
             </ActionIcon>
           </Tooltip>
 
-          <Tooltip position="top" label={t("Toggle header column")}>
-            <ActionIcon
-              onClick={toggleHeaderColumn}
-              variant="default"
-              size="lg"
-              aria-label={t("Toggle header column")}
-            >
-              <IconTableColumn size={18} />
-            </ActionIcon>
-          </Tooltip>
+          {!compact && headerColumn}
 
           <TableWidthModeSelector editor={editor} />
 
@@ -262,7 +288,7 @@ export const TableMenu = React.memo(
               <IconTrashX size={18} />
             </ActionIcon>
           </Tooltip>
-        </ActionIcon.Group>
+        </Actions>
       </BubbleMenu>
     );
   },

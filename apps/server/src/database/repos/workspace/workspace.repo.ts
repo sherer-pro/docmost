@@ -187,8 +187,9 @@ export class WorkspaceRepo {
   async updateDefaultPageEditMode(
     workspaceId: string,
     mode: 'read' | 'edit',
+    trx?: KyselyTransaction,
   ) {
-    return this.db
+    return dbOrTx(this.db, trx)
       .updateTable('workspaces')
       .set({
         settings: sql`COALESCE(settings, '{}'::jsonb)

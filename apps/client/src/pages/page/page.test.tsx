@@ -44,6 +44,9 @@ vi.mock("@/components/ui/empty-state.tsx", () => ({
 vi.mock("@/features/page/queries/page-query", () => ({
   usePageQuery: () => mocks.query(),
 }));
+vi.mock("@/features/page/components/cancel-page-creation", () => ({
+  CancelPageCreation: () => null,
+}));
 vi.mock("@/features/comment/hooks/use-comment-deep-link", () => ({
   useCommentDeepLink: () => undefined,
 }));

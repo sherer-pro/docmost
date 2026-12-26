@@ -3,6 +3,14 @@
     padding: 8px 0;
     margin: 48px auto;
 
+    @media screen and (max-width: 30em) {
+        :global(.ProseMirror[data-page-title] > h1) {
+            font-size: clamp(1.625rem, 8vw, 1.75rem);
+            line-height: 1.15;
+            overflow-wrap: anywhere;
+        }
+    }
+
     @media print {
         padding: 0;
         margin: 0;

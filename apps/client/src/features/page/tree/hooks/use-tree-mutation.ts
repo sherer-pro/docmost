@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useDragDropManager } from "react-dnd";
 import {
   CreateHandler,
@@ -8,7 +8,7 @@ import {
   RenameHandler,
   SimpleTree,
 } from "react-arborist";
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import { IMovePage, IPage } from "@/features/page/types/page.types.ts";
 import { useNavigate, useParams } from "react-router-dom";
@@ -24,6 +24,7 @@ import { SpaceTreeNode } from "@/features/page/tree/types.ts";
 import { buildPageUrl } from "@/features/page/page.utils.ts";
 import {
   dropTreeNode,
+  insertOrUpdateTreeNode,
   isTreeExternalDropResult,
   mapPageToTreeNode,
   resolveActiveTreeSlug,
@@ -31,9 +32,7 @@ import {
 } from "@/features/page/tree/utils";
 import { getSpaceUrl } from "@/lib/config.ts";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
-import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
-import { PageEditMode } from "@/features/user/types/user.types.ts";
-import { buildPageEditModeByPageId } from "@/features/user/utils/page-edit-mode.ts";
+import { useCreatedPageEditMode } from "@/features/user/hooks/use-created-page-edit-mode";
 
 function applyConfirmedTreeMove(
   currentData: SpaceTreeNode[],
@@ -71,6 +70,7 @@ function applyConfirmedTreeMove(
 
 export function useTreeMutation<T>(spaceId: string) {
   const dndManager = useDragDropManager();
+  const store = useStore();
   const [data, setData] = useAtom(treeDataAtom);
   const tree = useMemo(
     () => new SimpleTree<SpaceTreeNode>(structuredClone(data)),
@@ -84,9 +84,23 @@ export function useTreeMutation<T>(spaceId: string) {
   const { spaceSlug, pageSlug, databaseSlug } = useParams();
   const activeTreeSlug = resolveActiveTreeSlug({ pageSlug, databaseSlug });
   const emit = useQueryEmit();
-  const [user, setUser] = useAtom(userAtom);
+  const markEditable = useCreatedPageEditMode();
+  const creating = useRef(false);
 
-  const onCreate: CreateHandler<T> = async ({ parentId, index, type }) => {
+  const onCreate: CreateHandler<T> = async ({ parentId }) => {
+    if (creating.current) return null;
+    creating.current = true;
+    try {
+      await createAndOpen(parentId);
+    } finally {
+      creating.current = false;
+    }
+    // Selection is controlled by the route. A returned node would make Arborist
+    // focus the tree and start inline renaming after the editor has opened.
+    return null;
+  };
+
+  async function createAndOpen(parentId: string | null) {
     const payload: { spaceId: string; parentPageId?: string } = {
       spaceId: spaceId,
     };
@@ -97,40 +111,18 @@ export function useTreeMutation<T>(spaceId: string) {
     let createdPage: IPage;
     try {
       createdPage = await createPageMutation.mutateAsync(payload);
-    } catch (err) {
-      throw new Error("Failed to create page");
+    } catch {
+      // useCreatePageMutation reports the failure. Allow an explicit retry.
+      return;
     }
 
     const data = mapPageToTreeNode(createdPage);
-
-    let lastIndex: number;
-    if (parentId === null) {
-      lastIndex = tree.data.length;
-    } else {
-      lastIndex = tree.find(parentId).children.length;
-    }
-    // to place the newly created node at the bottom
-    index = lastIndex;
-
-    tree.create({ parentId, index, data });
-    setData(tree.data);
-
-    if (user) {
-      setUser({
-        ...user,
-        settings: {
-          ...user.settings,
-          preferences: {
-            ...user.settings?.preferences,
-            pageEditModeByPageId: buildPageEditModeByPageId(
-              user.settings?.preferences?.pageEditModeByPageId,
-              createdPage.id,
-              PageEditMode.Edit,
-            ),
-          },
-        },
-      });
-    }
+    const { tree: updatedTree, index } = insertOrUpdateTreeNode(
+      store.get(treeDataAtom),
+      data,
+    );
+    setData(updatedTree);
+    markEditable(createdPage.id);
 
     setTimeout(() => {
       emit({
@@ -149,9 +141,8 @@ export function useTreeMutation<T>(spaceId: string) {
       createdPage.slugId,
       createdPage.title,
     );
-    navigate(pageUrl);
-    return data;
-  };
+    await navigate(pageUrl, { state: { newBlankPageId: createdPage.id } });
+  }
 
   const onMove: MoveHandler<T> = async (args: {
     dragIds: string[];

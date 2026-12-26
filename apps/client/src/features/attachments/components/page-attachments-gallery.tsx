@@ -102,7 +102,7 @@ export function PageAttachmentsGallery({
       maximumFractionDigits: 1,
     }).format(bytes / (bytes >= 1048576 ? 1048576 : bytes >= 1024 ? 1024 : 1));
   return (
-    <Stack>
+    <Stack className={classes.responsiveRegion}>
       <TextInput
         label={t("Search")}
         value={search}

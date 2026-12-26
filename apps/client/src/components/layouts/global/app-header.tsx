@@ -42,6 +42,7 @@ export function AppHeader({ restricted = false }: { restricted?: boolean }) {
                   aria-label={t("Sidebar toggle")}
                   aria-controls="docmost-primary-sidebar"
                   aria-expanded={mobileOpened}
+                  data-mobile-sidebar-toggle
                   opened={mobileOpened}
                   onClick={toggleMobile}
                   hiddenFrom="sm"

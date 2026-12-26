@@ -55,6 +55,7 @@ import { usePageTemplateCapabilitiesQuery } from "../queries/page-template-query
 import { useEditorIsolation } from "@/features/editor/editor-isolation-context";
 import { getPageBreadcrumbs } from "@/features/page/services/page-service";
 import { queryClient } from "@/lib/query-client";
+import { useCreatedPageEditMode } from "@/features/user/hooks/use-created-page-edit-mode";
 
 type PickerRequest = {
   mode: "create" | "apply";
@@ -163,6 +164,7 @@ export function TemplateUseModal({
 }) {
   const { t } = useTranslation();
   const isMobile = useMediaQuery("(max-width: 48em)");
+  const markEditable = useCreatedPageEditMode();
   const [step, setStep] = useState<0 | 1>(initialTemplate ? 1 : 0);
   const [selectedTemplate, setSelectedTemplate] =
     useState<PageTemplateDiscoveryItem | null>(initialTemplate ?? null);
@@ -176,6 +178,8 @@ export function TemplateUseModal({
   const templateRequestRef = useRef(0);
 
   const [title, setTitle] = useState(initialTemplate?.title ?? "");
+  const draftTitles = useRef(new Map<string, string>());
+  const chosenParent = useRef<string | undefined>(undefined);
   const [destinationQuery, setDestinationQuery] = useState("");
   const [debouncedDestinationQuery] = useDebouncedValue(destinationQuery, 200);
   const [destinations, setDestinations] = useState<PageTemplateDestination[]>(
@@ -303,6 +307,8 @@ export function TemplateUseModal({
   }, [loadTemplates, opened, step]);
 
   useEffect(() => {
+    draftTitles.current.clear();
+    chosenParent.current = undefined;
     if (!opened) return;
     setStep(initialTemplate ? 1 : 0);
     setSelectedTemplate(initialTemplate ?? null);
@@ -313,7 +319,7 @@ export function TemplateUseModal({
     setChangingDestination(false);
     setChanged(false);
     setCollaborationUnavailable(false);
-  }, [initialTemplate, opened]);
+  }, [defaultParentPageId, initialTemplate, opened, spaceId, targetPageId]);
 
   const [parentError, setParentError] = useState(false);
   const [checkParent, setCheckParent] = useState(0);
@@ -324,16 +330,18 @@ export function TemplateUseModal({
     setParentError(false);
     setChangingDestination(false);
     setDestinationQuery("");
+    const requestedParent = chosenParent.current ?? defaultParentPageId;
+    const pageId = requestedParent === "root" ? undefined : requestedParent;
     getPageTemplateDestinations({
       spaceId,
       purpose: "destination",
-      pageId: defaultParentPageId,
+      pageId,
       limit: 1,
     })
       .then((result) => {
         if (cancelled) return;
-        const initial = defaultParentPageId
-          ? result.items.find((item) => item.id === defaultParentPageId)
+        const initial = pageId
+          ? result.items.find((item) => item.id === pageId)
           : result.rootAllowed
             ? "root"
             : undefined;
@@ -430,7 +438,7 @@ export function TemplateUseModal({
 
   const chooseTemplate = (template: PageTemplateDiscoveryItem) => {
     setSelectedTemplate(template);
-    setTitle(template.title ?? "");
+    setTitle(draftTitles.current.get(template.id) ?? template.title ?? "");
     setStep(1);
   };
 
@@ -489,6 +497,7 @@ export function TemplateUseModal({
         parentPageId: selectedParent === "root" ? undefined : selectedParent,
         title: title.trim(),
       });
+      markEditable(result.page.id);
       onCreated(result.page);
     } catch (error) {
       if (error?.response?.data?.code === "page_template_source_changed") {
@@ -526,7 +535,7 @@ export function TemplateUseModal({
       title={t(
         targetPageId ? "docBlocks.applyTemplate" : "Create page from template",
       )}
-      centered
+      centered={step === 0}
       size={step === 1 ? "min(66rem, 95vw)" : "lg"}
       fullScreen={Boolean(isMobile)}
       closeOnClickOutside={!submitting}
@@ -686,7 +695,12 @@ export function TemplateUseModal({
                   disabled={submitting}
                   label={t("Page title")}
                   value={title}
-                  onChange={(event) => setTitle(event.currentTarget.value)}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (selectedTemplate)
+                      draftTitles.current.set(selectedTemplate.id, value);
+                    setTitle(value);
+                  }}
                   placeholder={selectedTemplate?.title || t("Untitled")}
                 />
 
@@ -791,6 +805,7 @@ export function TemplateUseModal({
                               description={t("Create a top-level page.")}
                               icon={<IconFolder size={18} />}
                               onClick={() => {
+                                chosenParent.current = "root";
                                 setParent("root");
                                 setChangingDestination(false);
                               }}
@@ -804,6 +819,7 @@ export function TemplateUseModal({
                               title={item.title || t("Untitled")}
                               icon={item.icon || <IconFile size={18} />}
                               onClick={() => {
+                                chosenParent.current = item.id;
                                 setParent(item);
                                 setChangingDestination(false);
                               }}

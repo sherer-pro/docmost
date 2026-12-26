@@ -1,3 +1,27 @@
+.switchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.switchLabel {
+  display: block;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.switchRow :global(.mantine-Switch-body) {
+  min-height: rem(44px);
+  align-items: center;
+}
+
+.frequency {
+  grid-column: 1 / -1;
+  width: min(100%, rem(240px));
+  justify-self: end;
+}
+
 .row {
   display: flex;
   align-items: center;

@@ -6,6 +6,7 @@ import {
   dropTreeNode,
   insertDatabaseRowNode,
   insertOrUpdateTreeNode,
+  findBreadcrumbPath,
   findTreeNodesByIds,
   mapDatabaseToTreeNode,
   mapPageToTreeNode,
@@ -37,6 +38,18 @@ function createNode(
     children,
   };
 }
+
+describe("findBreadcrumbPath", () => {
+  it("leaves empty titles intact for localized labels, including unrelated nodes", () => {
+    const child = { ...createNode("child"), name: "" };
+    const parent = { ...createNode("parent", [child]), name: "" };
+    const sibling = { ...createNode("sibling"), name: "" };
+    const tree = [sibling, parent];
+    const before = structuredClone(tree);
+    assert.deepEqual(findBreadcrumbPath(tree, "child"), [parent, child]);
+    assert.deepEqual(tree, before);
+  });
+});
 
 describe("dropTreeNode", () => {
   it("removes a node together with all descendants", () => {
@@ -71,7 +84,6 @@ describe("dropTreeNode", () => {
       ["right-child"],
     );
   });
-
 });
 
 describe("tree node mappers", () => {

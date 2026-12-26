@@ -7,30 +7,21 @@ import {
   Stack,
   Textarea,
 } from "@mantine/core";
-import React, { useEffect } from "react";
+import { useRef } from "react";
 import { useForm } from "@mantine/form";
-import { zodResolver } from "@/lib/zod-resolver";
-import * as z from "zod";
+import slugify from "@sindresorhus/slugify";
 import { useNavigate } from "react-router-dom";
 import { useCreateSpaceMutation } from "@/features/space/queries/space-query.ts";
 import { computeSpaceSlug } from "@/lib";
 import { getSpaceUrl } from "@/lib/config.ts";
 import { useTranslation } from "react-i18next";
+import {
+  isSpaceAddressTaken,
+  spaceFormValidation,
+} from "./space-form-validation";
+import classes from "./settings/space-settings-page.module.css";
 
-const formSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  slug: z
-    .string()
-    .trim()
-    .min(2)
-    .max(100)
-    .regex(
-      /^[a-zA-Z0-9]+$/,
-      "Space slug must be alphanumeric. No special characters",
-    ),
-  description: z.string().max(500),
-});
-type FormValues = z.infer<typeof formSchema>;
+type FormValues = { name: string; slug: string; description: string };
 
 export function CreateSpaceForm({
   administration = false,
@@ -40,10 +31,11 @@ export function CreateSpaceForm({
   const { t } = useTranslation();
   const createSpaceMutation = useCreateSpaceMutation();
   const navigate = useNavigate();
+  const addressEdited = useRef(false);
 
   const form = useForm<FormValues>({
-    validate: zodResolver(formSchema),
-    validateInputOnChange: ["slug"],
+    validate: spaceFormValidation(t),
+    validateInputOnBlur: ["slug"],
     initialValues: {
       name: "",
       slug: "",
@@ -51,48 +43,43 @@ export function CreateSpaceForm({
     },
   });
 
-  useEffect(() => {
-    const name = form.values.name;
-    const words = name.trim().split(/\s+/);
+  const changeName = (name: string) => {
+    form.setFieldValue("name", name);
+    if (addressEdited.current) return;
+    const initials = computeSpaceSlug(name.trim());
+    const slug =
+      initials.length >= 2 && !/\P{ASCII}/u.test(name)
+        ? initials
+        : slugify(name, { separator: "" });
+    form.setFieldValue("slug", slug.slice(0, 100));
+  };
 
-    // Check if the last character is a space or if the last word is a single character (indicating it's in progress)
-    const lastChar = name[name.length - 1];
-    const lastWordIsIncomplete =
-      words.length > 1 && words[words.length - 1].length === 1;
-
-    if (lastChar !== " " || lastWordIsIncomplete) {
-      const slug = computeSpaceSlug(name);
-      form.setFieldValue("slug", slug);
-    }
-  }, [form.values.name]);
-
-  const handleSubmit = async (data: {
-    name?: string;
-    slug?: string;
-    description?: string;
-  }) => {
-    const spaceData = {
-      name: data.name,
-      slug: data.slug,
-      description: data.description,
-    };
-
+  const handleSubmit = async (data: FormValues) => {
+    if (createSpaceMutation.isPending) return;
     try {
-      const createdSpace = await createSpaceMutation.mutateAsync(spaceData);
+      const createdSpace = await createSpaceMutation.mutateAsync({
+        ...data,
+        name: data.name.trim(),
+      });
       navigate(
         administration
           ? `/settings/spaces/${createdSpace.slug}/general`
           : getSpaceUrl(createdSpace.slug),
       );
-    } catch {
-      // Keep the form open with its values for retry.
+    } catch (error) {
+      if (isSpaceAddressTaken(error)) {
+        form.setFieldError("slug", t("spaceAdmin.addressTaken"));
+      }
     }
   };
 
   return (
     <>
       <Box maw="500" mx="auto">
-        <form onSubmit={form.onSubmit((values) => handleSubmit(values))}>
+        <form
+          className={classes.identityForm}
+          onSubmit={form.onSubmit(handleSubmit)}
+        >
           <Stack>
             <TextInput
               withAsterisk
@@ -100,16 +87,27 @@ export function CreateSpaceForm({
               label={t("Space name")}
               placeholder={t("e.g Product Team")}
               variant="filled"
+              disabled={createSpaceMutation.isPending}
               {...form.getInputProps("name")}
+              onChange={(event) => changeName(event.currentTarget.value)}
             />
 
             <TextInput
               withAsterisk
               id="slug"
               label={t("spaceAdmin.spaceAddress")}
-              placeholder={t("e.g product")}
+              description={t("spaceAdmin.addressRule")}
+              placeholder="editorial"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               variant="filled"
+              disabled={createSpaceMutation.isPending}
               {...form.getInputProps("slug")}
+              onChange={(event) => {
+                addressEdited.current = true;
+                form.setFieldValue("slug", event.currentTarget.value);
+              }}
             />
 
             <Textarea
@@ -120,15 +118,17 @@ export function CreateSpaceForm({
               autosize
               minRows={2}
               maxRows={8}
+              disabled={createSpaceMutation.isPending}
               {...form.getInputProps("description")}
             />
           </Stack>
 
-          {createSpaceMutation.isError && (
-            <Alert mt="md" color="red" role="alert">
-              {t("spaceAdmin.saveFailed")}
-            </Alert>
-          )}
+          {createSpaceMutation.isError &&
+            !isSpaceAddressTaken(createSpaceMutation.error) && (
+              <Alert mt="md" color="red" role="alert">
+                {t("spaceAdmin.saveFailed")}
+              </Alert>
+            )}
           <Group justify="flex-end" mt="md">
             <Button type="submit" loading={createSpaceMutation.isPending}>
               {t("Create")}

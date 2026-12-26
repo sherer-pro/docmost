@@ -249,6 +249,13 @@ async function fixture(
         return ok(workspace);
       }
       if (pathname === "/spaces" && request.method() === "POST") {
+        if (spaces.some((space) => space.slug === body.slug))
+          return route.fulfill({
+            status: 400,
+            json: {
+              message: "Space slug exists. Please use a unique space slug",
+            },
+          });
         const space = {
           ...spaces[0],
           ...body,
@@ -432,6 +439,10 @@ async function fixture(
     conflict: () => {
       groupPolicy.revision++;
     },
+    conflictSpace: () => {
+      policy.allowSyncedTemplate = false;
+      policy.revision++;
+    },
     spaces,
   };
 }
@@ -466,6 +477,7 @@ test("server search, archive filters, list return, saves, errors, Back, slug rep
   await expect(
     page.getByText("Could not save changes.", { exact: false }),
   ).toBeVisible();
+  await expect(page.getByText("Temporary test failure")).toHaveCount(0);
   await expect(page.getByLabel("Space name", { exact: true })).toHaveValue(
     "Changed research",
   );
@@ -635,6 +647,7 @@ test("creation opens administration settings or catalog content according to its
   data.failNext();
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Temporary test failure")).toHaveCount(0);
   await expect(dialog.getByLabel("Space name", { exact: false })).toHaveValue(
     "Created admin",
   );
@@ -666,10 +679,12 @@ test("document cancellation and access confirmation apply only the saved section
   await dictionary.check();
   await page
     .locator("main")
-    .getByRole("button", { name: "Save", exact: true })
+    .getByRole("button", { name: "Save changes", exact: true })
     .click();
   await expect(
-    page.locator("main").getByRole("button", { name: "Save", exact: true }),
+    page
+      .locator("main")
+      .getByRole("button", { name: "Save changes", exact: true }),
   ).toBeDisabled();
   expect(data.writes.at(-1).body).toEqual({ dictionaryEnabled: true });
   await page
@@ -677,11 +692,9 @@ test("document cancellation and access confirmation apply only the saved section
     .getByRole("link", { name: "Access", exact: true })
     .click();
   await page
-    .getByRole("textbox", { name: "Public sharing", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "Public links disabled", exact: true })
-    .click();
+    .getByRole("radiogroup", { name: "Public sharing", exact: true })
+    .getByRole("radio", { name: "Block", exact: true })
+    .check();
   expect(data.writes).toHaveLength(1);
   await page
     .locator("main")
@@ -699,7 +712,9 @@ test("document cancellation and access confirmation apply only the saved section
     .locator("main")
     .getByRole("button", { name: "Save", exact: true })
     .click();
-  await confirmation.getByRole("button", { name: "Save", exact: true }).click();
+  await confirmation
+    .getByRole("button", { name: "Block and delete links", exact: true })
+    .click();
   await expect(
     page.locator("main").getByRole("button", { name: "Save", exact: true }),
   ).toBeDisabled();
@@ -749,6 +764,304 @@ test("template space and group drafts save independently and retain a conflict",
       .getByRole("form", { name: "Selected group permissions" })
       .getByLabel("Create template", { exact: true }),
   ).not.toBeChecked();
+});
+
+test("template conflict keeps unrelated remote changes and guards the merged draft", async ({
+  page,
+}) => {
+  const data = await fixture(page);
+  await page.goto("/settings/spaces/space1/templates");
+  await page
+    .getByLabel("Enable page templates in this space", { exact: true })
+    .check();
+  data.conflictSpace();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  const alert = page.getByRole("alert", { name: "Settings changed elsewhere" });
+  await expect(alert).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await alert.getByText("Saved version", { exact: true }).click();
+  await expect(
+    alert.getByText("Allow linked pages", { exact: true }),
+  ).toBeVisible();
+  await alert.getByRole("button", { name: "Keep my edits" }).click();
+  expect(data.writes).toHaveLength(1);
+  await expect(
+    page.getByLabel("Enable page templates in this space"),
+  ).toBeChecked();
+  await expect(page.getByLabel("Allow linked pages")).not.toBeChecked();
+  await page
+    .getByRole("navigation", { name: "Space settings" })
+    .getByRole("link", { name: "Documents" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Keep editing" })
+    .click();
+  await save.click();
+  await expect.poll(() => data.writes.length).toBe(2);
+  await expect(save).toBeDisabled();
+  expect(data.writes[1].body).toMatchObject({
+    templatesEnabled: true,
+    allowSyncedTemplate: false,
+    expectedRevision: 2,
+  });
+});
+
+test.describe("mobile space settings", () => {
+  test.use({ hasTouch: true, isMobile: true, locale: "ru-RU" });
+
+  for (const width of [320, 360, 390]) {
+    test(`group selection and explicit template conflict reset at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
+      const data = await fixture(
+        page,
+        "ru-RU",
+        width === 360 ? "light" : "dark",
+      );
+      await page.goto("/settings/spaces/space1/templates");
+      const groups = page.getByRole("textbox", { name: "Группы", exact: true });
+      await groups.tap();
+      const option = page.getByRole("option", { name: "Editors" });
+      await expect(option).toBeInViewport();
+      await expect(groups).toBeInViewport();
+      await option.tap();
+      const form = page.getByRole("form", { name: "Права выбранной группы" });
+      const inherit = form.getByLabel("Наследовать политику пространства");
+      const create = form.getByLabel("Создать шаблон", { exact: true });
+      await inherit.uncheck();
+      await create.uncheck();
+      data.conflict();
+      await form.getByRole("button", { name: "Сохранить", exact: true }).tap();
+      const alert = form.getByRole("alert");
+      await expect(alert).toHaveCount(1);
+      const reset = alert.getByRole("button", { name: "Сбросить черновик" });
+      await expect(reset).toBeVisible();
+      await expect(
+        alert.getByRole("button", { name: "Оставить мои правки" }),
+      ).toBeVisible();
+      await expect(
+        form.getByRole("button", { name: "Сохранить", exact: true }),
+      ).toHaveCount(0);
+      await expect(create).not.toBeChecked();
+      await expectContentToFit(page);
+      expect(
+        await alert.evaluate((el) =>
+          [el, ...el.querySelectorAll("p,button,button span")].every(
+            (node) =>
+              node.scrollWidth <= node.clientWidth + 1 &&
+              node.scrollHeight <= node.clientHeight + 1,
+          ),
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath(`conflict-${width}.png`),
+      });
+      await reset.tap();
+      await expect(inherit).toBeChecked();
+      await expect(create).toBeChecked();
+      await expect(alert).toHaveCount(0);
+      expect(data.writes).toHaveLength(1);
+    });
+  }
+
+  test("manual address survives renaming, validation, duplicate and retry", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const data = await fixture(page, "ru-RU", "dark");
+    await page.goto("/settings/spaces");
+    await page.getByRole("button", { name: "Создать пространство" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Создать пространство" });
+    const name = dialog.getByLabel("Название пространства");
+    const slug = dialog.getByLabel("Адрес пространства");
+    const create = dialog.getByRole("button", { name: "Создать", exact: true });
+    await name.fill("Редакция");
+    await expect(slug).toHaveValue(/^[a-zA-Z0-9]{2,100}$/);
+    await slug.fill("продукт");
+    await create.tap();
+    await expect(
+      dialog.getByText(/Введите от 2 до 100 латинских/),
+    ).toBeVisible();
+    expect(data.writes).toHaveLength(0);
+    await slug.fill("space1");
+    await create.tap();
+    await expect(dialog.getByText(/Этот адрес уже занят/)).toBeVisible();
+    await slug.fill("team");
+    await name.fill("Команда проекта");
+    await expect(slug).toHaveValue("team");
+    data.failNext();
+    await create.tap();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(slug).toHaveValue("team");
+    await create.tap();
+    await expect(page).toHaveURL(/\/settings\/spaces\/team\/general$/);
+    await expect(page.getByText("Temporary test failure")).toHaveCount(0);
+    await expect(page.getByText("Пространство успешно создано")).toHaveCount(1);
+    await expect(
+      page.getByLabel("Название пространства", { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath("general-320.png") });
+    expect(data.writes).toHaveLength(3);
+  });
+
+  test("compact Russian actions and access choices stay legible on narrow screens", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const data = await fixture(page, "ru-RU", "light");
+    for (const section of ["members", "ai", "access"]) {
+      await page.goto(`/settings/spaces/space1/${section}`);
+      const main = page.locator("main");
+      await expect(main.getByRole("region")).toBeVisible();
+      if (section === "members") {
+        await expect(
+          main.getByRole("button", { name: "Добавить участников" }),
+        ).toBeVisible();
+      } else if (section === "ai") {
+        await expect(
+          main.getByRole("link", { name: /Открыть полные настройки/ }),
+        ).toBeVisible();
+      } else {
+        const sharing = main.getByRole("radiogroup", { name: "Общий доступ" });
+        await expect(
+          sharing.getByRole("radio", { name: "Как в рабочей области" }),
+        ).toBeChecked();
+        await sharing.getByRole("radio", { name: "Запретить" }).check();
+        await expect(
+          main.getByText("После сохранения: Публичные ссылки запрещены"),
+        ).toBeVisible();
+        await main
+          .getByRole("button", { name: "Сохранить", exact: true })
+          .tap();
+        const dialog = page.getByRole("dialog", {
+          name: "Сохранить изменения доступа?",
+        });
+        await expect(
+          dialog.getByRole("button", { name: "Запретить и удалить ссылки" }),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "Отменить" }).tap();
+        expect(data.writes).toHaveLength(0);
+      }
+      await expectContentToFit(page);
+      const clipped = await main
+        .locator(".mantine-Button-label, .mantine-Radio-label")
+        .evaluateAll((nodes) =>
+          nodes
+            .filter(
+              (node) =>
+                node.scrollWidth > node.clientWidth + 1 ||
+                node.scrollHeight > node.clientHeight + 1,
+            )
+            .map((node) => node.textContent),
+        );
+      expect(clipped).toEqual([]);
+    }
+  });
+
+  test("link actions stay reachable and the draft saves only at section level", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const data = await fixture(page, "ru-RU", "light");
+    await page.goto("/settings/spaces/space1/navigation");
+    const main = page.locator("main");
+    const add = main.getByRole("button", { name: "Добавить ссылку" });
+    const dialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByLabel("Название ссылки") });
+    const label = "Справочник редакции";
+    const url = "https://example.com/handbook";
+    const save = main.getByRole("button", { name: "Сохранить изменения" });
+    await add.tap();
+    await dialog.getByLabel("Название ссылки").fill(label);
+    await dialog.getByLabel("URL").fill(url);
+    await dialog.getByRole("button", { name: "Добавить", exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const title = main.getByText(label, { exact: true });
+    expect(
+      await title.evaluate(
+        (el) =>
+          el.getBoundingClientRect().height /
+          parseFloat(getComputedStyle(el).lineHeight),
+      ),
+    ).toBeLessThan(2.1);
+    await page.screenshot({ path: testInfo.outputPath("navigation-320.png") });
+    const actions = main.getByRole("group", { name: label });
+    const openMenu = actions.getByRole("button", { name: "Действия" });
+    await openMenu.press("Enter");
+    await page.getByRole("menuitem", { name: "Редактировать" }).press("Enter");
+    const longUrl = url + "/team/project-planning-internal";
+    await dialog.getByLabel("URL").fill(longUrl);
+    await dialog.getByRole("button", { name: "Применить" }).tap();
+    await main.getByRole("button", { name: "Показать адрес целиком" }).tap();
+    await expect(main.getByText(longUrl)).toBeVisible();
+    await add.click();
+    await dialog.getByLabel("Название ссылки").fill("Блог");
+    await dialog.getByLabel("URL").fill("https://example.com/blog");
+    await dialog.getByRole("button", { name: "Добавить", exact: true }).tap();
+    await actions
+      .getByRole("button", { name: "Переместить ниже" })
+      .press("Enter");
+    await expect(
+      actions.getByRole("button", { name: "Переместить ниже" }),
+    ).toBeDisabled();
+    await main
+      .getByRole("group", { name: "Блог" })
+      .getByRole("button", { name: "Действия" })
+      .tap();
+    await page.getByRole("menuitem", { name: "Удалить" }).tap();
+    await expect(main.getByText("Блог")).toHaveCount(0);
+    expect(data.writes).toHaveLength(0);
+    await save.tap();
+    await expect(
+      main.getByRole("status").filter({ hasText: "Черновик" }),
+    ).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    expect(data.writes).toHaveLength(1);
+    expect(data.writes[0].body.customLinks.links).toEqual([
+      expect.objectContaining({ label, url: longUrl }),
+    ]);
+    await page.reload();
+    await expect(title).toBeVisible();
+    await expectContentToFit(page);
+  });
+
+  test("document actions stay visible and keyboard focus stays clear of them", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const data = await fixture(page, "ru-RU", "dark");
+    await page.goto("/settings/spaces/space1/documents");
+    const dictionary = page.getByLabel("Включить словарь", { exact: true });
+    await dictionary.check();
+    const save = page.getByRole("button", { name: "Сохранить изменения" });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    const link = page.getByRole("link", { name: "Открыть словарь" });
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 1 });
+    expect(
+      await link.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(b.left + 4, b.top + b.height / 2),
+        );
+      }),
+    ).toBe(true);
+    await link.press("Enter");
+    await page.getByRole("button", { name: "Продолжить редактирование" }).tap();
+    expect(data.writes).toHaveLength(0);
+    await save.tap();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Черновик" }),
+    ).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    expect(data.writes[0].body).toEqual({ dictionaryEnabled: true });
+  });
 });
 
 for (const locale of ["en-US", "ru-RU"])

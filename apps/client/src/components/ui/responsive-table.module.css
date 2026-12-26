@@ -2,15 +2,16 @@
   width: 100%;
 }
 
+.responsiveScroll:has(.responsiveTable),
+.responsiveRegion {
+  container: responsive-table / inline-size;
+}
+
 .actionCell {
   text-align: right;
 }
 
-@media (max-width: 48em) {
-  .responsiveScroll {
-    overflow: visible;
-  }
-
+@container responsive-table (max-width: 48rem) {
   .responsiveScroll :global(.mantine-ScrollArea-content) {
     width: 100% !important;
     min-width: 0 !important;

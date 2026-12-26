@@ -1,7 +1,6 @@
 import {
   Alert,
   Anchor,
-  Badge,
   Button,
   Group,
   NavLink,
@@ -25,7 +24,6 @@ import { Helmet } from "react-helmet-async";
 import { useTranslation } from "react-i18next";
 import { useAtomValue } from "jotai";
 import { userAtom } from "@/features/user/atoms/current-user-atom";
-import { SectionHeader } from "@/components/ui/page-frame";
 import { AsyncQueryState } from "@/components/ui/async-query-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useSpaceQuery } from "../../queries/space-query";
@@ -36,6 +34,7 @@ import { AiSpaceSettingsSummary } from "@/features/ai/components/ai-space-settin
 import { PageTemplateSpacePolicySettings } from "@/features/page-template/components/page-template-policy-settings";
 import {
   SpaceGeneralSettings,
+  SpaceSettingsIdentity,
   SpaceDocumentSettings,
   SpaceAccessSettings,
   SpaceNavigationSettings,
@@ -111,7 +110,10 @@ export default function SpaceSettingsPage() {
       onRetry={() => void query.refetch()}
     >
       {space && (
-        <SettingsDraftProvider key={space.id}>
+        <SettingsDraftProvider
+          key={space.id}
+          showStatus={section !== "navigation" && section !== "documents"}
+        >
           {query.isError && (
             <Alert color="orange" mb="md">
               {t("spaceAdmin.refreshFailed")}
@@ -128,29 +130,20 @@ export default function SpaceSettingsPage() {
               {t("Spaces")}
             </Group>
           </Anchor>
-          <SectionHeader
-            title={space.name}
-            description={t("spaceAdmin.settingsDescription")}
-            actions={
-              <Group>
-                <Badge
-                  color={space.archivedAt ? "gray" : "green"}
-                  variant="light"
-                  c="var(--mantine-color-text)"
-                >
-                  {t(space.archivedAt ? "Archived" : "spaceAdmin.active")}
-                </Badge>
-                <Button
-                  component={Link}
-                  to={`/s/${space.slug}`}
-                  variant="light"
-                  rightSection={<IconExternalLink size={16} />}
-                >
-                  {t("spaceAdmin.openSpace")}
-                </Button>
-              </Group>
-            }
-          />
+          <div className={classes.heading}>
+            <SpaceSettingsIdentity
+              space={space}
+              editIcon={section === "general"}
+            />
+            <Button
+              component={Link}
+              to={`/s/${space.slug}`}
+              variant="light"
+              rightSection={<IconExternalLink size={16} />}
+            >
+              {t("spaceAdmin.openSpace")}
+            </Button>
+          </div>
           {space.archivedAt && (
             <Alert color="yellow" mb="md">
               {t("This space is archived and content is read-only.")}
@@ -194,7 +187,14 @@ export default function SpaceSettingsPage() {
               className={`${classes.content} ${classes.section}`}
               aria-label={t(`spaceAdmin.sections.${section}`)}
             >
-              <Text component="h2" size="lg" fw={600} mt={0} mb="lg">
+              <Text
+                component="h2"
+                className={classes.sectionTitle}
+                size="lg"
+                fw={600}
+                mt={0}
+                mb="lg"
+              >
                 {t(`spaceAdmin.sections.${section}`)}
               </Text>
               {section === "general" && <SpaceGeneralSettings space={space} />}

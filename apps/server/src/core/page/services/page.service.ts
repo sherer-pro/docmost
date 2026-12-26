@@ -62,6 +62,7 @@ import {
 } from '../../../collaboration/collaboration-document.port';
 import {
   markdownToHtml,
+  isEmptyTemplateTarget,
   validateTemplateInstanceMutation,
 } from '@docmost/editor-ext/server';
 import { WatcherService } from '../../watcher/watcher.service';
@@ -2437,6 +2438,109 @@ export class PageService {
     }
   }
 
+  async discardEmptyPage(page: Page, user: User): Promise<void> {
+    if (page.creatorId !== user.id || page.workspaceId !== user.workspaceId) {
+      throw new ForbiddenException();
+    }
+    const changed = () => new ConflictException('Page is no longer empty');
+    if (page.title || page.icon || page.coverPhoto || page.templateKind) {
+      throw changed();
+    }
+    // The collaborative document can be ahead of its persisted snapshot.
+    const live = await this.collaborationGateway.getPageContent(
+      `page.${page.id}`,
+      { user },
+    );
+    if (!isEmptyTemplateTarget(live)) throw changed();
+
+    await executeTx(this.db, async (trx) => {
+      await sql`select pg_advisory_xact_lock(${sql.lit(
+        PAGE_TREE_LOCK_NAMESPACE,
+      )}, hashtext(${page.spaceId}))`.execute(trx);
+      const current = await trx
+        .selectFrom('pages')
+        .select(['content', 'settings'])
+        .where('id', '=', page.id)
+        .where('workspaceId', '=', user.workspaceId)
+        .where('spaceId', '=', page.spaceId)
+        .where('creatorId', '=', user.id)
+        .where('lastUpdatedById', '=', user.id)
+        .where('deletedAt', 'is', null)
+        .where('isLocked', '=', false)
+        .where('templateKind', 'is', null)
+        .where('icon', 'is', null)
+        .where('coverPhoto', 'is', null)
+        .where(
+          sql<boolean>`coalesce(title, '') = '' and coalesce(text_content, '') = ''`,
+        )
+        .where(
+          sql<boolean>`not exists (select 1 from unnest(contributor_ids) id where id <> ${user.id}::uuid)`,
+        )
+        .forUpdate()
+        .executeTakeFirst();
+      if (
+        !current ||
+        (current.content != null && !isEmptyTemplateTarget(current.content)) ||
+        Object.keys(current.settings ?? {}).length
+      ) {
+        throw changed();
+      }
+      // Check dependents after locking the parent. This action never cascades.
+      const linked = await trx
+        .selectFrom('pages')
+        .select('id')
+        .where('id', '=', page.id)
+        .where(({ or, exists, selectFrom }) =>
+          or([
+            exists(
+              selectFrom('pages as child')
+                .select('child.id')
+                .where('child.parentPageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('databases')
+                .select('id')
+                .where('pageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('databaseRows')
+                .select('pageId')
+                .where('pageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('pageTemplateInstances')
+                .select('id')
+                .where('childPageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('attachments')
+                .select('id')
+                .where('pageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('comments').select('id').where('pageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('pageLabels')
+                .select('pageId')
+                .where('pageId', '=', page.id),
+            ),
+            exists(
+              selectFrom('shares').select('id').where('pageId', '=', page.id),
+            ),
+          ]),
+        )
+        .executeTakeFirst();
+      if (linked) throw changed();
+      await trx
+        .updateTable('pages')
+        .set({ deletedById: user.id, deletedAt: new Date() })
+        .where('id', '=', page.id)
+        .execute();
+    });
+    this.emitPagesRemoved([page.id], [page.spaceId], page.workspaceId);
+  }
+
   async removePage(
     pageId: string,
     userId: string,
@@ -2448,6 +2552,14 @@ export class PageService {
       deletedById: userId,
       hardDelete: false,
     });
+    this.emitPagesRemoved(pageIds, spaceIds, workspaceId);
+  }
+
+  private emitPagesRemoved(
+    pageIds: string[],
+    spaceIds: string[],
+    workspaceId: string,
+  ) {
     if (pageIds.length > 0) {
       this.eventEmitter.emit(EventName.PAGE_SOFT_DELETED, {
         pageIds,

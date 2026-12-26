@@ -6,13 +6,13 @@
 
 .navbar,
 .aside {
-  @media (max-width: 48em) {
+  @media (width < 48em) {
     width: min(350px, 100vw);
   }
 }
 
 .aside {
-  @media (max-width: 48em) {
+  @media (width < 48em) {
     margin-top: 45px;
   }
 }

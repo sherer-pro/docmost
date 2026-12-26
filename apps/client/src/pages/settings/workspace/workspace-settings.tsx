@@ -1,5 +1,5 @@
 import SettingsTitle from "@/components/settings/settings-title.tsx";
-import WorkspaceNameForm from "@/features/workspace/components/settings/components/workspace-name-form";
+import WorkspaceDefaultsForm from "@/features/workspace/components/settings/components/workspace-defaults-form";
 import WorkspaceIcon from "@/features/workspace/components/settings/components/workspace-icon.tsx";
 import { SettingsDraftProvider } from "@/features/space/components/settings/settings-draft";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,6 @@ import { Helmet } from "react-helmet-async";
 import ManageHostname from "@/features/workspace/components/manage-hostname.tsx";
 import { Divider, Paper, Stack, Text, Title } from "@mantine/core";
 import PageHistoryRetentionForm from "@/features/workspace/components/settings/components/page-history-retention-form";
-import DefaultPageEditModeForm from "@/features/workspace/components/settings/components/default-page-edit-mode-form";
 
 export default function WorkspaceSettings() {
   const { t } = useTranslation();
@@ -27,14 +26,10 @@ export default function WorkspaceSettings() {
         <Paper withBorder p="lg">
           <Stack gap="lg">
             <Title order={2} size="h4">
-              {t("spaceAdmin.workspaceIdentity")}
+              {t("General")}
             </Title>
             <WorkspaceIcon />
-            <Text c="dimmed" size="sm">
-              {t("spaceAdmin.iconImmediate")}
-            </Text>
-            <WorkspaceNameForm />
-            <DefaultPageEditModeForm />
+            <WorkspaceDefaultsForm />
           </Stack>
         </Paper>
         <Paper withBorder p="lg">

@@ -119,6 +119,10 @@ export async function updatePage(data: IUpdatePageInput): Promise<IPage> {
   return req.data;
 }
 
+export async function discardEmptyPage(pageId: string): Promise<void> {
+  await api.post("/pages/actions/discard-empty", { pageId });
+}
+
 export async function deletePage(
   pageId: string,
   permanentlyDelete = false,

@@ -1202,6 +1202,316 @@ test("live template author returns to the source and previews a linked draft", a
   });
 });
 
+test.describe("live workspace settings", () => {
+  test.use({
+    storageState: sessions.admin,
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+  });
+
+  test("isolate mobile navigation and fit the member list", async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings/workspace");
+    const name = page.getByRole("textbox", { name: "Workspace Name" });
+    await expect(name).toBeVisible();
+    const initial = await name.inputValue();
+    const toggle = page.locator("[data-mobile-sidebar-toggle]:visible").first();
+    const nav = page.locator("#docmost-primary-sidebar");
+    await toggle.click();
+    await expect(page.locator("main")).toHaveAttribute("inert", "");
+    const lastLink = nav.locator('a[href="/settings/keys"]');
+    await expect(lastLink).toBeVisible();
+    await lastLink.focus();
+    for (const key of ["Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect(
+        await nav.evaluate((node) => node.contains(document.activeElement)),
+      ).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
+    await expect(page.locator("main")).not.toHaveAttribute("inert");
+    await expect(name).toHaveValue(initial);
+    await page.route("**/api/version", (route) =>
+      route.fulfill({ json: { data: {} } }),
+    );
+    const version = page.waitForResponse("**/api/version");
+    await page.reload();
+    await version;
+    await expect(name).toHaveValue(initial);
+    await toggle.click();
+    const back = nav.getByRole("button", { name: "Back", exact: true });
+    await expect(back).toBeFocused();
+    await expect(nav.locator('a[href*="/releases"]')).toHaveCount(0);
+    await lastLink.press("Tab");
+    await expect(back).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(lastLink).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await page.setViewportSize({ width: 767, height: 880 });
+    await expect(nav).toHaveAttribute("aria-hidden", "true");
+    await page.setViewportSize({ width: 768, height: 880 });
+    await expect(nav).not.toHaveAttribute("aria-hidden", "true");
+    await expect
+      .poll(async () => {
+        const menu = await nav.boundingBox();
+        const field = await name.boundingBox();
+        return field!.x - (menu!.x + menu!.width);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await nav.locator('a[href="/settings/members"]').press("Enter");
+    await page.mouse.move(1, 100);
+
+    const firstRow = page.locator("main tbody tr").first();
+    const actions = firstRow.locator('[data-card-role="actions"]');
+    for (const width of [768, 769, 1024, 1366, 320]) {
+      await page.setViewportSize({ width, height: 880 });
+      await expect(actions).toBeVisible();
+      await expect(firstRow).toHaveCSS(
+        "display",
+        width === 1366 ? "table-row" : "grid",
+      );
+      await expect
+        .poll(async () => {
+          const box = await actions.boundingBox();
+          return box!.x + box!.width;
+        })
+        .toBeLessThanOrEqual(width);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (width === 320) {
+        await expect
+          .poll(() =>
+            nav.evaluate((node) => node.getBoundingClientRect().right),
+          )
+          .toBeLessThanOrEqual(0);
+      }
+      await page.screenshot({
+        path: info.outputPath("members-" + width + ".png"),
+        animations: "disabled",
+      });
+    }
+    const search = page.getByRole("textbox", { name: "Search", exact: true });
+    await search.fill("no-such-member-" + randomUUID());
+    await expect(page.getByText("No results found...")).toBeVisible();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(search).toHaveValue("");
+    await expect(actions).toBeVisible();
+    const group = await api(page.request, "/groups/actions/create", "POST", {
+      name: "Empty " + randomUUID().slice(0, 8),
+    });
+    await page.goto("/settings/groups/" + group.id);
+    await expect(
+      page.getByText("This group has no members yet."),
+    ).toBeVisible();
+    await expect(page.getByText("No results found...")).toHaveCount(0);
+  });
+
+  test("validate and save both defaults and label preferences", async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto("/settings/workspace");
+    const name = page.getByRole("textbox", { name: "Workspace Name" });
+    const mode = page.getByRole("textbox", {
+      name: "Initial editor mode for new users",
+    });
+    const form = page.locator("form").filter({ has: name });
+    const original = await name.inputValue();
+    const previous = await mode.inputValue();
+    const next = previous === "Edit" ? "Read" : "Edit";
+    const save = form.getByRole("button", { name: "Save", exact: true });
+    await name.fill("   ");
+    await save.click();
+    await expect(name).toBeFocused();
+    await expect(form.getByText("Enter a workspace name.")).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath("workspace-validation-320.png"),
+    });
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(name).toHaveValue(original);
+    await name.fill("  Updated team  ");
+    await mode.click();
+    await page.getByRole("option", { name: next, exact: true }).click();
+    const saved = page.waitForResponse("**/api/workspace/update");
+    await save.click();
+    const response = await saved;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toEqual({
+      name: "Updated team",
+      defaultPageEditMode: next.toLowerCase(),
+    });
+    await expect(page.getByText("Workspace settings saved.")).toBeVisible();
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await expect(name).toHaveValue("Updated team");
+    await expect(mode).toHaveValue(next);
+    await api(page.request, "/workspace/update", "POST", {
+      name: original,
+      defaultPageEditMode: previous.toLowerCase(),
+    });
+    await page.goto("/settings/account/preferences");
+    const pref = page.locator('input[aria-label="Fixed editor toolbar"]');
+    const checked = await pref.isChecked();
+    const update = page.waitForResponse("**/api/users/update");
+    await page.getByText("Fixed editor toolbar", { exact: true }).click();
+    expect((await update).ok()).toBe(true);
+    await page.reload();
+    await expect(pref).toBeChecked({ checked: !checked });
+    await page.screenshot({ path: info.outputPath("preferences-320.png") });
+    await api(page.request, "/users/update", "POST", { fixedToolbar: checked });
+  });
+
+  test("keep security switches unchanged when cancelled or rejected", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    const attempts: string[] = [];
+    await page.route("**/api/workspace/update", (route) => {
+      attempts.push(...Object.keys(route.request().postDataJSON()));
+      return route.fulfill({ status: 400, json: { message: "Mock denial" } });
+    });
+    await page.goto("/settings/security");
+    await page.getByText("Disable public sharing", { exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Disable public sharing" })
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    expect(attempts).toEqual([]);
+    for (const [title, label, key] of [
+      [
+        "Enforce two-factor authentication",
+        "Toggle MFA enforcement",
+        "enforceMfa",
+      ],
+      ["Enforce SSO", "Toggle sso enforcement", "enforceSso"],
+    ]) {
+      const toggle = page.locator(`input[aria-label="${label}"]`);
+      const original = await toggle.isChecked();
+      await page.getByText(title, { exact: true }).click();
+      await expect.poll(() => attempts.at(-1)).toBe(key);
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toBeChecked({ checked: original });
+    }
+    expect(attempts).toEqual(["enforceMfa", "enforceSso"]);
+  });
+});
+
+test("live page creation cancels only a fresh blank page without descendants", async ({
+  page,
+}) => {
+  const { spaceSlug, parentId } = fixture.emptyTemplates;
+  const parent = await api(page.request, "/pages/info?pageId=" + parentId);
+  await page.goto(`/s/${spaceSlug}/p/${parent.slugId}`);
+  const cancel = page.getByTestId("cancel-page-creation");
+  const title = page.locator('.ProseMirror[aria-label="Title"]');
+  const create = page
+    .getByRole("button", { name: "Create page", exact: true })
+    .first();
+  await expect(title).toBeVisible();
+  const previous = page.url();
+  await create.click();
+  await expect(title).toBeFocused();
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  const done = page.waitForResponse("**/api/pages/actions/discard-empty");
+  await page
+    .getByRole("button", { name: "Move to trash", exact: true })
+    .click();
+  expect((await done).status()).toBe(200);
+  await expect(page).toHaveURL(previous);
+  await expect(title).toHaveText(parent.title);
+
+  const created = page.waitForResponse("**/api/pages");
+  await create.click();
+  const payload = await (await created).json();
+  const draft = payload.data ?? payload;
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  const child = await api(page.request, "/pages", "POST", {
+    spaceId: draft.spaceId,
+    parentPageId: draft.id,
+    title: "Keep child",
+  });
+  const conflict = page.waitForResponse("**/api/pages/actions/discard-empty");
+  await page
+    .getByRole("button", { name: "Move to trash", exact: true })
+    .click();
+  expect((await conflict).status()).toBe(409);
+  await expect(
+    page.getByText("The page has changed and was kept."),
+  ).toBeVisible();
+  for (const id of [draft.id, child.id]) {
+    const kept = await api(page.request, "/pages/info?pageId=" + id);
+    expect(kept.deletedAt).toBeFalsy();
+  }
+});
+
+test("live page creation opens one blank page, keeps focus and allows the next child", async ({
+  page,
+}) => {
+  const { spaceSlug, parentId } = fixture.emptyTemplates;
+  const parent = await api(page.request, "/pages/info?pageId=" + parentId);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/s/${spaceSlug}/p/${parent.slugId}`);
+  const title = page.locator('.ProseMirror[aria-label="Title"]');
+  const body = page.locator('.ProseMirror[aria-label="Editor"]');
+  const createButton = { name: "Create page", exact: true };
+  await expect(title).toBeVisible();
+
+  const creations: Array<string | null> = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/pages"
+    ) {
+      creations.push(request.postDataJSON().parentPageId ?? null);
+    }
+  });
+  await page.getByRole("button", createButton).first().dblclick({ delay: 60 });
+  await expect(title).toBeFocused();
+  await page.keyboard.type("First heading");
+  await expect(title).toHaveText("First heading");
+  await page.keyboard.press("Enter");
+  await expect(body).toBeFocused();
+  await expect(body).toHaveAttribute("contenteditable", "true");
+  await expect(body).toBeEditable();
+  await page.keyboard.type("First paragraph");
+  await expect(body).toContainText("First paragraph");
+  expect(creations).toEqual([null]);
+
+  const root = page.getByRole("treeitem", {
+    name: "First heading",
+    exact: true,
+  });
+  await expect(root).toHaveAttribute("aria-selected", "true");
+  await root.hover();
+  await root.getByRole("button", createButton).press("Enter");
+  await expect(title).toBeFocused();
+  await page.keyboard.type("First child");
+  await expect(title).toHaveText("First child");
+  expect(creations).toEqual([null, expect.any(String)]);
+  const child = page.getByRole("treeitem", {
+    name: "First child",
+    exact: true,
+  });
+  await expect(child).toHaveAttribute("aria-selected", "true");
+  await page.reload();
+  await expect(title).toHaveText("First child");
+  await expect(title).not.toBeFocused();
+  await expect(root).toBeVisible();
+  const savedParent = await api(
+    page.request,
+    "/pages/info?pageId=" + creations[1],
+  );
+  expect(savedParent.title).toBe("First heading");
+});
+
 test("live empty template catalog shows a real preview and creates a page on mobile", async ({
   page,
 }, info) => {
@@ -1254,6 +1564,11 @@ test("live empty template catalog shows a real preview and creates a page on mob
   await expect(
     page.getByRole("textbox", { name: "Editor", exact: true }),
   ).toContainText(text);
+  const copy = page.locator('.ProseMirror[aria-label="Editor"]');
+  await expect(copy).toBeEditable();
+  await page.reload();
+  await expect(copy).toBeEditable();
+  await expect(copy).toContainText(text);
   const recent = await api(
     page.request,
     "/pages/templates?spaceId=" + fixture.spaceId + "&collection=recent",
@@ -1266,6 +1581,118 @@ test("live empty template catalog shows a real preview and creates a page on mob
     .getByRole("button", { name: "Close panel", exact: true })
     .click();
   await expect(comments).toBeHidden();
+});
+
+test("live empty template leaves wrapped hints editable and keeps tools compact", async ({
+  page,
+}, info) => {
+  const { user } = await api(page.request, "/users/me");
+  await api(page.request, "/users/update", "POST", { locale: "ru-RU" });
+  try {
+    const target = await api(page.request, "/pages", "POST", {
+      spaceId: fixture.spaceId,
+      parentPageId: fixture.emptyTemplates.parentId,
+      title: "План встречи",
+    });
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(
+      `/s/${fixture.emptyTemplates.spaceSlug}/p/${target.slugId}`,
+    );
+    const modes = page.getByTestId("page-state-segmented-control");
+    await modes
+      .locator("label")
+      .filter({ hasText: /^Редактировать$/ })
+      .click();
+    const editor = page.locator(
+      `.ProseMirror[data-editor-page-id="${target.id}"]`,
+    );
+    const template = page.getByRole("button", {
+      name: "Выбрать шаблон",
+      exact: true,
+    });
+    await expect(template).toBeVisible();
+    await expect(editor).toHaveAttribute("contenteditable", "true");
+    const labels = await modes.locator("label").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return Math.min(width, height);
+      }),
+    );
+    expect(labels).toHaveLength(2);
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(44);
+    const hint = editor.locator("p.is-editor-empty[data-placeholder]").first();
+    await expect(hint).toBeVisible();
+    const { x, y } = await hint.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(node).lineHeight);
+      return { x: box.x + 24, y: box.y + 1.5 * line };
+    });
+    expect((await template.boundingBox())!.y).toBeGreaterThan(y);
+    await page.mouse.click(x, y);
+    await expect(editor).toBeFocused();
+    await expect(
+      page.getByRole("dialog", { name: "Выбрать шаблон", exact: true }),
+    ).toBeHidden();
+    await page.getByRole("button", { name: "Добавить комментарий" }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Комментарий", exact: true }),
+    ).toBeFocused();
+    await editor.click();
+    await page.keyboard.type("/");
+    const menu = page.locator("#slash-command");
+    await expect(menu.getByText("Основные", { exact: true })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.locator('[data-item-index="1"]')).toHaveClass(
+      /selectedItem/,
+    );
+    await page.keyboard.press("ArrowUp");
+    await expect(menu.locator('[data-item-index="0"]')).toHaveClass(
+      /selectedItem/,
+    );
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("/");
+    await expect(menu).toBeVisible();
+    await page.keyboard.insertText("табл");
+    await expect(menu.getByText("Таблица", { exact: true })).toBeVisible();
+    await expect(menu.locator("[data-item-index]")).toHaveCount(1);
+    await expect
+      .poll(() => menu.evaluate((node) => node.clientHeight))
+      .toBeLessThan(150);
+    await page.screenshot({
+      path: info.outputPath("empty-template-mobile-tools.png"),
+    });
+    await page.keyboard.press("Enter");
+    await expect(editor.locator("table")).toBeVisible();
+    const toolbar = page.getByRole("group", { name: "Таблица", exact: true });
+    const actions = toolbar.getByRole("button");
+    await expect(actions).toHaveCount(12);
+    await expect(toolbar).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        actions.evaluateAll((buttons) =>
+          buttons.every((button) => {
+            const box = button.getBoundingClientRect();
+            return (
+              box.width >= 44 &&
+              box.height >= 44 &&
+              box.left >= 0 &&
+              box.right <= window.innerWidth &&
+              box.top >= 0 &&
+              box.bottom <= window.innerHeight
+            );
+          }),
+        ),
+      )
+      .toBe(true);
+    await page.screenshot({
+      path: info.outputPath("empty-template-mobile-table.png"),
+    });
+  } finally {
+    await api(page.request, "/users/update", "POST", { locale: user.locale });
+  }
 });
 
 test("live empty template fills the current page and survives reload", async ({
@@ -1296,8 +1723,21 @@ test("live empty template fills the current page and survives reload", async ({
   await expect(
     picker.getByRole("textbox", { name: "Page title", exact: true }),
   ).toHaveCount(0);
+  const preview = picker.getByRole("region", { name: "Preview", exact: true });
+  await expect(preview).toContainText(fixture.emptyTemplates.text);
+  const apply = picker.getByRole("button", { name: "Apply", exact: true });
+  await expect(apply).toBeEnabled();
+  // A slow image in the preview must not move Apply between pointer events.
+  const buttonY = (await apply.boundingBox())!.y;
+  await preview.evaluate((node) => (node.style.minHeight = "72vh"));
+  expect(Math.abs((await apply.boundingBox())!.y - buttonY)).toBeLessThan(1);
+  await preview.evaluate((node) => node.style.removeProperty("min-height"));
   await page.screenshot({ path: info.outputPath("empty-template-picker.png") });
-  await picker.getByRole("button", { name: "Apply", exact: true }).click();
+  const applied = page.waitForResponse(
+    `**/api/pages/${target.id}/actions/apply-template`,
+  );
+  await apply.click();
+  expect((await applied).ok()).toBe(true);
   await expect(picker).toHaveCount(0);
   await expect(
     page.getByRole("textbox", { name: "Editor", exact: true }),

@@ -18,6 +18,7 @@ export default function AppVersion() {
   } catch (err) {
     console.error(err);
   }
+  if (!appVersion?.currentVersion) return null;
 
   return (
     <div className={classes.text}>
@@ -35,22 +36,18 @@ export default function AppVersion() {
           position="middle-end"
           style={{ cursor: "pointer" }}
           disabled={!hasUpdate}
-          onClick={() => {
-            window.open(
-              "https://github.com/sherer-pro/docmost/releases",
-              "_blank",
-            );
-          }}
         >
           <Text
             size="sm"
             c="dimmed"
             component="a"
+            tabIndex={0}
             mr={45}
             href="https://github.com/sherer-pro/docmost/releases"
             target="_blank"
+            rel="noopener noreferrer"
           >
-            {appVersion?.currentVersion && <>v{appVersion?.currentVersion}</>}
+            v{appVersion.currentVersion}
           </Text>
         </Indicator>
       </Tooltip>

@@ -37,10 +37,7 @@ function getTitle(name: string, icon: string) {
   return name;
 }
 
-function buildNodeUrl(
-  spaceSlug: string | undefined,
-  node: SpaceTreeNode,
-) {
+function buildNodeUrl(spaceSlug: string | undefined, node: SpaceTreeNode) {
   if (node.nodeType === "database") {
     return buildDatabaseUrl(spaceSlug, node.slugId, node.name);
   }
@@ -83,6 +80,12 @@ export default function Breadcrumb() {
     return localBreadcrumb || null;
   }, [currentPage, serverBreadcrumbs, treeData]);
 
+  const title = useCallback(
+    (node: SpaceTreeNode) =>
+      getTitle(node.name?.trim() || t("Untitled"), node.icon),
+    [t],
+  );
+
   const HiddenNodesTooltipContent = () =>
     breadcrumbNodes?.slice(1, -1).map((node) => (
       <Button.Group orientation="vertical" key={node.id}>
@@ -94,7 +97,7 @@ export default function Breadcrumb() {
           style={{ border: "none" }}
         >
           <Text fz={"sm"} className={classes.truncatedText}>
-            {getTitle(node.name, node.icon)}
+            {title(node)}
           </Text>
         </Button>
       </Button.Group>
@@ -111,7 +114,7 @@ export default function Breadcrumb() {
           style={{ border: "none" }}
         >
           <Text fz={"sm"} className={classes.truncatedText}>
-            {getTitle(node.name, node.icon)}
+            {title(node)}
           </Text>
         </Button>
       </Button.Group>
@@ -119,7 +122,7 @@ export default function Breadcrumb() {
 
   const renderAnchor = useCallback(
     (node: SpaceTreeNode) => (
-      <Tooltip label={node.name} key={node.id}>
+      <Tooltip label={title(node)} key={node.id}>
         <Anchor
           component={Link}
           to={buildNodeUrl(spaceSlug, node)}
@@ -128,11 +131,11 @@ export default function Breadcrumb() {
           key={node.id}
           className={classes.truncatedText}
         >
-          {getTitle(node.name, node.icon)}
+          {title(node)}
         </Anchor>
       </Tooltip>
     ),
-    [spaceSlug],
+    [spaceSlug, title],
   );
 
   const getBreadcrumbItems = () => {

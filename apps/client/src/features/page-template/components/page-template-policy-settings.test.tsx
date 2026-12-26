@@ -222,6 +222,10 @@ describe("PageTemplateSpacePolicySettings", () => {
 
   const input = (label: string) =>
     container!.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const button = (label: string) =>
+    Array.from(container!.querySelectorAll("button")).find(
+      (item) => item.textContent === label,
+    );
   const submit = async (index = 0) => {
     const form = container!.querySelectorAll("form").item(index);
     await act(async () =>
@@ -251,26 +255,118 @@ describe("PageTemplateSpacePolicySettings", () => {
     );
     expect(mocks.getWorkspacePolicy).not.toHaveBeenCalled();
   });
-  it("preserves failed input across a background refetch and retries with the original revision", async () => {
-    mocks.getSpacePolicy.mockResolvedValue(policy());
+  it("keeps the draft and original revision across a background refetch after a 500", async () => {
+    mocks.getSpacePolicy
+      .mockResolvedValueOnce(policy())
+      .mockResolvedValue(policy({ revision: 5 }));
     mocks.updateSpacePolicy
-      .mockRejectedValueOnce({ response: { status: 409 } })
-      .mockImplementation(async (_, value) => ({ ...value, revision: 4 }));
+      .mockRejectedValueOnce(httpError(500))
+      .mockImplementation(async (_, value) => ({ ...value, revision: 6 }));
     render();
     await settle();
     await settle();
     await act(async () => input("Allow independent copies").click());
     await submit();
-    expect(container!.textContent).toContain("spaceAdmin.conflictDescription");
+    expect(container!.textContent).toContain("spaceAdmin.saveFailed");
+    expect(mocks.getSpacePolicy).toHaveBeenCalledTimes(1);
     await act(async () =>
-      client.setQueryData(
-        ["page-templates", "space-policy", "space-1"],
-        policy({ revision: 5 }),
-      ),
+      client.refetchQueries({
+        queryKey: ["page-templates", "space-policy", "space-1"],
+      }),
     );
+    await settle();
     expect(input("Allow independent copies").checked).toBe(false);
+    expect(button("Save")!.disabled).toBe(false);
     await submit();
-    expect(mocks.updateSpacePolicy.mock.calls[1][0].revision).toBe(3);
+    expect(mocks.updateSpacePolicy).toHaveBeenNthCalledWith(
+      2,
+      policy(),
+      policy({ allowRegularTemplate: false }),
+    );
+    expect(container!.textContent).not.toContain("spaceAdmin.saveFailed");
+  });
+  it("blocks a stale save after a 409 and rebases only the chosen edits after comparison", async () => {
+    const reload = deferred<ReturnType<typeof policy>>();
+    const latest = policy({ revision: 5, allowSyncedTemplate: false });
+    mocks.getSpacePolicy
+      .mockResolvedValueOnce(policy())
+      .mockReturnValueOnce(reload.promise);
+    mocks.updateSpacePolicy
+      .mockRejectedValueOnce(httpError(409))
+      .mockImplementation(async (_, value) => ({ ...value, revision: 6 }));
+    render();
+    await settle();
+    await settle();
+    await act(async () => input("Allow independent copies").click());
+    await submit();
+    expect(mocks.getSpacePolicy).toHaveBeenCalledTimes(2);
+    expect(input("Allow independent copies").checked).toBe(false);
+    expect(input("Allow independent copies").disabled).toBe(true);
+    expect(button("spaceAdmin.resetDraft")).toBeUndefined();
+    await act(async () => reload.resolve(latest));
+    await settle();
+    expect(input("Allow independent copies").checked).toBe(false);
+    expect(input("Allow linked pages").checked).toBe(true);
+    expect(button("Save")).toBeUndefined();
+    await submit();
+    expect(mocks.updateSpacePolicy).toHaveBeenCalledTimes(1);
+
+    const comparison = container!.querySelector("details")!;
+    await act(async () => comparison.querySelector("summary")!.click());
+    expect(comparison.open).toBe(true);
+    const options = Array.from(
+      comparison.querySelectorAll(":scope > div"),
+      (row) => Array.from(row.children, (field) => field.textContent),
+    );
+    expect(options).toContainEqual([
+      "Allow independent copies",
+      "spaceAdmin.savedVersion · Enabled",
+      "spaceAdmin.yourDraft · Disabled",
+    ]);
+    expect(options).toContainEqual([
+      "Allow linked pages",
+      "spaceAdmin.savedVersion · Disabled",
+      "spaceAdmin.yourDraft · Enabled",
+    ]);
+    await act(async () => button("spaceAdmin.keepDraft")!.click());
+    expect(mocks.updateSpacePolicy).toHaveBeenCalledTimes(1);
+    expect(input("Allow independent copies").checked).toBe(false);
+    expect(input("Allow linked pages").checked).toBe(false);
+    expect(button("Save")!.disabled).toBe(false);
+    await submit();
+    expect(mocks.updateSpacePolicy).toHaveBeenNthCalledWith(2, latest, {
+      ...latest,
+      allowRegularTemplate: false,
+    });
+    expect(button("Save")!.disabled).toBe(true);
+  });
+  it("keeps the draft when the 409 reload fails and resets only to the explicitly accepted latest policy", async () => {
+    mocks.getSpacePolicy
+      .mockResolvedValueOnce(policy())
+      .mockRejectedValueOnce(httpError(500))
+      .mockResolvedValueOnce(
+        policy({ revision: 5, allowSyncedTemplate: false }),
+      );
+    mocks.updateSpacePolicy.mockRejectedValueOnce(httpError(409));
+    render();
+    await settle();
+    await settle();
+    await act(async () => input("Allow independent copies").click());
+    await submit();
+    expect(container!.textContent).toContain("spaceAdmin.loadLatestFailed");
+    expect(button("spaceAdmin.resetDraft")).toBeUndefined();
+    expect(button("Save")).toBeUndefined();
+    expect(input("Allow independent copies").checked).toBe(false);
+    await act(async () => button("Retry")!.click());
+    await settle();
+    expect(mocks.getSpacePolicy).toHaveBeenCalledTimes(3);
+    expect(input("Allow independent copies").checked).toBe(false);
+    expect(input("Allow linked pages").checked).toBe(true);
+    await act(async () => button("spaceAdmin.resetDraft")!.click());
+    expect(input("Allow independent copies").checked).toBe(true);
+    expect(input("Allow linked pages").checked).toBe(false);
+    expect(button("Save")!.disabled).toBe(true);
+    expect(mocks.updateSpacePolicy).toHaveBeenCalledTimes(1);
   });
   it("saves the selected group independently with its own revision", async () => {
     mocks.getSpacePolicy.mockResolvedValue(policy());
@@ -316,10 +412,7 @@ describe("PageTemplateSpacePolicySettings", () => {
     await settle();
     await settle();
     await act(async () => input("Allow independent copies").click());
-    const cancel = Array.from(container!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Cancel",
-    )!;
-    await act(async () => cancel.click());
+    await act(async () => button("Cancel")!.click());
     expect(input("Allow independent copies").checked).toBe(true);
     expect(mocks.updateSpacePolicy).not.toHaveBeenCalled();
   });
@@ -339,6 +432,10 @@ describe("PageTemplateSpacePolicySettings", () => {
     expect(input("Allow independent copies").checked).toBe(false);
   });
 });
+
+function httpError(status: number) {
+  return { isAxiosError: true, response: { status } };
+}
 
 function policy(overrides: Record<string, unknown> = {}) {
   return {

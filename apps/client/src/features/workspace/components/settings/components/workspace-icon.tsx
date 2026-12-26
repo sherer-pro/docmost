@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAtom } from "jotai";
-import { Text } from "@mantine/core";
+import { Box, Group, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import AvatarUploader from "@/components/common/avatar-uploader.tsx";
 import {
@@ -10,11 +10,6 @@ import {
 import { AvatarIconType } from "@/features/attachments/types/attachment.types.ts";
 import { workspaceAtom } from "@/features/user/atoms/current-user-atom.ts";
 import useUserRole from "@/hooks/use-user-role.tsx";
-import {
-  ResponsiveSettingsContent,
-  ResponsiveSettingsControl,
-  ResponsiveSettingsRow,
-} from "@/components/ui/responsive-settings-row.tsx";
 
 export default function WorkspaceIcon() {
   const { t } = useTranslation();
@@ -51,11 +46,14 @@ export default function WorkspaceIcon() {
   };
 
   return (
-    <ResponsiveSettingsRow>
-      <ResponsiveSettingsContent>
+    <Group wrap="nowrap" justify="space-between">
+      <Box style={{ minWidth: 0 }}>
         <Text size="md">{t("Icon")}</Text>
-      </ResponsiveSettingsContent>
-      <ResponsiveSettingsControl wide>
+        <Text c="dimmed" size="sm">
+          {t("spaceAdmin.iconImmediate")}
+        </Text>
+      </Box>
+      <Box style={{ flexShrink: 0 }}>
         <AvatarUploader
           currentImageUrl={workspace?.logo}
           fallbackName={workspace?.name}
@@ -68,7 +66,7 @@ export default function WorkspaceIcon() {
           isLoading={isLoading}
           disabled={!isAdmin}
         />
-      </ResponsiveSettingsControl>
-    </ResponsiveSettingsRow>
+      </Box>
+    </Group>
   );
 }

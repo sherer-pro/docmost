@@ -16,6 +16,7 @@ describe('PageController guardrails and mixed-id contract', () => {
     resolveReferencedUsers: jest.fn(),
     forceDelete: jest.fn(),
     removePage: jest.fn(),
+    discardEmptyPage: jest.fn(),
   };
   const pageRepo = {
     findById: jest.fn(),
@@ -275,6 +276,25 @@ describe('PageController guardrails and mixed-id contract', () => {
         icon: null,
       },
     ]);
+  });
+
+  it('checks workspace and delete permission before discarding a blank page', async () => {
+    const dto = { pageId: 'blank' };
+    const user = { id: 'author' } as any;
+    const workspace = { id: 'workspace' } as any;
+    const discard = () => controller.discardEmptyPage(dto, user, workspace);
+    pageRepo.findById.mockResolvedValueOnce({ id: 'blank', workspaceId: 'other' });
+    await expect(discard()).rejects.toThrow(NotFoundException);
+    const page = { id: dto.pageId, workspaceId: workspace.id };
+    pageRepo.findById.mockResolvedValueOnce(page);
+    pageAccessService.assertCanMoveDeleteShare.mockRejectedValueOnce(
+      new ForbiddenException(),
+    );
+    await expect(discard()).rejects.toThrow(ForbiddenException);
+    expect(pageService.discardEmptyPage).not.toHaveBeenCalled();
+    pageRepo.findById.mockResolvedValueOnce(page);
+    await discard();
+    expect(pageService.discardEmptyPage).toHaveBeenCalledWith(page, user);
   });
 
   it('sidebar-pages rejects mismatched pageId/spaceId', async () => {

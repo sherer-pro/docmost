@@ -50,7 +50,7 @@ export default function AddSpaceMembersModal({
 
   return (
     <>
-      <Button onClick={open}>{t("Add space members")}</Button>
+      <Button onClick={open}>{t("Add members")}</Button>
       <Modal
         opened={opened}
         onClose={close}

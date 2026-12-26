@@ -275,11 +275,11 @@ test("keeps inline tags space-scoped across editors, clipboard and archive impor
     await futureCheckbox.evaluate((element: HTMLInputElement) =>
       element.click(),
     );
-    await settings.getByRole("button", { name: "Save", exact: true }).click();
+    await settings.getByRole("button", { name: "Save changes", exact: true }).click();
     expect((await enableFutureResponse).ok()).toBe(true);
     await expect(futureCheckbox).toBeChecked();
     await expect(
-      settings.getByRole("button", { name: "Save", exact: true }),
+      settings.getByRole("button", { name: "Save changes", exact: true }),
     ).toBeDisabled();
     await returnToDocument(page);
     expect(await page.evaluate(() => (window as any).__tagSettingsMarker)).toBe(
@@ -307,10 +307,10 @@ test("keeps inline tags space-scoped across editors, clipboard and archive impor
     await pilotCheckbox.evaluate((element: HTMLInputElement) =>
       element.click(),
     );
-    await updatedSettings.getByRole("button", { name: "Save", exact: true }).click();
+    await updatedSettings.getByRole("button", { name: "Save changes", exact: true }).click();
     expect((await disablePilotResponse).ok()).toBe(true);
     await expect(
-      updatedSettings.getByRole("button", { name: "Save", exact: true }),
+      updatedSettings.getByRole("button", { name: "Save changes", exact: true }),
     ).toBeDisabled();
     await returnToDocument(page);
 

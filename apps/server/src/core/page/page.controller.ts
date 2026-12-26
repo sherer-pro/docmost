@@ -279,6 +279,22 @@ export class PageController {
 
   @HttpCode(HttpStatus.OK)
   @AuthPolicyScope('page', { source: 'body' })
+  @Post('actions/discard-empty')
+  async discardEmptyPage(
+    @Body() dto: PageIdDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    const page = await this.pageRepo.findById(dto.pageId);
+    if (!page || page.workspaceId !== workspace.id || page.deletedAt) {
+      throw new NotFoundException('Page not found');
+    }
+    await this.pageAccessService.assertCanMoveDeleteShare(page, user);
+    return this.pageService.discardEmptyPage(page, user);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @AuthPolicyScope('page', { source: 'body' })
   @Post('actions/delete')
   async deleteViaAction(
     @Body() deletePageDto: DeletePageDto,

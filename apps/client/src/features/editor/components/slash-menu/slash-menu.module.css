@@ -1,3 +1,12 @@
+.menu {
+  --slash-menu-height: max(
+    0px,
+    calc(var(--slash-available-height, 100dvh) - 2 * var(--mantine-spacing-xs) - 2px)
+  );
+  width: min(292px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
+}
+
 .menuBtn {
   width: 100%;
   padding: 4px;

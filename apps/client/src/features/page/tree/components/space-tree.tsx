@@ -55,6 +55,10 @@ import clsx from "clsx";
 import EmojiPicker from "@/components/ui/emoji-picker.tsx";
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
 import {
+  handleCreatePageKeyDown,
+  useCreatePageAction,
+} from "@/features/page/tree/hooks/use-create-page-action";
+import {
   appendNodeChildren,
   buildTree,
   buildTreeWithChildren,
@@ -817,7 +821,7 @@ function AccessibleTreeRow({
     <div
       {...attrs}
       ref={innerRef}
-      aria-label={node.data.name || t("untitled")}
+      aria-label={node.data.name?.trim() || t("Untitled")}
       aria-expanded={hasExpandableChildren ? node.isOpen : undefined}
       onFocus={(event) => event.stopPropagation()}
       onClick={node.handleClick}
@@ -1064,7 +1068,9 @@ function Node({
           />
         </div>
 
-        <span className={classes.text}>{node.data.name || t("untitled")}</span>
+        <span className={classes.text}>
+          {node.data.name?.trim() || t("Untitled")}
+        </span>
 
         {hasActiveAiRun && (
           <Tooltip label={t("ai.ux.activityRunning")}>
@@ -1123,7 +1129,7 @@ function Node({
 interface CreateNodeProps {
   node: NodeApi<SpaceTreeNode>;
   treeApi: TreeApi<SpaceTreeNode>;
-  onExpandTree?: () => void;
+  onExpandTree: () => Promise<void>;
 }
 
 function CreateNode({ node, treeApi, onExpandTree }: CreateNodeProps) {
@@ -1136,6 +1142,7 @@ function CreateNode({ node, treeApi, onExpandTree }: CreateNodeProps) {
   const createDatabaseRowMutation = useCreateDatabaseRowMutation(
     node.data.databaseId ?? node.data.id,
   );
+  const { loading, createPage } = useCreatePageAction(treeApi, node.id);
 
   async function handleCreateDatabaseRow() {
     if (createDatabaseRowMutation.isPending) {
@@ -1222,22 +1229,17 @@ function CreateNode({ node, treeApi, onExpandTree }: CreateNodeProps) {
     }
   }
 
-  async function handleCreate() {
+  async function handleCreate(clickCount: number) {
     if (node.data.nodeType === "database") {
       await handleCreateDatabaseRow();
       return;
     }
 
-    if (node.data.hasChildren && node.children.length === 0) {
-      node.toggle();
-      onExpandTree?.();
-
-      setTimeout(() => {
-        treeApi?.create({ type: "internal", parentId: node.id, index: 0 });
-      }, 500);
-    } else {
-      treeApi?.create({ type: "internal", parentId: node.id });
-    }
+    await createPage(clickCount, async () => {
+      if (!node.data.hasChildren || node.children.length) return;
+      node.open();
+      await onExpandTree();
+    });
   }
 
   return (
@@ -1252,10 +1254,15 @@ function CreateNode({ node, treeApi, onExpandTree }: CreateNodeProps) {
       size={TREE_ACTION_SIZE}
       variant="transparent"
       c="gray"
+      data-create-page
+      aria-busy={loading}
+      loading={loading}
+      disabled={loading}
+      onKeyDown={handleCreatePageKeyDown}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        void handleCreate();
+        void handleCreate(e.detail);
       }}
     >
       <IconPlus

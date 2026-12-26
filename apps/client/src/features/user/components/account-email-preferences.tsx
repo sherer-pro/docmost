@@ -1,8 +1,4 @@
-import {
-  ResponsiveSettingsContent,
-  ResponsiveSettingsControl,
-  ResponsiveSettingsRow,
-} from "@/components/ui/responsive-settings-row";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import {
   DEFAULT_EMAIL_ENABLED,
@@ -14,7 +10,7 @@ import {
   normalizeEmailFrequency,
   normalizePreferenceBoolean,
 } from "@/features/user/utils/notification-preferences.ts";
-import { Select, Switch, Text } from "@mantine/core";
+import { Select, Switch } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -129,16 +125,12 @@ export default function AccountEmailPreferences() {
   const isEmailPreferencesBusy = isSavingEmailEnabled || isSavingFrequency;
 
   return (
-    <ResponsiveSettingsRow>
-      <ResponsiveSettingsContent>
-        <Text size="md">{t("Enable email notifications")}</Text>
-        <Text size="sm" c="dimmed">
-          {t("Receive account activity updates by email.")}
-        </Text>
-      </ResponsiveSettingsContent>
-
-      <ResponsiveSettingsControl>
+    <SettingsSwitchRow
+      title={t("Enable email notifications")}
+      description={t("Receive account activity updates by email.")}
+      control={(id) => (
         <Switch
+          id={id}
           checked={isEmailEnabled}
           disabled={isEmailPreferencesBusy}
           onChange={(event) => {
@@ -147,19 +139,19 @@ export default function AccountEmailPreferences() {
           aria-busy={isEmailPreferencesBusy}
           aria-label={t("Enable email notifications")}
         />
-
-        {isEmailEnabled && (
-          <Select
-            data={frequencyData}
-            value={selectedFrequency}
-            disabled={isEmailPreferencesBusy}
-            allowDeselect={false}
-            onChange={handleFrequencyChange}
-            aria-busy={isEmailPreferencesBusy}
-            aria-label={t("Email notification frequency")}
-          />
-        )}
-      </ResponsiveSettingsControl>
-    </ResponsiveSettingsRow>
+      )}
+    >
+      {isEmailEnabled && (
+        <Select
+          data={frequencyData}
+          value={selectedFrequency}
+          disabled={isEmailPreferencesBusy}
+          allowDeselect={false}
+          onChange={handleFrequencyChange}
+          aria-busy={isEmailPreferencesBusy}
+          aria-label={t("Email notification frequency")}
+        />
+      )}
+    </SettingsSwitchRow>
   );
 }

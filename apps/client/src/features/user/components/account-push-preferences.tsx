@@ -1,8 +1,4 @@
-import {
-  ResponsiveSettingsContent,
-  ResponsiveSettingsControl,
-  ResponsiveSettingsRow,
-} from "@/components/ui/responsive-settings-row";
+import { SettingsSwitchRow } from "@/components/ui/responsive-settings-row";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { updateUser } from "@/features/user/services/user-service.ts";
 import {
@@ -20,7 +16,7 @@ import {
   normalizePreferenceBoolean,
   normalizePushFrequency,
 } from "@/features/user/utils/notification-preferences.ts";
-import { Select, Switch, Text } from "@mantine/core";
+import { Select, Switch } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -218,16 +214,14 @@ export default function AccountPushPreferences() {
   const isPushPreferencesBusy = isSavingPushEnabled || isSavingFrequency;
 
   return (
-    <ResponsiveSettingsRow>
-      <ResponsiveSettingsContent>
-        <Text size="md">{t("Enable push notifications")}</Text>
-        <Text size="sm" c="dimmed">
-          {t("Receive browser push notifications for activity updates.")}
-        </Text>
-      </ResponsiveSettingsContent>
-
-      <ResponsiveSettingsControl>
+    <SettingsSwitchRow
+      title={t("Enable push notifications")}
+      description={t(
+        "Receive browser push notifications for activity updates.",
+      )}
+      control={(id) => (
         <Switch
+          id={id}
           checked={isPushEnabled}
           disabled={isPushPreferencesBusy}
           onChange={(event) => {
@@ -238,19 +232,19 @@ export default function AccountPushPreferences() {
           aria-busy={isPushPreferencesBusy}
           aria-label={t("Enable push notifications")}
         />
-
-        {isPushEnabled && (
-          <Select
-            data={frequencyData}
-            value={selectedFrequency}
-            disabled={isPushPreferencesBusy}
-            allowDeselect={false}
-            onChange={handleFrequencyChange}
-            aria-busy={isPushPreferencesBusy}
-            aria-label={t("Push notification frequency")}
-          />
-        )}
-      </ResponsiveSettingsControl>
-    </ResponsiveSettingsRow>
+      )}
+    >
+      {isPushEnabled && (
+        <Select
+          data={frequencyData}
+          value={selectedFrequency}
+          disabled={isPushPreferencesBusy}
+          allowDeselect={false}
+          onChange={handleFrequencyChange}
+          aria-busy={isPushPreferencesBusy}
+          aria-label={t("Push notification frequency")}
+        />
+      )}
+    </SettingsSwitchRow>
   );
 }
