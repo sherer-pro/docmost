@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -87,6 +88,16 @@ export class PageTemplateController {
     @AuthUser() user: User,
   ) {
     return this.templates.createTemplate(dto, idempotencyKey, user);
+  }
+
+  @Get('templates/:pageId/preview')
+  @Header('Cache-Control', 'private, no-store')
+  @AuthPolicyScope('page', { source: 'params', key: 'pageId' })
+  preview(
+    @Param('pageId', ParseUUIDPipe) pageId: string,
+    @AuthUser() user: User,
+  ) {
+    return this.templates.preview(pageId, user);
   }
 
   @Get('templates/:pageId/provenance')

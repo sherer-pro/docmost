@@ -1,4 +1,14 @@
 {
+  "Clear": "Effacer",
+  "Page actions": "Actions de la page",
+  "Internal link": "Lien interne",
+  "Manage access": "Gérer les accès",
+  "Change": "Modifier",
+  "Recent": "Récents",
+  "Linked to template": "Liée au modèle",
+  "Could not load template preview.": "Impossible de charger l’aperçu du modèle.",
+  "The template changed. Review the new preview before continuing.": "Le modèle a changé. Vérifiez le nouvel aperçu avant de continuer.",
+  "Preview draft": "Aperçu du brouillon",
   "spaceHome.startPage": "Page d’accueil de l’espace",
   "spaceHome.startPageDescription": "Choisissez la page qui s’ouvre à l’entrée dans l’espace. Les personnes sans accès voient la vue d’ensemble.",
   "spaceHome.loadFailed": "Impossible de charger les pages.",
@@ -1733,7 +1743,8 @@
             "step1": "Enregistrez la cible et les identifiants writer",
             "step2": "Vérifiez le writer : contrôle en lecture seule, puis chargement, traitement et suppression du marqueur",
             "step3": "Activez la synchronisation après une vérification réussie",
-            "step4": "Terminez le nettoyage de RAG Sync avant de mettre un espace à la corbeille. Les accès RAG et MCP sont suspendus dans la corbeille et vérifiés à nouveau après la restauration."
+            "step4": "Terminez le nettoyage de RAG Sync avant de mettre un espace à la corbeille. Les accès RAG et MCP sont suspendus dans la corbeille et vérifiés à nouveau après la restauration.",
+            "step5": "Vérifiez l’indexation des cartes Kanban enregistrées et des pages créées à partir de modèles. Les règles de l’espace s’appliquent aux deux. Les aperçus des modèles restent hors de l’index."
           },
           "success": "Le dernier succès avance et il ne reste aucun état de nettoyage ou de non-concordance de cible.",
           "rollback": "Désactivez la liaison et terminez le nettoyage ; pour une restauration d'urgence, désactivez RAG_SYNC_ENABLED et redémarrez",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Déplacer le bloc",
   "dbBoard": {
+    "backToDatabase": "Base",
+    "backToPage": "Page",
+    "addCard": "Ajouter une carte",
+    "cardTitle": "Titre de la carte",
+    "createFailed": "Impossible de créer la carte",
+    "created": "Carte créée",
     "boardSettings": "Paramètres du tableau",
     "expandBoard": "Agrandir le tableau",
     "collapseBoard": "Réduire le tableau",

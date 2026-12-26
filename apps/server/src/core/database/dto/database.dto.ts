@@ -7,6 +7,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -377,6 +378,16 @@ export class UpdateDatabasePropertyDto {
   settings?: DatabasePropertySettings;
 }
 
+class InitialDatabaseGroupDto {
+  @IsUUID()
+  propertyId: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  value: string;
+}
+
 /**
  * DTO to create a new database row.
  */
@@ -395,6 +406,12 @@ export class CreateDatabaseRowDto {
   @IsOptional()
   @IsUUID()
   parentPageId?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => InitialDatabaseGroupDto)
+  initialGroup?: InitialDatabaseGroupDto;
 }
 
 /**

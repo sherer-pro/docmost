@@ -1,12 +1,48 @@
 import 'reflect-metadata';
 import { validate } from 'class-validator';
 import {
+  ApplyPageTemplateDto,
+  CreateFromTemplateDto,
   PageTemplateDestinationsDto,
   PageTemplateDiscoveryDto,
   PageTemplatePolicyGroupsDto,
 } from './page-template.dto';
 
+describe('template preview version', () => {
+  it.each([ApplyPageTemplateDto, CreateFromTemplateDto])(
+    'keeps old clients compatible but validates a supplied version in %p',
+    async (Dto) => {
+      const dto = new Dto();
+      dto.templatePageId = '019fdaa0-0000-7000-8000-000000000010';
+      if (dto instanceof CreateFromTemplateDto)
+        dto.spaceId = '019fdaa0-0000-7000-8000-000000000001';
+      expect(await validate(dto)).toEqual([]);
+      dto.expectedTemplateVersion = 'synced:1:' + 'a'.repeat(64);
+      expect(await validate(dto)).toEqual([]);
+      for (const value of ['', 'a'.repeat(101), 0]) {
+        dto.expectedTemplateVersion = value as string;
+        expect(await validate(dto)).toContainEqual(
+          expect.objectContaining({ property: 'expectedTemplateVersion' }),
+        );
+      }
+    },
+  );
+});
+
 describe('PageTemplateDiscoveryDto', () => {
+  it('limits collections to favorites or recent', async () => {
+    const dto = new PageTemplateDiscoveryDto();
+    dto.spaceId = '019fdaa0-0000-7000-8000-000000000001';
+    for (const collection of ['favorites', 'recent'] as const) {
+      dto.collection = collection;
+      expect(await validate(dto)).toEqual([]);
+    }
+    dto.collection = 'another-user' as never;
+    expect(await validate(dto)).toContainEqual(
+      expect.objectContaining({ property: 'collection' }),
+    );
+  });
+
   it('requires a valid spaceId', async () => {
     const missing = new PageTemplateDiscoveryDto();
     const invalid = new PageTemplateDiscoveryDto();

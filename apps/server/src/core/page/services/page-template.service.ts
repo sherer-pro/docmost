@@ -25,6 +25,10 @@ export class PageTemplateService {
     return this.instances.getProvenance(pageId, user);
   }
 
+  preview(pageId: string, user: User) {
+    return this.instances.preview(pageId, user);
+  }
+
   discover(dto: PageTemplateDiscoveryDto, user: User) {
     return this.instances.discover(dto, user);
   }

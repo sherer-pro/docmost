@@ -2029,44 +2029,85 @@ export class DatabaseService {
       );
     }
 
-    /**
-     * Additional database context protection:
-     * We only allow line nesting in:
-     * 1) the page of the database itself, or
-     * 2) a page of an already existing (non-archived) line of the same database.
-     */
-    if (targetParentPageId && targetParentPageId !== database.pageId) {
-      const parentRow = await this.databaseRowRepo.findByDatabaseAndPage(
-        databaseId,
-        targetParentPageId,
+    const { initialGroup } = dto;
+    const { page, createdRow } = await executeTx(this.db, async (trx) => {
+      await this.databaseRepo.lockForMutation(databaseId, trx);
+
+      if (targetParentPageId !== database.pageId) {
+        const parentRow = await this.databaseRowRepo.findByDatabaseAndPage(
+          databaseId,
+          targetParentPageId,
+          trx,
+        );
+        if (!parentRow || parentRow.archivedAt) {
+          throw new NotFoundException('Parent row not found');
+        }
+      }
+
+      if (initialGroup) {
+        const property = await this.databasePropertyRepo.findById(
+          initialGroup.propertyId,
+          trx,
+        );
+        if (
+          !property ||
+          property.databaseId !== databaseId ||
+          property.workspaceId !== workspaceId ||
+          property.type !== 'select' ||
+          !initialGroup.value
+        ) {
+          throw new BadRequestException('Invalid database group');
+        }
+        try {
+          normalizeDatabaseValue(
+            property.type,
+            initialGroup.value,
+            property.settings as never,
+          );
+        } catch {
+          throw new BadRequestException('Unknown database group option');
+        }
+      }
+
+      const page = await this.pageService.create(
+        user.id,
+        workspaceId,
+        {
+          title: dto.title,
+          icon: dto.icon,
+          parentPageId: targetParentPageId,
+          spaceId: database.spaceId,
+        },
+        { trx, deferSideEffects: true },
       );
 
-      if (!parentRow || parentRow.archivedAt) {
-        throw new NotFoundException('Parent row not found');
+      const row = {
+        databaseId,
+        pageId: page.id,
+        workspaceId,
+        createdById: user.id,
+        updatedById: user.id,
+      };
+      const createdRow = await this.databaseRowRepo.insertRow(row, trx);
+      if (initialGroup) {
+        await this.databaseCellRepo.insertCell(
+          {
+            ...row,
+            propertyId: initialGroup.propertyId,
+            value: initialGroup.value,
+          },
+          trx,
+        );
+        await this.databaseSearchProjection?.refreshRow(
+          page.id,
+          workspaceId,
+          trx,
+        );
       }
-    }
-
-    /**
-     * The base line is created as a regular page in the same tree.
-     *
-     * By default, we attach a string to the pageId of the base so that the structure remains
-     * predictable and did not fall apart into “orphaned” root pages.
-     */
-    const page = await this.pageService.create(user.id, workspaceId, {
-      title: dto.title,
-      icon: dto.icon,
-      parentPageId: targetParentPageId,
-      spaceId: database.spaceId,
+      return { page, createdRow };
     });
 
-    const createdRow = await this.databaseRowRepo.insertRow({
-      databaseId,
-      pageId: page.id,
-      workspaceId,
-      createdById: user.id,
-      updatedById: user.id,
-    });
-
+    await this.pageService.finalizeCreatedPage(page, user.id);
     await this.recordDatabaseRowHistoryEvent({
       database,
       rowPageId: page.id,
@@ -2081,6 +2122,7 @@ export class DatabaseService {
         row: {
           pageId: page.id,
           title: page.title,
+          ...(initialGroup && { initialGroup }),
         },
       },
     });

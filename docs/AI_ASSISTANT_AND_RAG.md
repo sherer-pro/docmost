@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 59 -->
+<!-- ai-admin-guide-contract-version: 60 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1351,9 +1351,12 @@ excluded by `AiContentPolicyService`. With `ragSearchDoneOnly`, the database
 document and every row are filtered independently by their own status. A
 status-blocked database document is removed while eligible rows continue to be
 projected with the database schema as service context. Attachments follow the
-owner page and dictionary terms remain independent. Template catalog entries are not indexed;
-pages created from regular or synchronized templates are ordinary materialized
-pages and are indexed normally. This intentionally differs from `/api/rag/*`,
+owner page and dictionary terms remain independent. Template catalog entries
+and the read-only template preview remain outside the index. Pages created
+from regular or synchronized templates follow the ordinary indexing rules.
+Creating a Kanban card with an initial group persists the selection as a row
+cell. The saved card follows the same space indexing policy as other rows.
+This intentionally differs from `/api/rag/*`,
 where the key creator's current page ACL remains part of the scope. Query-time
 Open WebUI results still pass through Docmost source resolution and the
 requesting user's current ACL. Direct user access to the Open WebUI Knowledge

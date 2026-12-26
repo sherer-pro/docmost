@@ -728,9 +728,7 @@ describe('PageTemplateService space boundaries', () => {
       insertTransclusionsForPages: jest.fn(async () =>
         events.push('transclusions'),
       ),
-      insertReferencesForPages: jest.fn(async () =>
-        events.push('references'),
-      ),
+      insertReferencesForPages: jest.fn(async () => events.push('references')),
     };
     const { instance } = buildService({ attachmentRepo, transclusion });
     const createdPage = {
@@ -3480,6 +3478,162 @@ describe('PageTemplateService space boundaries', () => {
     },
   );
 
+  describe('preview for template users', () => {
+    const source = {
+      id: sourcePageId,
+      workspaceId: user.workspaceId,
+      spaceId: sourceSpaceId,
+      templateKind: 'synced',
+    };
+    const document = (text: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+
+    function fixture() {
+      const publication = {
+        revision: 2,
+        content: document('Published'),
+        contentHash: 'published-hash',
+      };
+      const query: any = {
+        executeTakeFirst: jest.fn().mockResolvedValue(publication),
+      };
+      for (const method of ['select', 'where', 'orderBy']) {
+        query[method] = jest.fn(() => query);
+      }
+      const context = buildService({
+        db: { selectFrom: jest.fn(() => query) },
+        pageAccessService: { assertCanWritePage: jest.fn() },
+      });
+      const { content, operations } = context;
+      jest
+        .spyOn(content, 'requireTemplateSource')
+        .mockResolvedValue(source as any);
+      jest.spyOn(content, 'requirePlainDocument').mockResolvedValue({
+        id: consumerPageId,
+        spaceId: sourceSpaceId,
+      } as any);
+      jest
+        .spyOn(content, 'getLiveContent')
+        .mockResolvedValue(document('Draft'));
+      jest.spyOn(content, 'assertCanCreate').mockResolvedValue(undefined);
+      jest.spyOn(operations, 'findCompletedOperation').mockResolvedValue(null);
+      jest.spyOn(operations, 'beginOperation');
+      return { ...context, publication, query };
+    }
+
+    it('returns only the published instance to a reader with use permission', async () => {
+      const { service, content, policy, operations, query } = fixture();
+      const preview = await service.preview(sourcePageId, user);
+      expect(content.requireTemplateSource).toHaveBeenCalledWith(
+        sourcePageId,
+        user,
+      );
+      expect(policy.assertAction).toHaveBeenCalledWith(
+        user.workspaceId,
+        sourceSpaceId,
+        user.id,
+        'use_synced_template',
+      );
+      expect(query.orderBy).toHaveBeenCalledWith('revision', 'desc');
+      expect(preview).toMatchObject({
+        kind: 'synced',
+        templatePageId: sourcePageId,
+        publishedRevision: 2,
+        content: {
+          content: [
+            {
+              attrs: { locked: true },
+              content: [document('Published').content[0]],
+            },
+          ],
+        },
+      });
+      expect(content.getLiveContent).not.toHaveBeenCalled();
+      expect(operations.beginOperation).not.toHaveBeenCalled();
+    });
+
+    it('checks read access, usage policy, archive and publication before returning content', async () => {
+      const { service, content, policy, query } = fixture();
+      (content.requireTemplateSource as jest.Mock).mockRejectedValueOnce(
+        new ForbiddenException(),
+      );
+      await expect(service.preview(sourcePageId, user)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      policy.assertAction.mockRejectedValueOnce(new ForbiddenException());
+      await expect(service.preview(sourcePageId, user)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      (content.requireTemplateSource as jest.Mock).mockResolvedValueOnce({
+        ...source,
+        templateArchivedAt: new Date(),
+      });
+      await expect(service.preview(sourcePageId, user)).rejects.toMatchObject({
+        response: { code: 'page_template_archived' },
+      });
+      expect(query.executeTakeFirst).not.toHaveBeenCalled();
+      query.executeTakeFirst.mockResolvedValueOnce(undefined);
+      await expect(service.preview(sourcePageId, user)).rejects.toMatchObject({
+        response: { code: 'page_template_not_published' },
+      });
+      expect(content.getLiveContent).not.toHaveBeenCalled();
+    });
+
+    it.each(['regular', 'synced'])(
+      'rejects a stale %s preview before starting either operation',
+      async (kind) => {
+        const { service, content, operations, query, publication, policy } =
+          fixture();
+        (content.requireTemplateSource as jest.Mock).mockResolvedValue({
+          ...source,
+          templateKind: kind,
+        });
+        const preview = await service.preview(sourcePageId, user);
+        if (kind === 'regular') {
+          expect(preview.content).toEqual(document('Draft'));
+          expect(preview.publishedRevision).toBeNull();
+          expect(policy.assertAction).toHaveBeenCalledWith(
+            user.workspaceId,
+            sourceSpaceId,
+            user.id,
+            'use_regular_template',
+          );
+        }
+        query.executeTakeFirst.mockResolvedValue({
+          ...publication,
+          revision: 3,
+        });
+        (content.getLiveContent as jest.Mock).mockImplementation(async (id) =>
+          id === consumerPageId
+            ? { type: 'doc', content: [{ type: 'paragraph' }] }
+            : document('Changed'),
+        );
+        const dto = {
+          templatePageId: sourcePageId,
+          expectedTemplateVersion: preview.version,
+        };
+        const conflict = {
+          status: 409,
+          response: { code: 'page_template_source_changed' },
+        };
+        await expect(
+          service.createFromTemplate(
+            { ...dto, spaceId: sourceSpaceId },
+            'create-preview',
+            user,
+          ),
+        ).rejects.toMatchObject(conflict);
+        query.executeTakeFirst.mockResolvedValueOnce(undefined);
+        await expect(
+          service.applyToEmpty(consumerPageId, dto, 'apply-preview', user),
+        ).rejects.toMatchObject(conflict);
+        expect(operations.beginOperation).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('rejects a synchronized create when a newer revision is published during staging', async () => {
     const publishedRevision = {
       id: '019fdaa0-0000-7000-8000-000000000091',
@@ -4654,10 +4808,7 @@ describe('PageTemplateService facade', () => {
       restore: jest.fn().mockResolvedValue({ archived: false }),
       createIndependentCopy: jest.fn().mockResolvedValue({ idempotent: false }),
     };
-    const service = new PageTemplateService(
-      instances as any,
-      {} as any,
-    );
+    const service = new PageTemplateService(instances as any, {} as any);
     const copyDto = { title: 'Independent' };
 
     await service.getCapabilities(sourceSpaceId, user);

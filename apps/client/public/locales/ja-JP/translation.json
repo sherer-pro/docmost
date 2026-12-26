@@ -1,4 +1,14 @@
 {
+  "Clear": "クリア",
+  "Page actions": "ページの操作",
+  "Internal link": "内部リンク",
+  "Manage access": "アクセスを管理",
+  "Change": "変更",
+  "Recent": "最近使用した項目",
+  "Linked to template": "テンプレートと連携中",
+  "Could not load template preview.": "テンプレートのプレビューを読み込めませんでした。",
+  "The template changed. Review the new preview before continuing.": "テンプレートが変更されました。続行する前に新しいプレビューを確認してください。",
+  "Preview draft": "下書きをプレビュー",
   "spaceHome.startPage": "スペースの開始ページ",
   "spaceHome.startPageDescription": "スペースを開いたときに表示するページを選択してください。そのページを開けないユーザーには概要が表示されます。",
   "spaceHome.loadFailed": "ページを読み込めませんでした。",
@@ -1733,7 +1743,8 @@
             "step1": "ターゲットと writer 資格情報を保存",
             "step2": "writer を検証：読み取り専用 preflight の後、テストマーカーをアップロード、処理、削除",
             "step3": "検証成功後に同期を有効化",
-            "step4": "スペースをゴミ箱に移動する前に、RAG Sync のクリーンアップを完了してください。ゴミ箱にある間は RAG と MCP のアクセスが停止し、復元後にアクセス権を再確認します。"
+            "step4": "スペースをゴミ箱に移動する前に、RAG Sync のクリーンアップを完了してください。ゴミ箱にある間は RAG と MCP のアクセスが停止し、復元後にアクセス権を再確認します。",
+            "step5": "保存済みのカンバンカードとテンプレートから作成したページのインデックス登録を確認してください。どちらにもスペースのルールが適用されます。テンプレートのプレビューは登録対象外です。"
           },
           "success": "最後の成功が進み、クリーンアップやターゲットの不一致状態は残りません。",
           "rollback": "バインドを無効にしてクリーンアップを終了します。緊急ロールバックのために RAG_SYNC_ENABLED を無効にして再起動します",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "ブロックを移動",
   "dbBoard": {
+    "backToDatabase": "データベース",
+    "backToPage": "ページ",
+    "addCard": "カードを追加",
+    "cardTitle": "カードのタイトル",
+    "createFailed": "カードを作成できませんでした",
+    "created": "カードを作成しました",
     "boardSettings": "ボード設定",
     "expandBoard": "ボードを拡大",
     "collapseBoard": "ボードを縮小",

@@ -1,4 +1,14 @@
 {
+  "Clear": "Leeren",
+  "Page actions": "Seitenaktionen",
+  "Internal link": "Interner Link",
+  "Manage access": "Zugriff verwalten",
+  "Change": "Ändern",
+  "Recent": "Zuletzt verwendet",
+  "Linked to template": "Mit Vorlage verknüpft",
+  "Could not load template preview.": "Die Vorlagenvorschau konnte nicht geladen werden.",
+  "The template changed. Review the new preview before continuing.": "Die Vorlage wurde geändert. Prüfen Sie die neue Vorschau, bevor Sie fortfahren.",
+  "Preview draft": "Entwurfsvorschau",
   "spaceHome.startPage": "Startseite des Bereichs",
   "spaceHome.startPageDescription": "Wählen Sie die Startseite des Bereichs. Wer sie nicht öffnen kann, sieht die Übersicht.",
   "spaceHome.loadFailed": "Die Seiten konnten nicht geladen werden.",
@@ -1733,7 +1743,8 @@
             "step1": "Speichern Sie Ziel und Writer-Zugangsdaten",
             "step2": "Prüfen Sie den Writer: schreibgeschützter Preflight, dann Testmarker hochladen, verarbeiten und löschen",
             "step3": "Aktivieren Sie die Synchronisierung nach erfolgreicher Prüfung",
-            "step4": "Schließen Sie die RAG Sync-Bereinigung ab, bevor Sie einen Bereich in den Papierkorb verschieben. Der Zugriff über RAG und MCP ruht im Papierkorb und wird nach der Wiederherstellung erneut geprüft."
+            "step4": "Schließen Sie die RAG Sync-Bereinigung ab, bevor Sie einen Bereich in den Papierkorb verschieben. Der Zugriff über RAG und MCP ruht im Papierkorb und wird nach der Wiederherstellung erneut geprüft.",
+            "step5": "Prüfen Sie die Indizierung gespeicherter Kanban-Karten und aus Vorlagen erstellter Seiten. Für beide gelten die Bereichsregeln. Vorlagenvorschauen bleiben außerhalb des Index."
           },
           "success": "Der letzte Erfolg schreitet voran und es bleibt kein Bereinigungs- oder Zielinkongruenzstatus bestehen",
           "rollback": "Deaktivieren Sie die Bindung und schließen Sie die Bereinigung ab. Für ein Notfall-Rollback deaktivieren Sie RAG_SYNC_ENABLED und starten Sie neu",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Block verschieben",
   "dbBoard": {
+    "backToDatabase": "Datenbank",
+    "backToPage": "Seite",
+    "addCard": "Karte hinzufügen",
+    "cardTitle": "Kartentitel",
+    "createFailed": "Karte konnte nicht erstellt werden",
+    "created": "Karte erstellt",
     "boardSettings": "Board-Einstellungen",
     "expandBoard": "Board erweitern",
     "collapseBoard": "Board verkleinern",

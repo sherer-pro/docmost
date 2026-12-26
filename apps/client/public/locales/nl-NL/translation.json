@@ -1,4 +1,14 @@
 {
+  "Clear": "Wissen",
+  "Page actions": "Pagina-acties",
+  "Internal link": "Interne link",
+  "Manage access": "Toegang beheren",
+  "Change": "Wijzigen",
+  "Recent": "Recent",
+  "Linked to template": "Gekoppeld aan sjabloon",
+  "Could not load template preview.": "Het sjabloonvoorbeeld kan niet worden geladen.",
+  "The template changed. Review the new preview before continuing.": "Het sjabloon is gewijzigd. Controleer het nieuwe voorbeeld voordat je verdergaat.",
+  "Preview draft": "Concept bekijken",
   "spaceHome.startPage": "Startpagina van de ruimte",
   "spaceHome.startPageDescription": "Kies de pagina die opent wanneer iemand de ruimte bezoekt. Wie de pagina niet kan openen, krijgt het overzicht te zien.",
   "spaceHome.loadFailed": "De pagina’s konden niet worden geladen.",
@@ -1733,7 +1743,8 @@
             "step1": "Sla het doel en de writer-referentie op",
             "step2": "Controleer de writer: alleen-lezen preflight, daarna testmarkering uploaden, verwerken en verwijderen",
             "step3": "Schakel synchronisatie in na een geslaagde controle",
-            "step4": "Rond het opschonen van RAG Sync af voordat je een ruimte naar de prullenbak verplaatst. Toegang via RAG en MCP wordt in de prullenbak opgeschort en na herstel opnieuw gecontroleerd."
+            "step4": "Rond het opschonen van RAG Sync af voordat je een ruimte naar de prullenbak verplaatst. Toegang via RAG en MCP wordt in de prullenbak opgeschort en na herstel opnieuw gecontroleerd.",
+            "step5": "Controleer de indexering van opgeslagen Kanban-kaarten en pagina’s die met een sjabloon zijn gemaakt. Voor beide gelden de regels van de ruimte. Sjabloonvoorbeelden blijven buiten de index."
           },
           "success": "Het laatste succes gaat vooruit en er blijft geen opschoon- of doelmismatch-status bestaan",
           "rollback": "Schakel de binding uit en voltooi het opruimen; voor noodherstel schakel de RAG_SYNC_ENABLED uit en start opnieuw op",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Blok verplaatsen",
   "dbBoard": {
+    "backToDatabase": "Database",
+    "backToPage": "Pagina",
+    "addCard": "Kaart toevoegen",
+    "cardTitle": "Kaarttitel",
+    "createFailed": "Kaart maken mislukt",
+    "created": "Kaart gemaakt",
     "boardSettings": "Bordinstellingen",
     "expandBoard": "Bord uitvouwen",
     "collapseBoard": "Bord invouwen",

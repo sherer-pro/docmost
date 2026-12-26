@@ -218,6 +218,7 @@
 | POST | `/pages/templates/:pageId/actions/publish` | `apps/server/src/core/page/page-template.controller.ts` |
 | POST | `/pages/templates/:pageId/actions/restore` | `apps/server/src/core/page/page-template.controller.ts` |
 | GET | `/pages/templates/:pageId/actions/usages` | `apps/server/src/core/page/page-template.controller.ts` |
+| GET | `/pages/templates/:pageId/preview` | `apps/server/src/core/page/page-template.controller.ts` |
 | GET | `/pages/templates/:pageId/provenance` | `apps/server/src/core/page/page-template.controller.ts` |
 | GET | `/pages/templates/:pageId/revisions` | `apps/server/src/core/page/page-template.controller.ts` |
 | GET | `/pages/templates/:pageId/sync-runs` | `apps/server/src/core/page/page-template.controller.ts` |

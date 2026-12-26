@@ -1,4 +1,14 @@
 {
+  "Clear": "Borrar",
+  "Page actions": "Acciones de página",
+  "Internal link": "Enlace interno",
+  "Manage access": "Gestionar acceso",
+  "Change": "Cambiar",
+  "Recent": "Recientes",
+  "Linked to template": "Vinculada a la plantilla",
+  "Could not load template preview.": "No se pudo cargar la vista previa de la plantilla.",
+  "The template changed. Review the new preview before continuing.": "La plantilla ha cambiado. Revisa la nueva vista previa antes de continuar.",
+  "Preview draft": "Vista previa del borrador",
   "spaceHome.startPage": "Página de inicio del espacio",
   "spaceHome.startPageDescription": "Elija la página que se abre al entrar en el espacio. Quienes no puedan abrirla verán la vista general.",
   "spaceHome.loadFailed": "No se pudieron cargar las páginas.",
@@ -1733,7 +1743,8 @@
             "step1": "Guarda el destino y la credencial writer",
             "step2": "Verifica el writer: preflight de solo lectura y después carga, proceso y eliminación del marcador",
             "step3": "Activa la sincronización tras superar la verificación",
-            "step4": "Completa la limpieza de RAG Sync antes de mover un espacio a la papelera. El acceso mediante RAG y MCP se suspende mientras el espacio está en la papelera y se vuelve a comprobar al restaurarlo."
+            "step4": "Completa la limpieza de RAG Sync antes de mover un espacio a la papelera. El acceso mediante RAG y MCP se suspende mientras el espacio está en la papelera y se vuelve a comprobar al restaurarlo.",
+            "step5": "Comprueba la indexación de las tarjetas Kanban guardadas y de las páginas creadas con plantillas. Se aplican las reglas del espacio en ambos casos. Las vistas previas de plantillas quedan fuera del índice."
           },
           "success": "El último éxito avanza y no queda ningún estado de limpieza o desajuste de objetivos",
           "rollback": "Deshabilite el enlace y finalice la limpieza; para reversión de emergencia, deshabilite RAG_SYNC_ENABLED y reinicie",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Mover bloque",
   "dbBoard": {
+    "backToDatabase": "Base de datos",
+    "backToPage": "Página",
+    "addCard": "Añadir tarjeta",
+    "cardTitle": "Título de la tarjeta",
+    "createFailed": "No se pudo crear la tarjeta",
+    "created": "Tarjeta creada",
     "boardSettings": "Ajustes del tablero",
     "expandBoard": "Ampliar tablero",
     "collapseBoard": "Reducir tablero",

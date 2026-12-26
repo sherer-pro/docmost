@@ -1,4 +1,14 @@
 {
+  "Clear": "지우기",
+  "Page actions": "페이지 작업",
+  "Internal link": "내부 링크",
+  "Manage access": "접근 권한 관리",
+  "Change": "변경",
+  "Recent": "최근 항목",
+  "Linked to template": "템플릿에 연결됨",
+  "Could not load template preview.": "템플릿 미리보기를 불러올 수 없습니다.",
+  "The template changed. Review the new preview before continuing.": "템플릿이 변경되었습니다. 계속하기 전에 새 미리보기를 확인하세요.",
+  "Preview draft": "초안 미리보기",
   "spaceHome.startPage": "스페이스 시작 페이지",
   "spaceHome.startPageDescription": "스페이스에 들어올 때 열리는 페이지를 선택하세요. 페이지를 열 수 없는 사용자는 개요를 보게 됩니다.",
   "spaceHome.loadFailed": "페이지를 불러올 수 없습니다.",
@@ -1733,7 +1743,8 @@
             "step1": "대상과 writer 자격 증명 저장",
             "step2": "writer 확인: 읽기 전용 preflight 후 테스트 마커 업로드, 처리 및 삭제",
             "step3": "확인 성공 후 동기화 활성화",
-            "step4": "스페이스를 휴지통으로 옮기기 전에 RAG Sync 정리를 완료하세요. 휴지통에 있는 동안 RAG 및 MCP 접근이 중지되며 복원 후 접근 권한을 다시 확인합니다."
+            "step4": "스페이스를 휴지통으로 옮기기 전에 RAG Sync 정리를 완료하세요. 휴지통에 있는 동안 RAG 및 MCP 접근이 중지되며 복원 후 접근 권한을 다시 확인합니다.",
+            "step5": "저장된 칸반 카드와 템플릿으로 만든 페이지의 색인 상태를 확인하세요. 두 항목 모두 스페이스 규칙을 따릅니다. 템플릿 미리보기는 색인에서 제외됩니다."
           },
           "success": "마지막 성공이 진행되고 정리 또는 대상 불일치 상태가 유지되지 않습니다.",
           "rollback": "바인딩을 비활성화하고 정리를 완료합니다. 긴급 롤백을 위해 RAG_SYNC_ENABLED를 비활성화하고 다시 시작하세요.",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "블록 이동",
   "dbBoard": {
+    "backToDatabase": "데이터베이스",
+    "backToPage": "페이지",
+    "addCard": "카드 추가",
+    "cardTitle": "카드 제목",
+    "createFailed": "카드를 만들 수 없습니다",
+    "created": "카드를 만들었습니다",
     "boardSettings": "보드 설정",
     "expandBoard": "보드 확장",
     "collapseBoard": "보드 축소",

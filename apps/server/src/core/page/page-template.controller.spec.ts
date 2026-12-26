@@ -74,6 +74,11 @@ describe('PageTemplateController policy scopes', () => {
       source: 'params',
       key: 'pageId',
     });
+    expect(metadata('preview')).toEqual({
+      scope: 'page',
+      source: 'params',
+      key: 'pageId',
+    });
   });
 
   it('allows workspace assurance but rejects stricter space assurance', async () => {

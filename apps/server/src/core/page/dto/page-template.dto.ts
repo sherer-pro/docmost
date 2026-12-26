@@ -36,6 +36,10 @@ export class PageTemplateDiscoveryDto {
   kind?: TemplateKind;
 
   @IsOptional()
+  @IsIn(['favorites', 'recent'])
+  collection?: 'favorites' | 'recent';
+
+  @IsOptional()
   @Transform(({ value }) => value === 'true')
   @IsBoolean()
   includeArchived?: boolean = false;
@@ -133,10 +137,17 @@ export class CreatePageTemplateDto {
   title?: string;
 }
 
-export class CreateFromTemplateDto {
+export class ApplyPageTemplateDto implements ApplyPageTemplateRequest {
   @IsUUID()
   templatePageId!: string;
 
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  expectedTemplateVersion?: string;
+}
+
+export class CreateFromTemplateDto extends ApplyPageTemplateDto {
   @IsUUID()
   spaceId!: string;
 
@@ -148,11 +159,6 @@ export class CreateFromTemplateDto {
   @IsString()
   @MaxLength(500)
   title?: string;
-}
-
-export class ApplyPageTemplateDto implements ApplyPageTemplateRequest {
-  @IsUUID()
-  templatePageId!: string;
 }
 
 export class CreateIndependentPageCopyDto {

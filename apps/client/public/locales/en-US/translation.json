@@ -1,4 +1,14 @@
 {
+  "Clear": "Clear",
+  "Page actions": "Page actions",
+  "Internal link": "Internal link",
+  "Manage access": "Manage access",
+  "Change": "Change",
+  "Recent": "Recent",
+  "Linked to template": "Linked to template",
+  "Could not load template preview.": "Could not load template preview.",
+  "The template changed. Review the new preview before continuing.": "The template changed. Review the new preview before continuing.",
+  "Preview draft": "Preview draft",
   "spaceHome.startPage": "Space start page",
   "spaceHome.startPageDescription": "Choose the page to open when someone enters this space. Readers who cannot open it see the overview.",
   "spaceHome.loadFailed": "Could not load pages.",
@@ -1733,7 +1743,8 @@
             "step1": "Save the target and writer credential",
             "step2": "Verify the writer: read-only preflight, then upload, process, and delete a test marker",
             "step3": "Enable synchronization after the current target passes verification",
-            "step4": "Finish RAG Sync cleanup before moving a space to trash. RAG and MCP access is suspended while a space is in trash and rechecked after restoration."
+            "step4": "Finish RAG Sync cleanup before moving a space to trash. RAG and MCP access is suspended while a space is in trash and rechecked after restoration.",
+            "step5": "Check indexing on saved Kanban cards and pages created from templates. Space rules apply to both. Template previews stay out of the index."
           },
           "success": "Last success advances and no cleanup or target-mismatch state remains",
           "rollback": "Disable the binding and finish cleanup; for emergency rollback disable RAG_SYNC_ENABLED and restart",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Move block",
   "dbBoard": {
+    "backToDatabase": "Database",
+    "backToPage": "Page",
+    "addCard": "Add card",
+    "cardTitle": "Card title",
+    "createFailed": "Could not create card",
+    "created": "Card created",
     "boardSettings": "Board settings",
     "expandBoard": "Expand board",
     "collapseBoard": "Collapse board",

@@ -141,6 +141,7 @@ export interface CreateDatabaseRowPayload {
   title?: string;
   icon?: string;
   parentPageId?: string;
+  initialGroup?: { propertyId: string; value: string };
 }
 
 export interface UpdateDatabaseRowPayload {

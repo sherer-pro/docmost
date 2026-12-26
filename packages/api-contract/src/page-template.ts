@@ -209,7 +209,18 @@ export type PageTemplateCapabilitiesResponse = {
   capabilities: PageTemplateCapabilities;
 };
 
-export type ApplyPageTemplateRequest = { templatePageId: string };
+export type PageTemplatePreview = {
+  templatePageId: string;
+  kind: TemplateKind;
+  publishedRevision: number | null;
+  version: string;
+  content: unknown;
+};
+
+export type ApplyPageTemplateRequest = {
+  templatePageId: string;
+  expectedTemplateVersion?: string;
+};
 export type ApplyPageTemplateResult = {
   pageId: string;
   applied: true;

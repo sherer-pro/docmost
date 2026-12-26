@@ -167,6 +167,20 @@ The former workspace PATCH returns HTTP 410 with
 `page_template_workspace_policy_retired`. No workspace template switch affects
 runtime behavior. Space and group writes keep `expectedRevision` checks.
 
+### Using a template
+
+The template catalog accepts `collection=favorites` or `collection=recent`.
+Filtering and ordering happen before pagination and keep the existing space
+and page permission checks. Recent usage comes from the caller's operations.
+
+`GET /api/pages/templates/:pageId/preview` checks source access and the
+permission to use that template kind. A regular template previews the current
+document. A synchronized template previews its latest published revision.
+The response includes an opaque `version`. Creation and application to an
+empty page accept it as `expectedTemplateVersion`. A changed source returns
+HTTP 409 with `page_template_source_changed`. The client refreshes the preview
+and waits for confirmation. Clients that omit the version remain supported.
+
 ## Verification
 
 Client unit tests cover independent saves, retained drafts, revision conflicts,

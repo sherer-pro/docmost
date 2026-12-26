@@ -1,4 +1,14 @@
 {
+  "Clear": "Cancella",
+  "Page actions": "Azioni pagina",
+  "Internal link": "Link interno",
+  "Manage access": "Gestisci accesso",
+  "Change": "Cambia",
+  "Recent": "Recenti",
+  "Linked to template": "Collegata al modello",
+  "Could not load template preview.": "Impossibile caricare l’anteprima del modello.",
+  "The template changed. Review the new preview before continuing.": "Il modello è cambiato. Controlla la nuova anteprima prima di continuare.",
+  "Preview draft": "Anteprima bozza",
   "spaceHome.startPage": "Pagina iniziale dello spazio",
   "spaceHome.startPageDescription": "Scegli la pagina da aprire quando si entra nello spazio. Chi non può aprirla vede la panoramica.",
   "spaceHome.loadFailed": "Impossibile caricare le pagine.",
@@ -1733,7 +1743,8 @@
             "step1": "Salva destinazione e credenziale writer",
             "step2": "Verifica il writer: preflight in sola lettura, poi caricamento, elaborazione ed eliminazione del marcatore",
             "step3": "Attiva la sincronizzazione dopo la verifica riuscita",
-            "step4": "Completa la pulizia di RAG Sync prima di spostare uno spazio nel cestino. L’accesso tramite RAG e MCP è sospeso nel cestino e viene verificato di nuovo dopo il ripristino."
+            "step4": "Completa la pulizia di RAG Sync prima di spostare uno spazio nel cestino. L’accesso tramite RAG e MCP è sospeso nel cestino e viene verificato di nuovo dopo il ripristino.",
+            "step5": "Verifica l’indicizzazione delle schede Kanban salvate e delle pagine create da modelli. Si applicano a entrambe le regole dello spazio. Le anteprime dei modelli restano fuori dall’indice."
           },
           "success": "L'ultimo successo avanza e non rimane alcuno stato di pulizia o mancata corrispondenza del target",
           "rollback": "Disabilitare l'associazione e completare la pulizia; per il rollback di emergenza disabilitare RAG_SYNC_ENABLED e riavviare",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "Sposta blocco",
   "dbBoard": {
+    "backToDatabase": "Database",
+    "backToPage": "Pagina",
+    "addCard": "Aggiungi scheda",
+    "cardTitle": "Titolo della scheda",
+    "createFailed": "Impossibile creare la scheda",
+    "created": "Scheda creata",
     "boardSettings": "Impostazioni bacheca",
     "expandBoard": "Espandi bacheca",
     "collapseBoard": "Riduci bacheca",

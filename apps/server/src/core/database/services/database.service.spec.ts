@@ -28,6 +28,7 @@ describe('DatabaseService mixed tree flows', () => {
     updateDatabase: jest.fn(),
   };
   const databaseRowRepo = {
+    insertRow: jest.fn(),
     findByDatabaseAndPage: jest.fn(),
     findByDatabaseId: jest.fn(),
     findReadableRowPageIds: jest.fn(),
@@ -36,6 +37,7 @@ describe('DatabaseService mixed tree flows', () => {
     softDetachRowLink: jest.fn(),
   };
   const databaseCellRepo = {
+    insertCell: jest.fn(),
     findByDatabaseAndPage: jest.fn(),
     upsertCell: jest.fn(),
     updateCell: jest.fn(),
@@ -62,7 +64,8 @@ describe('DatabaseService mixed tree flows', () => {
     getPageAndDescendants: jest.fn(),
     removePage: jest.fn(),
   };
-  const pageService = { create: jest.fn() };
+  const pageService = { create: jest.fn(), finalizeCreatedPage: jest.fn() };
+  const searchProjection = { refreshRow: jest.fn() };
   const exportService = {
     exportDatabaseArchive: jest.fn(),
     exportPages: jest.fn(),
@@ -142,7 +145,7 @@ describe('DatabaseService mixed tree flows', () => {
     notificationQueue as any,
     db as any,
     viewQuery,
-    undefined,
+    searchProjection as any,
     undefined,
     notificationOutbox as any,
   );
@@ -286,6 +289,126 @@ describe('DatabaseService mixed tree flows', () => {
 
     expect(pageService.create).not.toHaveBeenCalled();
     expect(databaseRepo.insertDatabase).not.toHaveBeenCalled();
+  });
+
+  describe('creating a row in a board column', () => {
+    const group = { propertyId: 'status', value: 'todo' };
+    const status = {
+      id: group.propertyId,
+      databaseId: 'db-1',
+      workspaceId: 'ws-1',
+      type: 'select',
+      settings: { options: [{ label: 'Planning', value: 'todo' }] },
+    };
+    const page = { id: 'new-page', slugId: 'new-slug', title: 'Review' };
+    const row = { id: 'new-row', pageId: page.id };
+    const createCard = () =>
+      service.createRow(
+        'db-1',
+        { title: page.title, initialGroup: group },
+        user,
+        'ws-1',
+      );
+
+    beforeEach(() => {
+      databasePropertyRepo.findById.mockResolvedValue(status);
+      pageService.create.mockResolvedValue(page);
+      databaseRowRepo.insertRow.mockResolvedValue(row);
+    });
+
+    it('creates page, row, initial select and search projection in one transaction', async () => {
+      await expect(createCard()).resolves.toEqual({
+        ...row,
+        slugId: 'new-slug',
+      });
+      expect(db.transaction).toHaveBeenCalledTimes(1);
+      expect(databaseRepo.lockForMutation).toHaveBeenCalledWith('db-1', trx);
+      expect(databasePropertyRepo.findById).toHaveBeenCalledWith('status', trx);
+      expect(pageService.create).toHaveBeenCalledWith(
+        user.id,
+        'ws-1',
+        expect.objectContaining({
+          parentPageId: 'db-root-page',
+          title: 'Review',
+        }),
+        { trx, deferSideEffects: true },
+      );
+      expect(databaseRowRepo.insertRow).toHaveBeenCalledWith(
+        expect.objectContaining({ databaseId: 'db-1', pageId: page.id }),
+        trx,
+      );
+      expect(databaseCellRepo.insertCell).toHaveBeenCalledWith(
+        expect.objectContaining({
+          databaseId: 'db-1',
+          pageId: page.id,
+          workspaceId: 'ws-1',
+          ...group,
+        }),
+        trx,
+      );
+      expect(searchProjection.refreshRow).toHaveBeenCalledWith(
+        page.id,
+        'ws-1',
+        trx,
+      );
+      expect(pageService.finalizeCreatedPage).toHaveBeenCalledWith(
+        page,
+        user.id,
+      );
+      expect(pageHistoryRecorder.enqueuePageEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageIds: ['db-root-page'],
+          changeData: {
+            databaseId: 'db-1',
+            rowContext: { rowPageId: page.id },
+          },
+        }),
+      );
+    });
+
+    it('creates an ordinary row or unassigned card without a status cell', async () => {
+      await expect(
+        service.createRow('db-1', {}, user, 'ws-1'),
+      ).resolves.toEqual({ ...row, slugId: page.slugId });
+      expect(databaseCellRepo.insertCell).not.toHaveBeenCalled();
+      expect(pageService.finalizeCreatedPage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      null,
+      { ...status, databaseId: 'another-base' },
+      { ...status, workspaceId: 'another-workspace' },
+      { ...status, type: 'multi_select' },
+      { ...status, settings: { options: [] } },
+    ])(
+      'rejects a stale or unrelated group before creating a page %#',
+      async (property) => {
+        databasePropertyRepo.findById.mockResolvedValueOnce(property);
+        await expect(createCard()).rejects.toBeInstanceOf(BadRequestException);
+        expect(pageService.create).not.toHaveBeenCalled();
+        expect(databaseRowRepo.insertRow).not.toHaveBeenCalled();
+      },
+    );
+
+    it('checks write and child creation permissions before reading the group', async () => {
+      pageAccessService.assertCanCreateChild.mockRejectedValueOnce(
+        new ForbiddenException(),
+      );
+      await expect(createCard()).rejects.toBeInstanceOf(ForbiddenException);
+      expect(pageAccessService.assertCanWritePage).toHaveBeenCalled();
+      expect(databasePropertyRepo.findById).not.toHaveBeenCalled();
+      expect(pageService.create).not.toHaveBeenCalled();
+    });
+
+    it('aborts the transaction and publishes nothing when the initial cell fails', async () => {
+      databaseCellRepo.insertCell.mockRejectedValueOnce(
+        new Error('write failed'),
+      );
+      await expect(createCard()).rejects.toThrow('write failed');
+      expect(pageService.finalizeCreatedPage).not.toHaveBeenCalled();
+      expect(pageHistoryRecorder.enqueuePageEvents).not.toHaveBeenCalled();
+      expect(searchProjection.refreshRow).not.toHaveBeenCalled();
+    });
   });
 
   it('checks read permission before returning database metadata', async () => {

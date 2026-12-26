@@ -43,6 +43,7 @@ import { executeTx } from '@docmost/db/utils';
 import { PageHistoryRecorderService } from './page-history-recorder.service';
 import type {
   TemplateKind,
+  PageTemplatePreview,
   ApplyPageTemplateResult,
 } from '@docmost/api-contract';
 import {
@@ -264,8 +265,33 @@ export class PageTemplateInstanceService {
       .where('page.spaceId', '=', dto.spaceId)
       .where('page.templateKind', 'is not', null)
       .where('page.deletedAt', 'is', null);
+    if (dto.collection === 'favorites') {
+      query = query.where(
+        'page.id',
+        'in',
+        this.db
+          .selectFrom('favorites')
+          .select('pageId')
+          .where('userId', '=', user.id),
+      );
+    }
+    if (dto.collection === 'recent') {
+      query = query
+        .innerJoin(
+          this.templateUses(user)
+            .select((eb) => eb.fn.max('updatedAt').as('lastUsedAt'))
+            .as('recent'),
+          'recent.sourcePageId',
+          'page.id',
+        )
+        .select('recent.lastUsedAt');
+    }
+    const orderDate =
+      dto.collection === 'recent'
+        ? sql<Date>`${sql.ref('recent.lastUsedAt')}`
+        : 'page.updatedAt';
     query = this.excludeDatabasePages(query)
-      .orderBy('page.updatedAt', 'desc')
+      .orderBy(orderDate, 'desc')
       .orderBy('page.id', 'desc');
     if (dto.kind) {
       query = query.where('page.templateKind', '=', dto.kind);
@@ -283,9 +309,9 @@ export class PageTemplateInstanceService {
     if (cursor) {
       query = query.where((eb) =>
         eb.or([
-          eb('page.updatedAt', '<', cursor.updatedAt),
+          eb(orderDate, '<', cursor.updatedAt),
           eb.and([
-            eb('page.updatedAt', '=', cursor.updatedAt),
+            eb(orderDate, '=', cursor.updatedAt),
             eb('page.id', '<', cursor.id),
           ]),
         ]),
@@ -332,11 +358,11 @@ export class PageTemplateInstanceService {
               )
               .execute()
           : [],
-        this.pageRepo.getRecentPagesInSpace(dto.spaceId, {
-          limit: 50,
-          query: undefined,
-          adminView: false,
-        }),
+        dto.collection === 'recent' || !candidateIds.length
+          ? []
+          : this.templateUses(user)
+              .where('sourcePageId', 'in', candidateIds)
+              .execute(),
         candidateIds.length > 0
           ? this.db
               .selectFrom('pageTemplateRevisions')
@@ -359,7 +385,7 @@ export class PageTemplateInstanceService {
           : [],
       ]);
     const favoritePageIds = new Set(favoriteRows.map((row) => row.pageId));
-    const recentPageIds = new Set(recentPages.items.map((page) => page.id));
+    const recentPageIds = new Set(recentPages.map((row) => row.sourcePageId));
     const revisionByTemplate = new Map(
       revisionRows.map((row) => [row.templatePageId, row] as const),
     );
@@ -393,7 +419,7 @@ export class PageTemplateInstanceService {
       usageCount: instanceCounts.get(candidate.id)?.usage ?? 0,
       failedInstanceCount: instanceCounts.get(candidate.id)?.failed ?? 0,
       favorite: favoritePageIds.has(page.id),
-      recent: recentPageIds.has(page.id),
+      recent: dto.collection === 'recent' || recentPageIds.has(page.id),
       actions: {
         use:
           !candidate.templateArchivedAt &&
@@ -411,16 +437,35 @@ export class PageTemplateInstanceService {
           Boolean(candidate.templateArchivedAt),
       },
     }));
+    const last =
+      visibleEntries.length > limit
+        ? returnedEntries.at(-1)!.candidate
+        : candidateWindow.length === candidateLimit
+          ? lastScannedCandidate
+          : null;
     return {
       items,
-      nextCursor:
-        visibleEntries.length > limit
-          ? this.operations.encodePageCursor(returnedEntries.at(-1)!.candidate)
-          : candidateWindow.length === candidateLimit && lastScannedCandidate
-            ? this.operations.encodePageCursor(lastScannedCandidate)
-            : null,
+      nextCursor: last
+        ? this.operations.encodePageCursor({
+            id: last.id,
+            updatedAt: last.lastUsedAt ?? last.updatedAt,
+          })
+        : null,
       capabilities,
     };
+  }
+
+  private templateUses(user: User) {
+    return this.db
+      .selectFrom('pageTemplateOperations')
+      .select('sourcePageId')
+      .where('workspaceId', '=', user.workspaceId)
+      .where('requestedById', '=', user.id)
+      .where('operationKind', 'in', ['snapshot', 'template_apply'])
+      .where('idempotencyKey', 'not like', 'create-template:%')
+      .where('status', '=', 'completed')
+      .where('sourcePageId', 'is not', null)
+      .groupBy('sourcePageId');
   }
 
   async getCapabilities(spaceId: string, user: User) {
@@ -861,6 +906,74 @@ export class PageTemplateInstanceService {
     );
   }
 
+  async preview(pageId: string, user: User): Promise<PageTemplatePreview> {
+    const source = await this.content.requireTemplateSource(pageId, user);
+    const kind = source.templateKind as TemplateKind;
+    await this.policy.assertAction(
+      source.workspaceId,
+      source.spaceId,
+      user.id,
+      kind === 'regular' ? 'use_regular_template' : 'use_synced_template',
+    );
+    if (source.templateArchivedAt) {
+      throw this.conflict(
+        'page_template_archived',
+        'Archived templates cannot be used',
+      );
+    }
+    const result = await this.resolveTemplateVersion(source.id, kind, user);
+    return {
+      templatePageId: source.id,
+      kind,
+      publishedRevision: result.revision?.revision ?? null,
+      version: result.version,
+      content: result.content,
+    };
+  }
+
+  private async resolveTemplateVersion(
+    pageId: string,
+    kind: TemplateKind,
+    user: User,
+    expectedVersion?: string,
+  ) {
+    const revision =
+      kind === 'synced'
+        ? await this.db
+            .selectFrom('pageTemplateRevisions')
+            .select(['id', 'revision', 'contentHash', 'content'])
+            .where('templatePageId', '=', pageId)
+            .orderBy('revision', 'desc')
+            .executeTakeFirst()
+        : null;
+    if (kind === 'synced' && !revision) {
+      throw this.conflict(
+        'page_template_not_published',
+        'Publish the synchronized template before using it',
+      );
+    }
+    const sourceContent = revision
+      ? revision.content
+      : await this.content.getLiveContent(pageId, user);
+    const sourceHash =
+      revision?.contentHash ?? hashPageTemplateInstanceContent(sourceContent);
+    const version = `${kind}:${revision?.revision ?? 0}:${sourceHash}`;
+    if (expectedVersion !== undefined && version !== expectedVersion) {
+      throw this.conflict(
+        'page_template_source_changed',
+        'The template changed after preview',
+      );
+    }
+    return {
+      revision,
+      sourceHash,
+      version,
+      content: revision
+        ? createTemplateInstanceContent(sourceContent)
+        : sourceContent,
+    };
+  }
+
   async createFromTemplate(
     dto: CreateFromTemplateDto,
     idempotencyKey: string,
@@ -912,21 +1025,16 @@ export class PageTemplateInstanceService {
         ? 'use_regular_template'
         : 'use_synced_template',
     );
-    const publishedRevision =
-      templateKind === 'synced'
-        ? await this.db
-            .selectFrom('pageTemplateRevisions')
-            .selectAll()
-            .where('templatePageId', '=', source.id)
-            .orderBy('revision', 'desc')
-            .executeTakeFirst()
+    const resolved =
+      templateKind === 'synced' || dto.expectedTemplateVersion !== undefined
+        ? await this.resolveTemplateVersion(
+            source.id,
+            templateKind,
+            user,
+            dto.expectedTemplateVersion,
+          )
         : null;
-    if (templateKind === 'synced' && !publishedRevision) {
-      throw new ConflictException({
-        code: 'page_template_not_published',
-        message: 'Publish the synchronized template before using it',
-      });
-    }
+    const publishedRevision = resolved?.revision;
 
     const proposedTargetPageId = uuid7();
     const operation = await this.operations.beginOperation(
@@ -948,8 +1056,8 @@ export class PageTemplateInstanceService {
       const rewritten = await this.readOrStageAttachmentRewrittenContent(
         operation,
         async () =>
-          templateKind === 'synced'
-            ? createTemplateInstanceContent(publishedRevision!.content)
+          resolved
+            ? resolved.content
             : this.content.getLiveContent(source.id, user),
       );
       const attachmentRows = await this.content.copyAttachments(
@@ -1136,25 +1244,12 @@ export class PageTemplateInstanceService {
       user.id,
       kind === 'synced' ? 'use_synced_template' : 'use_regular_template',
     );
-    const revision =
-      kind === 'synced'
-        ? await this.db
-            .selectFrom('pageTemplateRevisions')
-            .selectAll()
-            .where('templatePageId', '=', source.id)
-            .orderBy('revision', 'desc')
-            .executeTakeFirst()
-        : null;
-    if (kind === 'synced' && !revision) {
-      throw this.conflict(
-        'page_template_not_published',
-        'Publish the synchronized template before using it',
-      );
-    }
-    const sourceContent =
-      revision?.content ?? (await this.content.getLiveContent(source.id, user));
-    const sourceHash =
-      revision?.contentHash ?? hashPageTemplateInstanceContent(sourceContent);
+    const { revision, sourceHash, content } = await this.resolveTemplateVersion(
+      source.id,
+      kind,
+      user,
+      dto.expectedTemplateVersion,
+    );
     const baseHash = hashPageTemplateInstanceContent(current);
     const operation = await this.operations.beginOperation(
       'template_apply',
@@ -1189,10 +1284,7 @@ export class PageTemplateInstanceService {
         );
       const rewritten = await this.readOrStageAttachmentRewrittenContent(
         operation,
-        async () =>
-          kind === 'synced'
-            ? createTemplateInstanceContent(sourceContent)
-            : sourceContent,
+        async () => content,
       );
       strictJsonToNode(rewritten.content as any);
       const attachmentRows = await this.content.copyAttachments(

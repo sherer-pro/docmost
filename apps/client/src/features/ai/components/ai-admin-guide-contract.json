@@ -1,5 +1,5 @@
 {
-  "version": 59,
+  "version": 60,
   "anchors": [
     "assistant",
     "retrieval",
@@ -439,6 +439,7 @@
     "scenario.ragSync.steps.step2",
     "scenario.ragSync.steps.step3",
     "scenario.ragSync.steps.step4",
+    "scenario.ragSync.steps.step5",
     "scenario.ragSync.success",
     "scenario.ragSync.technical",
     "scenario.retrieval.description",

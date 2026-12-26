@@ -78,6 +78,72 @@ describe('PageTemplateInstanceService usage ACL snapshot', () => {
     await compileDb.destroy();
   });
 
+  it.each(['favorites', 'recent'] as const)(
+    'filters %s for the current user before applying a bounded page cursor',
+    async (collection) => {
+      const queries: { sql: string; parameters: readonly unknown[] }[] = [];
+      const db = new Kysely<any>({
+        dialect: new TestPostgresDialect(),
+        plugins: [new CamelCasePlugin()],
+        log(event) {
+          if (event.level === 'query') queries.push(event.query);
+        },
+      });
+      const access = {
+        getEffectiveAccessForPages: jest.fn().mockResolvedValue(new Map()),
+      };
+      const service = buildService(db, access);
+      const cursor = { id: templatePageId, updatedAt: new Date() };
+      (service as any).operations.decodePageCursor = () => cursor;
+      jest.spyOn(service as any, 'resolveCapabilities').mockResolvedValue({
+        capabilities: { enabled: true },
+      });
+      try {
+        await service.discover(
+          { spaceId: sourceSpaceId, collection, limit: 2 },
+          user,
+        );
+        expect(access.getEffectiveAccessForPages).toHaveBeenCalledWith(
+          [],
+          user,
+        );
+        expect(queries).toHaveLength(1);
+        const { sql, parameters } = queries[0];
+        expect(parameters).toEqual(
+          expect.arrayContaining([
+            user.id,
+            user.workspaceId,
+            sourceSpaceId,
+            cursor.id,
+            cursor.updatedAt,
+            11,
+          ]),
+        );
+        if (collection === 'recent') {
+          expect(sql).toContain('from "page_template_operations"');
+          expect(sql).toContain('max("updated_at") as "last_used_at"');
+          expect(sql).toContain('"requested_by_id" =');
+          expect(sql).toContain('"recent"."last_used_at" <');
+          expect(sql).toContain(
+            'order by "recent"."last_used_at" desc, "page"."id" desc',
+          );
+          expect(parameters).toEqual(
+            expect.arrayContaining(['completed', 'snapshot', 'template_apply']),
+          );
+        } else {
+          expect(sql).toContain(
+            '"page"."id" in (select "page_id" from "favorites" where "user_id" =',
+          );
+          expect(sql).toContain(
+            'order by "page"."updated_at" desc, "page"."id" desc',
+          );
+        }
+      } finally {
+        await db.destroy();
+      }
+    },
+  );
+
   it('compiles canonical user, group-deny, and space membership precedence without an ID array', () => {
     const service = buildService(compileDb, {});
     const predicate = (service as any).buildUsageReadablePredicate(user.id);

@@ -5,6 +5,7 @@ import {
   BatchUpdateDatabaseCellsDto,
   BatchUpdateDatabaseRowsDto,
   CreateDatabasePropertyDto,
+  CreateDatabaseRowDto,
   CreateDatabaseViewDto,
   ExportDatabaseDto,
   UpdateDatabasePropertyDto,
@@ -20,6 +21,33 @@ async function validatePayload<T extends object>(
 }
 
 describe('database DTO limits', () => {
+  it('accepts a plain row or one initial group with an option value', async () => {
+    await expect(validatePayload(CreateDatabaseRowDto, {})).resolves.toEqual(
+      [],
+    );
+    await expect(
+      validatePayload(CreateDatabaseRowDto, {
+        title: 'Review',
+        initialGroup: { propertyId: uuid, value: 'todo' },
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it.each([
+    null,
+    [],
+    [{ propertyId: uuid, value: 'todo' }],
+    { propertyId: 'other', value: 'todo' },
+    { propertyId: uuid },
+    { propertyId: uuid, value: '' },
+    { propertyId: uuid, value: ['todo'] },
+    { propertyId: uuid, value: 'x'.repeat(256) },
+  ])('rejects an invalid initial group %#', async (initialGroup) => {
+    await expect(
+      validatePayload(CreateDatabaseRowDto, { initialGroup }),
+    ).resolves.not.toHaveLength(0);
+  });
+
   it('accepts the complete-view CSV export format', async () => {
     await expect(
       validatePayload(ExportDatabaseDto, { format: 'csv' }),

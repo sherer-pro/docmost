@@ -1,4 +1,14 @@
 {
+  "Clear": "清除",
+  "Page actions": "页面操作",
+  "Internal link": "内部链接",
+  "Manage access": "管理访问权限",
+  "Change": "更改",
+  "Recent": "最近使用",
+  "Linked to template": "已关联模板",
+  "Could not load template preview.": "无法加载模板预览。",
+  "The template changed. Review the new preview before continuing.": "模板已更改。请先查看新预览，然后再继续。",
+  "Preview draft": "预览草稿",
   "spaceHome.startPage": "空间起始页",
   "spaceHome.startPageDescription": "选择进入空间时打开的页面。无法打开该页面的用户将看到概览。",
   "spaceHome.loadFailed": "无法加载页面。",
@@ -1733,7 +1743,8 @@
             "step1": "保存目标和 writer 凭据",
             "step2": "验证 writer：只读 preflight，然后上传、处理并删除测试标记",
             "step3": "验证成功后启用同步",
-            "step4": "将空间移至回收站之前，请完成 RAG Sync 清理。空间在回收站中时，RAG 和 MCP 的访问权限将被暂停，恢复后会重新检查。"
+            "step4": "将空间移至回收站之前，请完成 RAG Sync 清理。空间在回收站中时，RAG 和 MCP 的访问权限将被暂停，恢复后会重新检查。",
+            "step5": "检查已保存的看板卡片和从模板创建的页面的索引情况。两者均遵循空间规则。模板预览不会编入索引。"
           },
           "success": "最后的成功继续进行，并且不存在清理或目标不匹配状态",
           "rollback": "禁用绑定并完成清理；对于紧急回滚，禁用 RAG_SYNC_ENABLED 并重新启动",
@@ -3314,6 +3325,12 @@
   },
   "Move block": "移动块",
   "dbBoard": {
+    "backToDatabase": "返回数据库",
+    "backToPage": "返回页面",
+    "addCard": "添加卡片",
+    "cardTitle": "卡片标题",
+    "createFailed": "无法创建卡片",
+    "created": "卡片已创建",
     "boardSettings": "看板设置",
     "expandBoard": "展开看板",
     "collapseBoard": "收起看板",
