@@ -196,6 +196,7 @@ vi.mock("@/features/page-template/services/page-template-draft-hash", () => ({
 }));
 
 vi.mock("@docmost/editor-ext", () => ({
+  createTemplateInstanceContent: (content: unknown) => ({ instance: content }),
   summarizeTemplateDiff: () => ({
     addedBlockIds: [],
     removedBlockIds: [],
@@ -208,8 +209,16 @@ vi.mock("@docmost/editor-ext", () => ({
 }));
 
 vi.mock("./template-revision-preview", () => ({
-  TemplateRevisionPreview: ({ label }: { label?: string }) => (
-    <div role="region" aria-label={label} />
+  TemplateRevisionPreview: ({
+    label,
+    content,
+  }: {
+    label?: string;
+    content: unknown;
+  }) => (
+    <div role="region" aria-label={label}>
+      {JSON.stringify(content)}
+    </div>
   ),
 }));
 
@@ -428,6 +437,36 @@ describe("TemplateEditingAlert", () => {
     expect(mocks.hash).toHaveBeenCalledTimes(2);
     expect(container?.textContent).toContain("Draft changes");
     expect(findButton("Review and publish")?.disabled).toBe(false);
+  });
+
+  it("previews draft and published instance content separately without starting publication", async () => {
+    render();
+    await flush();
+    mocks.getRevisions.mockResolvedValueOnce({
+      items: [
+        {
+          ...revision(2),
+          content: {
+            type: "doc",
+            content: [{ type: "paragraph", text: "Publication" }],
+          },
+        },
+      ],
+      nextCursor: null,
+    });
+    await act(async () => findButtonExact("Preview draft")!.click());
+    expect(mocks.getRevisions).toHaveBeenCalledTimes(2);
+    const preview = () => container!.querySelector('[role="region"]')!;
+    expect(preview().getAttribute("aria-label")).toBe("Draft");
+    expect(preview().textContent).toContain("instance");
+    expect(preview().textContent).not.toContain("Publication");
+    await act(async () => findButtonExact("Published v2")!.click());
+    expect(preview().getAttribute("aria-label")).toBe("Published v2");
+    expect(preview().textContent).toContain("Publication");
+    await act(async () => findButtonExact("Draft")!.click());
+    expect(preview().textContent).not.toContain("Publication");
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.preflight).not.toHaveBeenCalled();
   });
 
   it("shows block and field impact in the publication preflight", async () => {

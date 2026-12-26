@@ -4,6 +4,7 @@ import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewContent, NodeViewWrapper } from "@tiptap/react";
 import { useTranslation } from "react-i18next";
 import { useEditorEditable } from "@/features/editor/components/transclusion/use-editor-editable";
+import classes from "./template-node-views.module.css";
 
 export function TemplateManagedBlockView({ node, editor }: NodeViewProps) {
   const { t } = useTranslation();
@@ -14,6 +15,7 @@ export function TemplateManagedBlockView({ node, editor }: NodeViewProps) {
   return (
     <NodeViewWrapper
       data-type="templateManagedBlock"
+      className={classes.shared}
       data-template-locked={locked ? "true" : undefined}
       data-template-editable={contentIsEditable ? "true" : "false"}
       data-template-block-id={node.attrs.templateBlockId ?? undefined}
@@ -46,6 +48,7 @@ export function TemplateFieldView({ node, editor }: NodeViewProps) {
   return (
     <NodeViewWrapper
       data-type="templateField"
+      className={classes.field}
       data-template-field-id={node.attrs.fieldId ?? undefined}
       data-template-label={node.attrs.label ?? undefined}
       data-template-placeholder={node.attrs.placeholder ?? undefined}
@@ -55,11 +58,11 @@ export function TemplateFieldView({ node, editor }: NodeViewProps) {
     >
       <Group gap={6} mb="xs" contentEditable={false}>
         <IconForms size={14} aria-hidden="true" />
-        <Text size="xs" fw={600} c="dimmed">
+        <Text size="xs" fw={600} c="inherit">
           {label}
         </Text>
         {node.attrs.label && (
-          <Badge size="xs" variant="light" color="gray">
+          <Badge size="xs" variant="light" color="blue">
             {t("Editable field")}
           </Badge>
         )}

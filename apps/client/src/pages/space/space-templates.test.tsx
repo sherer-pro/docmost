@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   destinations: vi.fn(),
   discover: vi.fn(),
   getPageById: vi.fn(),
+  preview: vi.fn(),
+  navigate: vi.fn(),
+  source: "",
   revisions: vi.fn(),
   runs: vi.fn(),
   usages: vi.fn(),
@@ -283,9 +286,13 @@ vi.mock("react-router-dom", () => ({
       {children}
     </a>
   ),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => mocks.navigate,
+  useLocation: () => ({ state: { templateSourcePageId: mocks.source } }),
   useParams: () => ({ spaceSlug: "team" }),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  useSearchParams: () => [
+    new URLSearchParams(mocks.source ? { sourcePageId: mocks.source } : {}),
+    vi.fn(),
+  ],
 }));
 
 vi.mock("@/components/ui/accessible-action-icon", () => ({
@@ -331,7 +338,22 @@ vi.mock("@/features/page-template/components/page-template-picker", () => ({
   TemplateUseModal: () => null,
 }));
 
+vi.mock("@/features/page/components/template-revision-preview", () => ({
+  TemplateRevisionPreview: ({
+    content,
+    label,
+  }: {
+    content: unknown;
+    label: string;
+  }) => (
+    <div role="region" aria-label={label}>
+      {JSON.stringify(content)}
+    </div>
+  ),
+}));
+
 vi.mock("@/features/page-template/services/page-template-api", () => ({
+  getPageTemplatePreview: mocks.preview,
   archivePageTemplate: vi.fn(),
   createPageTemplate: mocks.createTemplate,
   discoverPageTemplates: mocks.discover,
@@ -388,6 +410,7 @@ describe("space template catalog components", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.source = "";
     mocks.createTemplate.mockResolvedValue({ page: { id: "template-page" } });
     mocks.capabilities = undefined;
     mocks.space = undefined;
@@ -424,7 +447,7 @@ describe("space template catalog components", () => {
 
   it("opens a row in the details drawer and skips revision calls for independent copies", async () => {
     let resolvePage: (page: Record<string, unknown>) => void = () => undefined;
-    mocks.getPageById.mockReturnValue(
+    mocks.preview.mockReturnValue(
       new Promise((resolve) => {
         resolvePage = resolve;
       }),
@@ -485,7 +508,7 @@ describe("space template catalog components", () => {
   });
 
   it("keeps preview available without requesting manage-only details", async () => {
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "regular-1",
       title: "Meeting notes",
       content:
@@ -516,6 +539,8 @@ describe("space template catalog components", () => {
     );
     await settle();
 
+    expect(mocks.getPageById).not.toHaveBeenCalled();
+    expect(mocks.preview).toHaveBeenCalledWith(item.id);
     expect(container?.textContent).toContain("Readable preview");
     expect(container?.textContent).toContain(
       "Usage and version details require permission to manage this template.",
@@ -527,7 +552,7 @@ describe("space template catalog components", () => {
   });
 
   it("offers retry when details loading fails", async () => {
-    mocks.getPageById
+    mocks.preview
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({
         id: "regular-1",
@@ -553,7 +578,7 @@ describe("space template catalog components", () => {
     await settle();
 
     expect(container?.textContent).toContain(
-      "Could not load template history.",
+      "Could not load template details.",
     );
     const retry = Array.from(container?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "Retry",
@@ -561,13 +586,13 @@ describe("space template catalog components", () => {
     await act(async () => retry?.click());
     await settle();
 
-    expect(mocks.getPageById).toHaveBeenCalledTimes(2);
+    expect(mocks.preview).toHaveBeenCalledTimes(2);
     expect(container?.textContent).toContain("Recovered preview");
   });
 
   it("does not poll for a historical non-terminal run after the latest run finished", async () => {
     vi.useFakeTimers();
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "synced-1",
       title: "Linked plan",
       content: '{"type":"doc","content":[]}',
@@ -612,7 +637,7 @@ describe("space template catalog components", () => {
 
   it("polls only sync runs while the latest run is non-terminal", async () => {
     vi.useFakeTimers();
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "synced-1",
       title: "Linked plan",
       content: '{"type":"doc","content":[]}',
@@ -640,7 +665,7 @@ describe("space template catalog components", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.getPageById).toHaveBeenCalledTimes(1);
+    expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(mocks.usages).toHaveBeenCalledTimes(1);
     expect(mocks.revisions).toHaveBeenCalledTimes(1);
     expect(mocks.runs).toHaveBeenCalledTimes(1);
@@ -650,14 +675,14 @@ describe("space template catalog components", () => {
     });
 
     expect(mocks.runs).toHaveBeenCalledTimes(2);
-    expect(mocks.getPageById).toHaveBeenCalledTimes(1);
+    expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(mocks.usages).toHaveBeenCalledTimes(1);
     expect(mocks.revisions).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a late details response from the previously selected template", async () => {
     let resolveFirst: (page: Record<string, unknown>) => void = () => undefined;
-    mocks.getPageById.mockImplementation(({ pageId }: { pageId: string }) => {
+    mocks.preview.mockImplementation((pageId: string) => {
       if (pageId !== "first") {
         return Promise.resolve({
           id: "second",
@@ -714,7 +739,7 @@ describe("space template catalog components", () => {
   });
 
   it("keeps usage pagination reachable after an empty ACL window", async () => {
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "regular-1",
       title: "Meeting notes",
       content: '{"type":"doc","content":[]}',
@@ -776,7 +801,7 @@ describe("space template catalog components", () => {
 
   it("ignores stale pagination after reopening the same template", async () => {
     let resolveStalePage: (value: unknown) => void = () => undefined;
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "regular-1",
       title: "Meeting notes",
       content: '{"type":"doc","content":[]}',
@@ -862,7 +887,7 @@ describe("space template catalog components", () => {
 
   it("ignores stale revision pagination after reopening the same template", async () => {
     let resolveStalePage: (value: unknown) => void = () => undefined;
-    mocks.getPageById.mockResolvedValue({
+    mocks.preview.mockResolvedValue({
       id: "synced-1",
       title: "Linked plan",
       content: '{"type":"doc","content":[]}',
@@ -938,6 +963,65 @@ describe("space template catalog components", () => {
 
     expect(container?.textContent).toContain("Version 42");
     expect(container?.textContent).not.toContain("Version 41");
+  });
+
+  it("requests favorites and recent templates before pagination", async () => {
+    mocks.space = { id: "space-1", slug: "team", name: "Team" };
+    mocks.capabilities = {
+      enabled: true,
+      createTemplate: true,
+      manageTemplate: true,
+      useRegular: true,
+      useSynced: true,
+    };
+    mocks.discover.mockResolvedValue({
+      items: [template()],
+      nextCursor: null,
+      capabilities: mocks.capabilities,
+    });
+    render(<SpaceTemplates />);
+    await settle();
+    for (const label of ["Favorites", "Recent"]) {
+      await act(async () =>
+        Array.from(container!.querySelectorAll("button"))
+          .find((b) => b.textContent === label)!
+          .click(),
+      );
+      expect(mocks.discover).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          collection: label.toLowerCase(),
+          cursor: undefined,
+          archiveState: "active",
+        }),
+      );
+    }
+  });
+
+  it("returns to the originating page on cancel before source discovery finishes", async () => {
+    mocks.space = { id: "space-1", slug: "team", name: "Team" };
+    mocks.capabilities = {
+      enabled: true,
+      createTemplate: true,
+      manageTemplate: true,
+      useRegular: true,
+      useSynced: true,
+    };
+    mocks.source = "origin";
+    mocks.discover.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      capabilities: mocks.capabilities,
+    });
+    mocks.destinations.mockReturnValueOnce(new Promise(() => undefined));
+    render(<SpaceTemplates />);
+    await settle();
+    await act(async () =>
+      Array.from(container!.querySelectorAll("button"))
+        .find((b) => b.textContent === "Cancel")!
+        .click(),
+    );
+    expect(mocks.navigate).toHaveBeenCalledWith(-1);
+    expect(mocks.createTemplate).not.toHaveBeenCalled();
   });
 
   it("keeps catalog pagination reachable when an ACL-filtered page is empty", async () => {
@@ -1069,18 +1153,18 @@ describe("space template catalog components", () => {
       )!.set!.call(nameInput, "Check blank");
       nameInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(button("Next").disabled).toBe(false);
+    expect(button("Create template").disabled).toBe(false);
     await act(async () => button("Use an existing page").click());
     await settle();
     expect(container!.textContent).toContain("Could not load source pages");
     await act(async () => button("Start from scratch").click());
     await settle();
     expect(nameInput.value).toBe("Check blank");
-    expect(button("Next").disabled).toBe(false);
+    expect(button("Create template").disabled).toBe(false);
   });
 
   it.each(["scheduled", "in flight"])(
-    "preserves the selected source when a search is %s at Next",
+    "preserves the selected source when a search is %s at submission",
     async (phase) => {
       mocks.destinations.mockResolvedValue({
         rootAllowed: false,
@@ -1101,7 +1185,13 @@ describe("space template catalog components", () => {
         Array.from(container!.querySelectorAll("button")).find(
           (item) => item.textContent === label,
         )!;
-      const search = container!.querySelector('input[aria-label="Search pages"]')!;
+      expect(
+        container!.querySelector('input[aria-label="Search pages"]'),
+      ).toBeNull();
+      await act(async () => button("Change").click());
+      const search = container!.querySelector(
+        'input[aria-label="Search pages"]',
+      )!;
       mocks.destinations.mockClear();
       let failSearch: (error: Error) => void;
       if (phase === "scheduled") mocks.debounce.mockReturnValueOnce("");
@@ -1118,12 +1208,11 @@ describe("space template catalog components", () => {
         )!.set!.call(search, "Source");
         search.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      expect(button("Next").disabled).toBe(false);
-      act(() => button("Next").click());
+      expect(button("Create template").disabled).toBe(false);
+      await act(async () => button("Create template").click());
       if (phase === "in flight") {
         await act(async () => failSearch(new Error("late failure")));
       }
-      await act(async () => button("Create template").click());
       expect(mocks.destinations).toHaveBeenCalledTimes(
         phase === "scheduled" ? 0 : 1,
       );
@@ -1136,7 +1225,7 @@ describe("space template catalog components", () => {
     },
   );
 
-  it("keeps the two-step wizard independent by default", async () => {
+  it("keeps the single form independent by default", async () => {
     const onCreated = vi.fn();
     render(
       <CreateTemplateWizard
@@ -1162,7 +1251,7 @@ describe("space template catalog components", () => {
     const next = Array.from(container?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "Next",
     );
-    act(() => next?.click());
+    expect(next).toBeUndefined();
 
     const independent = Array.from(
       container?.querySelectorAll("button") ?? [],
@@ -1216,11 +1305,6 @@ describe("space template catalog components", () => {
     });
     act(() =>
       Array.from(container?.querySelectorAll("button") ?? [])
-        .find((button) => button.textContent === "Next")
-        ?.click(),
-    );
-    act(() =>
-      Array.from(container?.querySelectorAll("button") ?? [])
         .find((button) => button.textContent?.includes("Linked page"))
         ?.click(),
     );
@@ -1235,7 +1319,7 @@ describe("space template catalog components", () => {
     expect(container?.textContent).toContain(
       "Live editing is temporarily unavailable. Your input is preserved. Try again.",
     );
-    expect(container?.textContent).toContain("Recovery template");
+    expect(name?.value).toBe("Recovery template");
     expect(container?.textContent).toContain("Linked page");
     expect(onCreated).not.toHaveBeenCalled();
 
@@ -1438,7 +1522,7 @@ describe("space template catalog components", () => {
       "The selected source page is no longer available or readable.",
     );
     const next = Array.from(container?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Next",
+      (button) => button.textContent === "Create template",
     );
     expect(next?.disabled).toBe(true);
     expect(mocks.destinations).toHaveBeenCalledWith({
@@ -1489,7 +1573,7 @@ describe("space template catalog components", () => {
       "The selected source page is no longer available or readable.",
     );
     const next = Array.from(container?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Next",
+      (button) => button.textContent === "Create template",
     );
     expect(next?.disabled).toBe(false);
   });
@@ -1556,10 +1640,23 @@ describe("space template catalog components", () => {
     );
     await settle();
 
+    await act(async () =>
+      Array.from(container!.querySelectorAll("button"))
+        .find((b) => b.textContent === "Change")!
+        .click(),
+    );
     const manual = Array.from(container?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent?.includes("Manual source"),
     );
     act(() => manual?.click());
+    expect(
+      container?.querySelector('input[aria-label="Search pages"]'),
+    ).toBeNull();
+    await act(async () =>
+      Array.from(container!.querySelectorAll("button"))
+        .find((b) => b.textContent === "Change")!
+        .click(),
+    );
     const search = container?.querySelector(
       'input[aria-label="Search pages"]',
     ) as HTMLInputElement | null;
@@ -1615,8 +1712,12 @@ describe("space template catalog components", () => {
     await settle();
 
     expect(container?.textContent).toContain("Eligible source");
+    expect(mocks.destinations).toHaveBeenCalledTimes(1);
+    expect(
+      container?.querySelector('input[aria-label="Search pages"]'),
+    ).toBeNull();
     const next = Array.from(container?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Next",
+      (button) => button.textContent === "Create template",
     );
     expect(next?.disabled).toBe(false);
     expect(mocks.destinations).toHaveBeenCalledWith({

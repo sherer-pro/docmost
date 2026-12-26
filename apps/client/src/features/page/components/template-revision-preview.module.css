@@ -1,0 +1,24 @@
+.preview {
+  min-height: 10rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+}
+
+.preview :global(.ProseMirror) {
+  min-width: 0;
+  padding: 0;
+}
+
+.preview :global(.tableWrapper) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.preview :global(.ProseMirror) img {
+  max-width: 100%;
+}

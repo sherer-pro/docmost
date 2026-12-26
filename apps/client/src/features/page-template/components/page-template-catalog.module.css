@@ -3,28 +3,27 @@
 }
 
 .toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, 13rem) minmax(9rem, 10rem);
   align-items: center;
-  justify-content: space-between;
-  gap: var(--mantine-spacing-md);
+  gap: var(--mantine-spacing-sm);
 }
 
-.desktopKindFilter {
-  max-width: 680px;
+.toolbar > * {
+  min-width: 0;
 }
 
-.mobileKindFilter {
-  display: none;
+.collection {
+  max-width: 28rem;
 }
 
-.desktopArchiveFilter {
-  flex: 0 0 auto;
+.collection :global(.mantine-SegmentedControl-label) {
+  min-height: 2.25rem;
+  display: grid;
+  align-items: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-
-.mobileArchiveFilter {
-  display: none;
-}
-
 .list {
   overflow: hidden;
   border: 1px solid var(--mantine-color-default-border);
@@ -35,7 +34,7 @@
 .row {
   display: flex;
   align-items: center;
-  min-height: 76px;
+  min-height: 66px;
   padding: 7px 10px 7px 8px;
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
@@ -84,7 +83,8 @@
 }
 
 .rowTitle {
-  max-width: min(38vw, 460px);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .rowChevron {
@@ -109,8 +109,7 @@
 }
 
 .kindOption {
-  min-height: 140px;
-  padding: var(--mantine-spacing-md);
+  padding: var(--mantine-spacing-sm);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-lg);
   text-align: start;
@@ -145,21 +144,14 @@
   background: var(--mantine-color-default-hover);
 }
 
-.summary {
-  background: light-dark(
-    var(--mantine-color-gray-0),
-    var(--mantine-color-dark-7)
-  );
-}
-
-.contentPreview {
-  min-height: 180px;
-  max-height: 280px;
-  overflow: hidden;
-  padding: var(--mantine-spacing-md);
+.formActions {
+  position: sticky;
+  inset-block-end: 0;
+  padding-block: var(--mantine-spacing-xs);
   background: var(--mantine-color-body);
+  border-top: 1px solid var(--mantine-color-default-border);
+  z-index: 1;
 }
-
 .selectionOption {
   width: 100%;
   min-height: 54px;
@@ -183,13 +175,15 @@
   background: var(--mantine-color-default-hover);
 }
 
-@media (max-width: 62em) {
-  .desktopKindFilter {
-    max-width: 560px;
+@media (max-width: 54em) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.72fr);
+    gap: var(--mantine-spacing-xs);
   }
 
-  .rowTitle {
-    max-width: 34vw;
+  .collection {
+    max-width: none;
+    grid-column: 1 / -1;
   }
 }
 
@@ -198,76 +192,57 @@
     padding-inline: var(--mantine-spacing-sm);
   }
 
-  .toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(116px, 0.72fr);
-    gap: var(--mantine-spacing-xs);
-  }
-
-  .desktopKindFilter {
-    display: none;
-  }
-
-  .mobileKindFilter {
-    display: block;
-    min-width: 0;
-  }
-
-  .desktopArchiveFilter {
-    display: none;
-  }
-
-  .mobileArchiveFilter {
-    display: block;
-    width: 100%;
-  }
-
   .row {
-    align-items: flex-start;
-    min-height: 92px;
-    padding: 10px 8px;
+    min-height: 64px;
+    padding: 5px 4px 5px 8px;
   }
 
   .rowMain {
-    align-items: flex-start;
-    padding: 2px;
+    padding: 3px 0;
+    gap: 7px;
   }
 
-  .rowTitle {
-    max-width: 48vw;
+  .templateIcon {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
   }
 
-  .rowChevron {
+  .rowChevron,
+  .updatedAt {
     display: none;
   }
 
   .rowActions {
-    align-self: center;
     padding-inline-start: 4px;
+    gap: 0;
   }
 
   .rowActions :global(.mantine-Button-root) {
-    padding-inline: 9px;
-  }
-
-  .drawerBody {
-    max-height: calc(100dvh - 62px);
-    overflow-y: auto;
-  }
-}
-
-@media (max-width: 30em) {
-  .templateIcon {
-    flex-basis: 34px;
-    width: 34px;
-    height: 34px;
+    min-height: 44px;
+    max-width: min(34vw, 9rem);
+    height: auto;
+    padding: 4px 8px;
   }
 
   .rowActions :global(.mantine-Button-label) {
-    display: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  .rowActions :global(.mantine-Button-section) {
-    margin: 0;
+  .formActions :global(.mantine-Button-root) {
+    min-height: 44px;
+  }
+
+  .kindIcon {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+  }
+}
+
+@media (max-width: 24em) {
+  .templateIcon {
+    display: none;
   }
 }

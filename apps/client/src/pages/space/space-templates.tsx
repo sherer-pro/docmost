@@ -52,6 +52,7 @@ import { Helmet } from "react-helmet-async";
 import { useTranslation } from "react-i18next";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -65,6 +66,7 @@ import {
   createPageTemplate,
   discoverPageTemplates,
   getPageTemplateDestinations,
+  getPageTemplatePreview,
   getPageTemplateRevisions,
   getPageTemplateSyncRuns,
   getPageTemplateUsages,
@@ -89,13 +91,13 @@ import {
 import { buildPageUrl } from "@/features/page/page.utils";
 import { invalidateOnCreatePage } from "@/features/page/queries/page-query";
 import { getPageById } from "@/features/page/services/page-service";
-import type { IPage } from "@/features/page/types/page.types";
+import { TemplateRevisionPreview } from "@/features/page/components/template-revision-preview";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query";
 import { getAppName } from "@/lib/config";
 import classes from "@/features/page-template/components/page-template-catalog.module.css";
 
 const PAGE_SIZE = 20;
-type CatalogTab = "all" | TemplateKind;
+type CatalogTab = "all" | "favorites" | "recent";
 type SourceMode = "blank" | "page";
 
 function errorMessage(error: any, fallback: string): string {
@@ -127,95 +129,10 @@ function parsePageContent(content: unknown): unknown {
   }
 }
 
-function TemplateContentPreview({
-  content,
-  label,
-}: {
-  content: unknown;
-  label: string;
-}) {
-  const { t } = useTranslation();
-  const lines = previewContentLines(content);
-
-  return (
-    <Paper
-      withBorder
-      role="region"
-      aria-label={label}
-      className={classes.contentPreview}
-    >
-      {lines.length > 0 ? (
-        <Stack gap="xs">
-          {lines.slice(0, 12).map((line) => (
-            <Text key={line.key} size="sm" lineClamp={3}>
-              {line.label && (
-                <Text component="span" fw={600} inherit>
-                  {line.label}:{" "}
-                </Text>
-              )}
-              {line.text}
-            </Text>
-          ))}
-        </Stack>
-      ) : (
-        <Text size="sm" c="dimmed">
-          {t("page.access.state.empty")}
-        </Text>
-      )}
-    </Paper>
-  );
-}
-
-function previewContentLines(content: unknown): Array<{
-  key: string;
-  label?: string;
-  text: string;
-}> {
-  const document = asPreviewNode(content);
-  const nodes = Array.isArray(document?.content) ? document.content : [];
-  return nodes.flatMap((value, index) => {
-    const node = asPreviewNode(value);
-    if (!node) return [];
-    const text = previewNodeText(node).replace(/\s+/g, " ").trim();
-    if (!text) return [];
-    const attrs = asPreviewNode(node.attrs);
-    const fieldId = typeof attrs?.fieldId === "string" ? attrs.fieldId : null;
-    const blockId =
-      typeof attrs?.templateBlockId === "string" ? attrs.templateBlockId : null;
-    return [
-      {
-        key: fieldId ?? blockId ?? `${node.type ?? "block"}-${index}`,
-        label:
-          node.type === "templateField" && typeof attrs?.label === "string"
-            ? attrs.label
-            : undefined,
-        text,
-      },
-    ];
-  });
-}
-
-function previewNodeText(node: Record<string, unknown>): string {
-  if (typeof node.text === "string") return node.text;
-  if (node.type === "hardBreak") return " ";
-  return Array.isArray(node.content)
-    ? node.content
-        .map(asPreviewNode)
-        .filter((child): child is Record<string, unknown> => Boolean(child))
-        .map(previewNodeText)
-        .join(" ")
-    : "";
-}
-
-function asPreviewNode(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export default function SpaceTemplates() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const isMobile = useMediaQuery("(max-width: 48em)");
   const { spaceSlug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -225,6 +142,7 @@ export default function SpaceTemplates() {
   const [query, setQuery] = useState("");
   const [debouncedQuery] = useDebouncedValue(query, 200);
   const [tab, setTab] = useState<CatalogTab>("all");
+  const [kindFilter, setKindFilter] = useState<TemplateKind | "all">("all");
   const [archiveState, setArchiveState] =
     useState<PageTemplateArchiveState>("active");
   const [items, setItems] = useState<PageTemplateDiscoveryItem[]>([]);
@@ -260,7 +178,8 @@ export default function SpaceTemplates() {
         const result = await discoverPageTemplates({
           spaceId: space.id,
           query: debouncedQuery || undefined,
-          kind: tab === "all" ? undefined : tab,
+          kind: kindFilter === "all" ? undefined : kindFilter,
+          collection: tab === "all" ? undefined : tab,
           archiveState,
           cursor,
           limit: PAGE_SIZE,
@@ -288,7 +207,7 @@ export default function SpaceTemplates() {
         }
       }
     },
-    [archiveState, debouncedQuery, space?.id, t, tab],
+    [archiveState, debouncedQuery, kindFilter, space?.id, t, tab],
   );
 
   useEffect(() => {
@@ -362,6 +281,12 @@ export default function SpaceTemplates() {
   };
 
   const catalogueUnavailable = loadError || capabilitiesQuery.isError;
+  const filtered = Boolean(
+    debouncedQuery ||
+      tab !== "all" ||
+      kindFilter !== "all" ||
+      archiveState === "archived",
+  );
 
   return (
     <>
@@ -373,7 +298,11 @@ export default function SpaceTemplates() {
       <PageFrame size="wide" className={classes.frame}>
         <SectionHeader
           title={t("Templates")}
-          description={t("Create and reuse pages within this space.")}
+          description={
+            isMobile
+              ? undefined
+              : t("Create and reuse pages within this space.")
+          }
           actions={
             capabilities?.createTemplate ? (
               <Button
@@ -387,49 +316,36 @@ export default function SpaceTemplates() {
           divider
         />
 
-        <Stack gap="md">
+        <Stack gap="sm">
           <div className={classes.toolbar}>
             <SegmentedControl
-              className={classes.desktopKindFilter}
+              className={classes.collection}
               value={tab}
               onChange={(value) => setTab(value as CatalogTab)}
+              fullWidth
               data={[
                 { value: "all", label: t("All") },
-                { value: "regular", label: t("Independent copy") },
+                { value: "favorites", label: t("Favorites") },
                 {
-                  value: "synced",
-                  label: t("Linked page"),
+                  value: "recent",
+                  label: t("Recent", { defaultValue: "Recent" }),
                 },
               ]}
             />
             <Select
-              className={classes.mobileKindFilter}
-              value={tab}
-              onChange={(value) => setTab((value ?? "all") as CatalogTab)}
+              value={kindFilter}
+              onChange={(value) =>
+                setKindFilter((value ?? "all") as TemplateKind | "all")
+              }
               aria-label={t("Templates")}
               allowDeselect={false}
               data={[
                 { value: "all", label: t("All") },
                 { value: "regular", label: t("Independent copy") },
-                {
-                  value: "synced",
-                  label: t("Linked page"),
-                },
-              ]}
-            />
-            <SegmentedControl
-              className={classes.desktopArchiveFilter}
-              value={archiveState}
-              onChange={(value) =>
-                setArchiveState(value as PageTemplateArchiveState)
-              }
-              data={[
-                { value: "active", label: t("Active") },
-                { value: "archived", label: t("Archived") },
+                { value: "synced", label: t("Linked page") },
               ]}
             />
             <Select
-              className={classes.mobileArchiveFilter}
               value={archiveState}
               onChange={(value) =>
                 setArchiveState((value ?? "active") as PageTemplateArchiveState)
@@ -480,12 +396,10 @@ export default function SpaceTemplates() {
             <EmptyState
               icon={archiveState === "archived" ? IconArchive : IconTemplate}
               title={
-                debouncedQuery
-                  ? t("No matching templates")
-                  : t("No templates yet")
+                filtered ? t("No matching templates") : t("No templates yet")
               }
               description={
-                debouncedQuery
+                filtered
                   ? t("Try a different search term.")
                   : t("Create a template to reuse its content in this space.")
               }
@@ -498,7 +412,7 @@ export default function SpaceTemplates() {
                   >
                     {t("Load more")}
                   </Button>
-                ) : !debouncedQuery &&
+                ) : !filtered &&
                   archiveState === "active" &&
                   capabilities?.createTemplate ? (
                   <Button
@@ -550,9 +464,27 @@ export default function SpaceTemplates() {
           }
           spaceId={space.id}
           initialSourcePageId={searchParams.get("sourcePageId") ?? undefined}
-          onClose={() => {
+          onClose={(source) => {
             setWizardOpened(false);
             if (searchParams.has("sourcePageId")) {
+              if (
+                location.state?.templateSourcePageId ===
+                searchParams.get("sourcePageId")
+              ) {
+                navigate(-1);
+                return;
+              }
+              if (source?.id === searchParams.get("sourcePageId")) {
+                navigate(
+                  buildPageUrl(
+                    space.slug,
+                    source.slugId,
+                    source.title ?? undefined,
+                  ),
+                  { replace: true },
+                );
+                return;
+              }
               const next = new URLSearchParams(searchParams);
               next.delete("sourcePageId");
               setSearchParams(next, { replace: true });
@@ -563,6 +495,7 @@ export default function SpaceTemplates() {
             setWizardOpened(false);
             navigate(
               buildPageUrl(space.slug, page.slugId, page.title ?? undefined),
+              { replace: searchParams.has("sourcePageId") },
             );
           }}
         />
@@ -664,65 +597,39 @@ export function TemplateCatalogRow({
           {template.icon || <IconTemplate size={19} />}
         </Text>
         <div className={classes.rowContent}>
-          <Group gap="xs" wrap="wrap">
-            <Text fw={600} lineClamp={1} className={classes.rowTitle}>
-              {template.title || t("Untitled")}
-            </Text>
-            <Badge
-              className={classes.accessibleBadge}
-              size="xs"
-              variant="light"
-              color={linked ? "teal" : "gray"}
-            >
+          <Text fw={600} lineClamp={2} className={classes.rowTitle}>
+            {template.title || t("Untitled")}
+          </Text>
+          <Group gap={6} wrap="wrap" mt={3}>
+            <Text size="xs" c="dimmed">
               {linked ? t("Linked page") : t("Independent copy")}
-            </Badge>
+            </Text>
+            {linked && (
+              <Text size="xs" c="dimmed">
+                {template.publishedRevision
+                  ? t("Published v{{version}}", {
+                      version: template.publishedRevision,
+                    })
+                  : t("Not published")}
+              </Text>
+            )}
             {template.archiveState === "archived" && (
-              <Badge
-                className={classes.accessibleBadge}
-                size="xs"
-                variant="light"
-                color="orange"
-              >
+              <Badge size="xs" color="orange" variant="light">
                 {t("Archived")}
               </Badge>
             )}
-          </Group>
-          <Group gap={6} wrap="wrap" mt={3}>
-            <Text size="xs" c="dimmed">
-              {t("Updated {{date}}", { date })}
-            </Text>
-            <Text size="xs" c="dimmed" aria-hidden>
-              ·
-            </Text>
-            <Text size="xs" c="dimmed">
-              {t("Uses: {{count}}", { count: template.usageCount })}
-            </Text>
-            {linked && (
-              <>
-                <Text size="xs" c="dimmed" aria-hidden>
-                  ·
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {template.publishedRevision
-                    ? t("Published v{{version}}", {
-                        version: template.publishedRevision,
-                      })
-                    : t("Not published")}
-                </Text>
-              </>
-            )}
             {template.failedInstanceCount > 0 && (
-              <Badge
-                className={classes.accessibleBadge}
-                size="xs"
-                variant="light"
-                color="red"
-              >
-                {t("Errors: {{count}}", {
+              <IconAlertCircle
+                size={15}
+                color="var(--mantine-color-red-text)"
+                aria-label={t("Errors: {{count}}", {
                   count: template.failedInstanceCount,
                 })}
-              </Badge>
+              />
             )}
+            <Text className={classes.updatedAt} size="xs" c="dimmed">
+              {t("Updated {{date}}", { date })}
+            </Text>
           </Group>
         </div>
         <IconChevronRight className={classes.rowChevron} size={18} />
@@ -730,9 +637,8 @@ export function TemplateCatalogRow({
       <Group className={classes.rowActions} gap="xs" wrap="nowrap">
         {template.actions.use && (
           <Button
-            size="compact-sm"
+            size="sm"
             variant="light"
-            leftSection={<IconFilePlus size={15} />}
             aria-label={t("Use")}
             onClick={onUse}
           >
@@ -745,7 +651,7 @@ export function TemplateCatalogRow({
               <AccessibleActionIcon
                 label={t("Template actions")}
                 variant="subtle"
-                size={32}
+                size={40}
               >
                 <IconDots size={18} />
               </AccessibleActionIcon>
@@ -802,7 +708,11 @@ export function TemplateDetailsDrawer({
   returnFocus?: boolean;
 }) {
   const { t } = useTranslation();
-  const [page, setPage] = useState<IPage | null>(null);
+  const [page, setPage] = useState<{
+    content: unknown;
+    publishedRevision?: number | null;
+    draft?: boolean;
+  } | null>(null);
   const [usages, setUsages] = useState<PageTemplateUsagePage | null>(null);
   const [revisions, setRevisions] = useState<PageTemplateRevisionPage | null>(
     null,
@@ -829,7 +739,14 @@ export function TemplateDetailsDrawer({
       const canManage = template.actions.manage;
       const [nextPage, nextUsages, nextRevisions, nextRuns] = await Promise.all(
         [
-          getPageById({ pageId: template.id }),
+          template.actions.use
+            ? getPageTemplatePreview(templateId)
+            : canManage
+              ? getPageById({ pageId: templateId }).then(({ content }) => ({
+                  content,
+                  draft: true,
+                }))
+              : Promise.resolve(null),
           canManage
             ? getPageTemplateUsages(template.id, undefined, 20)
             : Promise.resolve({
@@ -1002,7 +919,7 @@ export function TemplateDetailsDrawer({
       opened={opened}
       onClose={onClose}
       position={mobile ? "bottom" : "right"}
-      size={mobile ? "100dvh" : 440}
+      size={mobile ? "100dvh" : "min(42rem, 70vw)"}
       returnFocus={returnFocus}
       title={template?.title || t("Untitled")}
       closeButtonProps={{ "aria-label": t("Close") }}
@@ -1017,7 +934,7 @@ export function TemplateDetailsDrawer({
         <EmptyState
           compact
           icon={IconAlertCircle}
-          title={t("Could not load template history.")}
+          title={t("Could not load template details.")}
           action={
             <Button
               variant="light"
@@ -1048,6 +965,18 @@ export function TemplateDetailsDrawer({
                   color="orange"
                 >
                   {t("Archived")}
+                </Badge>
+              )}
+              {template.actions.manage && (
+                <Text size="xs" c="dimmed">
+                  {t("Uses: {{count}}", { count: template.usageCount })}
+                </Text>
+              )}
+              {template.actions.manage && template.failedInstanceCount > 0 && (
+                <Badge color="red" variant="light">
+                  {t("Errors: {{count}}", {
+                    count: template.failedInstanceCount,
+                  })}
                 </Badge>
               )}
             </Group>
@@ -1144,11 +1073,32 @@ export function TemplateDetailsDrawer({
             </Tabs.List>
 
             <Tabs.Panel value="preview" pt="md">
-              {page && (
-                <TemplateContentPreview
-                  content={parsePageContent(page.content)}
-                  label={t("Preview")}
-                />
+              {page ? (
+                <Stack gap="xs">
+                  {page.draft && template.kind === "synced" && (
+                    <Text fw={600} size="sm">
+                      {t("Draft")}
+                    </Text>
+                  )}
+                  {page.publishedRevision && (
+                    <Text size="sm" fw={600}>
+                      {t("Published v{{version}}", {
+                        version: page.publishedRevision,
+                      })}
+                    </Text>
+                  )}
+                  <TemplateRevisionPreview
+                    pageId={template.id}
+                    content={parsePageContent(page.content)}
+                    label={t("Preview")}
+                  />
+                </Stack>
+              ) : (
+                <Text c="dimmed">
+                  {template.kind === "synced" && !template.publishedRevision
+                    ? t("Not published")
+                    : t("Action is not allowed")}
+                </Text>
               )}
             </Tabs.Panel>
 
@@ -1347,12 +1297,13 @@ export function CreateTemplateWizard({
   opened: boolean;
   spaceId: string;
   initialSourcePageId?: string;
-  onClose: () => void;
+  onClose: (source?: PageTemplateDestination) => void;
   onCreated: (page: any) => void;
 }) {
   const { t } = useTranslation();
   const isMobile = useMediaQuery("(max-width: 48em)");
-  const [step, setStep] = useState<0 | 1>(0);
+  const [changingSource, setChangingSource] = useState(!initialSourcePageId);
+  const initialSourceRef = useRef<PageTemplateDestination | null>(null);
   const [sourceMode, setSourceMode] = useState<SourceMode>(
     initialSourcePageId ? "page" : "blank",
   );
@@ -1386,17 +1337,19 @@ export function CreateTemplateWizard({
       }
       if (!append) setSourceError(false);
       try {
-        const result = await getPageTemplateDestinations({
-          spaceId,
-          query: debouncedSourceQuery || undefined,
-          cursor,
-          limit: 20,
-          purpose: "source",
-        });
-        let nextItems = result.items;
         const shouldResolveInitialSource = Boolean(
           !append && initialSourcePageId && !initialSourceResolvedRef.current,
         );
+        const result = shouldResolveInitialSource
+          ? { items: [], nextCursor: null }
+          : await getPageTemplateDestinations({
+              spaceId,
+              query: debouncedSourceQuery || undefined,
+              cursor,
+              limit: 20,
+              purpose: "source",
+            });
+        let nextItems: PageTemplateDestination[] = result.items;
         let initialSourceUnavailable = false;
         let resolvedInitialSourcePageId: string | undefined;
         let resolvedInitialSourceTitle: string | null | undefined;
@@ -1431,9 +1384,11 @@ export function CreateTemplateWizard({
           initialSourceResolvedRef.current = true;
           setInitialSourceError(initialSourceUnavailable);
           if (initialSourceUnavailable) {
+            setChangingSource(true);
             selectedSourceRef.current = null;
             setSourcePageId(undefined);
           } else if (resolvedInitialSourcePageId) {
+            initialSourceRef.current = resolvedInitialSource ?? null;
             selectedSourceRef.current = resolvedInitialSource ?? null;
             setSourcePageId(resolvedInitialSourcePageId);
             setTitle((current) => current || resolvedInitialSourceTitle || "");
@@ -1473,7 +1428,11 @@ export function CreateTemplateWizard({
 
   useEffect(() => {
     if (!opened) return;
-    setStep(0);
+    setChangingSource(!initialSourcePageId);
+    initialSourceRef.current = null;
+    setSourceError(false);
+    setSourceLoading(false);
+    setSourceLoadingMore(false);
     setSourceMode(initialSourcePageId ? "page" : "blank");
     setSourcePageId(initialSourcePageId);
     setSourceQuery("");
@@ -1488,16 +1447,20 @@ export function CreateTemplateWizard({
   }, [initialSourcePageId, opened]);
 
   useEffect(() => {
-    if (!opened || step !== 0 || sourceMode !== "page") return;
+    if (
+      !opened ||
+      sourceMode !== "page" ||
+      (!changingSource && initialSourceResolvedRef.current)
+    )
+      return;
     void loadSources();
     return () => {
       sourceRequestRef.current += 1;
     };
-  }, [loadSources, opened, sourceMode, step]);
+  }, [loadSources, opened, sourceMode, changingSource]);
 
   const selectedSource = sourcePages.find((page) => page.id === sourcePageId);
-  // A background search can start between pointer down and click on Next.
-  // It filters the list without changing an already resolved selection.
+  const cancel = () => onClose(initialSourceRef.current ?? undefined);
   const canContinue =
     Boolean(title.trim()) &&
     (sourceMode === "blank" || (Boolean(selectedSource) && !sourceError));
@@ -1531,7 +1494,7 @@ export function CreateTemplateWizard({
   return (
     <Modal
       opened={opened}
-      onClose={submitting ? () => undefined : onClose}
+      onClose={submitting ? () => undefined : cancel}
       title={t("Create template")}
       centered
       size="lg"
@@ -1543,39 +1506,42 @@ export function CreateTemplateWizard({
         disabled: submitting,
       }}
     >
-      <Stack gap="md">
-        <SegmentedControl
-          value={String(step)}
-          onChange={(value) => value === "0" && setStep(0)}
-          data={[
-            { value: "0", label: t("Source") },
-            { value: "1", label: t("How it works"), disabled: step === 0 },
-          ]}
+      <Stack gap="sm">
+        <TextInput
+          label={t("Template name")}
+          value={title}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+          placeholder={t("Untitled template")}
+          maxLength={500}
+          disabled={submitting}
+          autoFocus={!isMobile}
         />
-
-        {step === 0 ? (
-          <Stack gap="md">
-            <TextInput
-              label={t("Template name")}
-              value={title}
-              onChange={(event) => setTitle(event.currentTarget.value)}
-              placeholder={t("Untitled template")}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  canContinue
-                ) {
-                  event.preventDefault();
-                  setStep(1);
-                }
-              }}
-              autoFocus
-            />
-            <Divider label={t("Source")} labelPosition="left" />
+        <Divider label={t("Source")} labelPosition="left" />
+        {!changingSource && sourceMode === "page" ? (
+          selectedSource ? (
+            <Group wrap="nowrap" justify="space-between">
+              <Text fw={500} lineClamp={2} className={classes.rowTitle}>
+                {selectedSource.title || t("Untitled")}
+              </Text>
+              <Button
+                variant="subtle"
+                disabled={submitting}
+                onClick={() => setChangingSource(true)}
+              >
+                {t("Change", { defaultValue: "Change" })}
+              </Button>
+            </Group>
+          ) : (
+            <Center role="status">
+              <Loader size="sm" />
+            </Center>
+          )
+        ) : (
+          <>
             <SegmentedControl
+              disabled={submitting}
               fullWidth
-              orientation={isMobile ? "vertical" : "horizontal"}
+              orientation="horizontal"
               styles={{
                 label: {
                   whiteSpace: "normal",
@@ -1598,13 +1564,7 @@ export function CreateTemplateWizard({
                 { value: "page", label: t("Use an existing page") },
               ]}
             />
-            {sourceMode === "blank" ? (
-              <Alert icon={<IconFilePlus size={18} />}>
-                {t(
-                  "A new template document will be created in the template catalog.",
-                )}
-              </Alert>
-            ) : (
+            {sourceMode === "page" && (
               <Stack gap="xs">
                 <TextInput
                   value={sourceQuery}
@@ -1693,6 +1653,7 @@ export function CreateTemplateWizard({
                             selectedSourceRef.current = page;
                             setInitialSourceError(false);
                             setSourcePageId(page.id);
+                            setChangingSource(false);
                             setTitle((current) => current || page.title || "");
                           }}
                         />
@@ -1709,66 +1670,44 @@ export function CreateTemplateWizard({
                     </Stack>
                   )}
                 </ScrollArea>
-                <Text size="xs" c="dimmed">
-                  {t(
-                    "The original page will not change. The template is always a separate copy.",
-                  )}
-                </Text>
               </Stack>
             )}
-          </Stack>
-        ) : (
-          <Stack gap="md">
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-              <TemplateKindOption
-                selected={kind === "regular"}
-                title={t("Independent copy")}
-                description={t(
-                  "Creates independent copies. Editing the template later changes nothing on existing pages.",
-                )}
-                icon={<IconTemplate size={22} />}
-                onClick={() => setKind("regular")}
-              />
-              <TemplateKindOption
-                selected={kind === "synced"}
-                title={t("Linked page")}
-                description={t(
-                  "Published template blocks update every linked page while fields keep local values.",
-                )}
-                icon={<IconVersions size={22} />}
-                onClick={() => setKind("synced")}
-              />
-            </SimpleGrid>
-            <Paper withBorder p="md" className={classes.summary}>
-              <Stack gap="xs">
-                <div>
-                  <Text size="xs" c="dimmed">
-                    {t("Template name")}
-                  </Text>
-                  <Text fw={600}>{title.trim()}</Text>
-                </div>
-                <div>
-                  <Text size="xs" c="dimmed">
-                    {t("Source")}
-                  </Text>
-                  <Text size="sm">
-                    {sourceMode === "blank"
-                      ? t("Start from scratch")
-                      : selectedSource?.title || t("Untitled")}
-                  </Text>
-                </div>
-                <Alert color={kind === "synced" ? "teal" : "gray"}>
-                  {kind === "synced"
-                    ? t(
-                        "Autosave only updates the draft. Publish the first version before creating linked pages.",
-                      )
-                    : t(
-                        "Each created page is a one-time copy and can be edited without affecting the template or other pages.",
-                      )}
-                </Alert>
-              </Stack>
-            </Paper>
-          </Stack>
+          </>
+        )}
+        {sourceMode === "page" && (
+          <Text size="xs" c="dimmed">
+            {t(
+              "The original page will not change. The template is always a separate copy.",
+            )}
+          </Text>
+        )}
+        <Divider label={t("How it works")} labelPosition="left" />
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+          <TemplateKindOption
+            selected={kind === "regular"}
+            title={t("Independent copy")}
+            description={t(
+              "Creates independent copies. Editing the template later changes nothing on existing pages.",
+            )}
+            icon={<IconTemplate size={22} />}
+            onClick={() => setKind("regular")}
+          />
+          <TemplateKindOption
+            selected={kind === "synced"}
+            title={t("Linked page")}
+            description={t(
+              "Published template blocks update every linked page while fields keep local values.",
+            )}
+            icon={<IconVersions size={22} />}
+            onClick={() => setKind("synced")}
+          />
+        </SimpleGrid>
+        {kind === "synced" && (
+          <Text size="sm" c="dimmed">
+            {t(
+              "Autosave only updates the draft. Publish the first version before creating linked pages.",
+            )}
+          </Text>
         )}
 
         {collaborationUnavailable && (
@@ -1792,23 +1731,22 @@ export function CreateTemplateWizard({
           </Alert>
         )}
 
-        <Group justify="space-between" wrap="nowrap">
-          <Button
-            variant="default"
-            onClick={step === 0 ? onClose : () => setStep(0)}
-            disabled={submitting}
-          >
-            {step === 0 ? t("Cancel") : t("Back")}
+        <Group
+          justify="space-between"
+          wrap="wrap"
+          gap="xs"
+          className={classes.formActions}
+        >
+          <Button variant="default" onClick={cancel} disabled={submitting}>
+            {t("Cancel")}
           </Button>
-          {step === 0 ? (
-            <Button disabled={!canContinue} onClick={() => setStep(1)}>
-              {t("Next")}
-            </Button>
-          ) : (
-            <Button loading={submitting} onClick={() => void submit()}>
-              {t("Create template")}
-            </Button>
-          )}
+          <Button
+            disabled={!canContinue}
+            loading={submitting}
+            onClick={() => void submit()}
+          >
+            {t("Create template")}
+          </Button>
         </Group>
       </Stack>
     </Modal>

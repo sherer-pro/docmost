@@ -302,6 +302,39 @@ describe("TemplateInstanceAlert", () => {
     },
   );
 
+  it("collapses only a current linked page and reveals its actions on demand", () => {
+    mocks.query = linkedQuery("active");
+    render();
+    const disclosure = container!.querySelector("details")!;
+    const summary = disclosure.querySelector("summary")!;
+    expect(disclosure.open).toBe(false);
+    expect(summary.textContent).toContain("Linked to template");
+    expect(summary.textContent).toContain("Up to date");
+    act(() => summary.click());
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.textContent).toContain("Project template");
+    expect(disclosure.textContent).toContain("Detach");
+  });
+
+  it.each(["error", "syncing", "behind"] as const)(
+    "keeps %s status visible outside a disclosure",
+    (status) => {
+      const query = linkedQuery(status === "behind" ? "active" : status);
+      query.data.latestRevision = 3;
+      mocks.query = query;
+      render();
+      expect(container!.querySelector("details")).toBeNull();
+      expect(container!.textContent).not.toContain("Up to date");
+      expect(container!.textContent).toContain(
+        status === "behind"
+          ? "A newer template version is already available."
+          : status === "syncing"
+            ? "Updating"
+            : "Update failed",
+      );
+    },
+  );
+
   it("builds the source template link with its canonical space route", () => {
     mocks.query = linkedQuery("active");
     render();
@@ -361,7 +394,7 @@ function linkedQuery(status: "active" | "syncing" | "error") {
       status,
       provenanceState: "linked",
       appliedRevision: 2,
-      latestRevision: 3,
+      latestRevision: status === "active" ? 2 : 3,
       canReadTemplate: true,
       canDetach: true,
       canCreateIndependentCopy: true,

@@ -194,6 +194,26 @@ test.describe("page template lifecycle", () => {
             type: "paragraph",
             content: [{ type: "text", text: `Regular source v1 ${suffix}` }],
           },
+          {
+            type: "table",
+            attrs: { widthMode: "normal" },
+            content: [
+              {
+                type: "tableRow",
+                content: ["First field", "Second field"].map((text) => ({
+                  type: "tableCell",
+                  content: [
+                    {
+                      type: "paragraph",
+                      content: [
+                        { type: "text", text, marks: [{ type: "bold" }] },
+                      ],
+                    },
+                  ],
+                })),
+              },
+            ],
+          },
         ],
       },
     );
@@ -274,19 +294,20 @@ test.describe("page template lifecycle", () => {
     await title.fill("Offline source");
     await dialog.getByText("Use an existing page", { exact: true }).click();
     await expect(dialog.getByText("Could not load source pages")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+    const create = dialog.getByRole("button", { name: "Create template" });
+    await expect(create).toBeDisabled();
     await dialog.getByText("Start from scratch", { exact: true }).click();
     await title.press("Enter");
     await expect(
       dialog.getByRole("button", { name: /Independent copy/ }),
     ).toBeVisible();
-    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(create).toBeEnabled();
     await expect(title).toHaveValue("Offline source");
   });
 
-  test("creates and uses templates through the two-step UI", async ({
+  test("creates and uses templates through the single creation form and preview", async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
     const createdByKind = new Map<"regular" | "synced", Page>();
 
@@ -304,12 +325,18 @@ test.describe("page template lifecycle", () => {
       await expect(
         dialog.getByRole("textbox", { name: "Template name" }),
       ).toHaveValue(title);
-      await dialog.getByRole("button", { name: "Next" }).click();
+      await expect(
+        dialog.getByRole("textbox", { name: "Search pages" }),
+      ).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "Change", exact: true }),
+      ).toBeVisible();
       await dialog
         .getByRole("button", {
           name: kind === "regular" ? /Independent copy/ : /Linked page/,
         })
         .click();
+      await captureStep(page, testInfo, `template-create-${kind}`);
       await Promise.all([
         page.waitForURL(new RegExp(`/s/${state.spaceSlug}/p/`)),
         dialog.getByRole("button", { name: "Create template" }).click(),
@@ -345,6 +372,23 @@ test.describe("page template lifecycle", () => {
     await useDialog
       .getByRole("textbox", { name: "Page title" })
       .fill(instanceTitle);
+    const preview = useDialog.getByRole("region", { name: "Preview" });
+    await expect(preview.locator(".ProseMirror")).toHaveAttribute(
+      "contenteditable",
+      "false",
+    );
+    await expect(preview.locator("table td strong")).toHaveText([
+      "First field",
+      "Second field",
+    ]);
+    await expect(
+      useDialog.getByRole("status").filter({ hasText: "Space root" }),
+    ).toBeVisible();
+    await expect(
+      useDialog.getByRole("textbox", { name: "Search parent pages" }),
+    ).toHaveCount(0);
+    await captureStep(page, testInfo, "template-use-preview");
+    await useDialog.getByRole("button", { name: "Change", exact: true }).click();
     const rootDestination = useDialog.getByRole("button", {
       name: /Space root/,
     });
@@ -394,6 +438,11 @@ test.describe("page template lifecycle", () => {
       .locator('[role="dialog"]:visible')
       .filter({ hasText: regularFromSource.page.title });
     await expect(detailsDialog).toContainText(regularFromSource.page.title);
+    await expect(
+      detailsDialog
+        .getByRole("region", { name: "Preview" })
+        .locator("table td strong"),
+    ).toHaveText(["First field", "Second field"]);
     await page.keyboard.press("Escape");
     await expect(templateRow).toBeFocused();
 
@@ -417,6 +466,13 @@ test.describe("page template lifecycle", () => {
           },
         )
         .toBe(false);
+      const use = templateRow
+        .locator("xpath=following-sibling::*[1]")
+        .getByRole("button", { name: "Use", exact: true });
+      await expect(use.getByText("Use", { exact: true })).toBeVisible();
+      if (width === 320 || width === 390) {
+        await captureStep(page, testInfo, `templates-catalog-${width}`);
+      }
     }
     expect(
       (await runAxe(page, testInfo, "main", "templates-catalog")).violations,
@@ -637,6 +693,20 @@ test.describe("page template lifecycle", () => {
       .locator('[role="dialog"]:visible')
       .filter({ hasText: "Publish template version 1" });
     await expect(reviewButton).toBeEnabled({ timeout: 30_000 });
+    await statusBar.getByRole("button", { name: "Preview draft" }).click();
+    const authorPreview = page.getByRole("dialog", {
+      name: "Preview",
+      exact: true,
+    });
+    await expect(
+      authorPreview.getByRole("region", { name: "Draft" }),
+    ).toContainText(`Managed v1 ${suffix}`);
+    await expect(
+      authorPreview.getByText("Not published", { exact: true }),
+    ).toBeVisible();
+    await captureStep(page, testInfo, "template-author-preview");
+    await page.keyboard.press("Escape");
+    await expect(authorPreview).toBeHidden();
     await reviewButton.click();
     await expect(publishDialog).toBeVisible({ timeout: 30_000 });
     await expect(publishDialog).toContainText("Shared content");
@@ -678,11 +748,20 @@ test.describe("page template lifecycle", () => {
     page,
   }, testInfo) => {
     test.setTimeout(150_000);
+    const publicationPath = `/api/pages/templates/${syncedTemplate.page.id}/preview`;
+    const previewV1 = await apiGet<{
+      version: string;
+      publishedRevision: number;
+      content: unknown;
+    }>(api, publicationPath);
+    expect(previewV1.publishedRevision).toBe(1);
+    expect(documentText(previewV1.content)).toContain(`Managed v1 ${suffix}`);
     syncedInstance = await apiPostWithHeaders<CreatedPage>(
       api,
       "/api/pages/actions/create-from-template",
       {
         templatePageId: syncedTemplate.page.id,
+        expectedTemplateVersion: previewV1.version,
         spaceId: state.spaceId,
         title: `Synchronized instance ${suffix}`,
       },
@@ -792,6 +871,15 @@ test.describe("page template lifecycle", () => {
       ],
     };
     await updatePageContent(api, syncedTemplate.page.id, syncedV2);
+    const unpublished = await apiGet<{ version: string; content: unknown }>(
+      api,
+      publicationPath,
+    );
+    expect(unpublished.version).toBe(previewV1.version);
+    expect(documentText(unpublished.content)).toContain(`Managed v1 ${suffix}`);
+    expect(documentText(unpublished.content)).not.toContain(
+      `Managed v2 ${suffix}`,
+    );
     const secondPreflight = await apiPost<any>(
       api,
       `/api/pages/templates/${syncedTemplate.page.id}/actions/preflight-publish`,
@@ -804,6 +892,24 @@ test.describe("page template lifecycle", () => {
       { "Idempotency-Key": randomUUID() },
     );
     expect(secondPublish.revision.revision).toBe(2);
+    const previewV2 = await apiGet<{
+      version: string;
+      publishedRevision: number;
+    }>(api, publicationPath);
+    expect(previewV2.publishedRevision).toBe(2);
+    expect(previewV2.version).not.toBe(previewV1.version);
+    await expect(
+      apiPostWithHeaders(
+        api,
+        "/api/pages/actions/create-from-template",
+        {
+          spaceId: state.spaceId,
+          templatePageId: syncedTemplate.page.id,
+          expectedTemplateVersion: previewV1.version,
+        },
+        { "Idempotency-Key": randomUUID() },
+      ),
+    ).rejects.toThrow(/409/);
     await expect
       .poll(async () => {
         const content = (
@@ -893,6 +999,13 @@ test.describe("page template lifecycle", () => {
     const instanceStatus = page.locator(
       'section[aria-label="Linked template status"]',
     );
+    const disclosure = instanceStatus.locator("summary");
+    await expect(disclosure).toContainText("Linked to template");
+    await expect(disclosure).toContainText("Up to date");
+    await expect(
+      instanceStatus.getByRole("button", { name: "Detach" }),
+    ).toBeHidden();
+    await disclosure.click();
     await expect(instanceStatus).toContainText(syncedTemplate.page.title);
     await expect(instanceStatus).toContainText("Version 2 of 2");
     await expect(
@@ -951,6 +1064,11 @@ test.describe("page template lifecycle", () => {
       expect(style.borderLeftColor).toBe(style.borderRightColor);
       expect(style.borderLeftWidth).toBe(style.borderRightWidth);
     }
+    await expect(linkedField).toHaveCSS("border-inline-start-style", "dashed");
+    await expect(linkedManagedBlock).toHaveCSS(
+      "border-inline-start-style",
+      "solid",
+    );
 
     await setPageEditMode(page, "Edit");
     await expectTemplateEditability(linkedManagedBlock, false);
@@ -982,6 +1100,7 @@ test.describe("page template lifecycle", () => {
     ).toEqual([]);
     await captureStep(page, testInfo, "template-linked-instance");
 
+    await disclosure.click();
     await instanceStatus.getByRole("button", { name: "Detach" }).click();
     const detachDialog = page
       .locator('[role="dialog"]:visible')
@@ -1013,9 +1132,12 @@ test.describe("page template lifecycle", () => {
       "/api/pages/templates/policies/workspace",
     );
     expect(legacyPolicy).toMatchObject({ enabled: true, deprecated: true });
-    const retiredUpdate = await api.patch("/api/pages/templates/policies/workspace", {
-      data: { enabled: false, expectedRevision: legacyPolicy.revision },
-    });
+    const retiredUpdate = await api.patch(
+      "/api/pages/templates/policies/workspace",
+      {
+        data: { enabled: false, expectedRevision: legacyPolicy.revision },
+      },
+    );
     expect(retiredUpdate.status()).toBe(410);
     await retiredUpdate.dispose();
     const groupPolicy = await apiGet<any>(
@@ -1039,6 +1161,13 @@ test.describe("page template lifecycle", () => {
     );
     expect(memberCatalog.capabilities.useRegular).toBe(true);
     expect(memberCatalog.capabilities.useSynced).toBe(false);
+    await expect(
+      member!.get(`/api/pages/templates/${syncedTemplate.page.id}/preview`),
+    ).rejects.toThrow(/403/);
+    const memberPreview = await member!.get<{ version: string }>(
+      `/api/pages/templates/${regularFromSource.page.id}/preview`,
+    );
+    expect(memberPreview.version).toBeTruthy();
     expect(
       await responseStatus(
         member!.context.request.get("/api/pages/templates/policies/workspace"),
@@ -1059,12 +1188,19 @@ test.describe("page template lifecycle", () => {
       "/api/pages/actions/create-from-template",
       {
         templatePageId: regularFromSource.page.id,
+        expectedTemplateVersion: memberPreview.version,
         spaceId: state.spaceId,
         title: `Member regular ${suffix}`,
       },
       { "Idempotency-Key": randomUUID() },
     );
     expect(memberRegular.page.id).toBeTruthy();
+    const recent = await member!.get<{ items: Page[] }>(
+      `/api/pages/templates?spaceId=${state.spaceId}&collection=recent&limit=1`,
+    );
+    expect(recent.items.map(({ id }) => id)).toEqual([
+      regularFromSource.page.id,
+    ]);
     await expect(
       member!.post(
         "/api/pages/actions/create-from-template",

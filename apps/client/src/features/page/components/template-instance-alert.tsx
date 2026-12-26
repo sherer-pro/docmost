@@ -37,6 +37,7 @@ import { invalidateSidebarTree } from "@/features/page/queries/cache-invalidatio
 import { buildPageUrl } from "@/features/page/page.utils";
 import type { TemplateInstanceStatus } from "@/features/page-template/types/page-template.types";
 import { getTemplateSyncErrorLabel } from "./template-sync-status";
+import classes from "./template-status.module.css";
 
 const DETACHABLE_TEMPLATE_STATUSES: TemplateInstanceStatus[] = [
   "active",
@@ -177,6 +178,121 @@ export function TemplateInstanceAlert({
     }
   };
 
+  const outdated =
+    data.status === "active" &&
+    data.latestRevision != null &&
+    (data.appliedRevision ?? 0) < data.latestRevision;
+  const current =
+    data.provenanceState === "linked" && data.status === "active" && !outdated;
+  const details = (
+    <div className={classes.details}>
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+        <Group gap="xs" wrap="wrap">
+          {provenanceBroken ? (
+            <IconAlertTriangle
+              size={18}
+              color="var(--mantine-color-red-6)"
+              aria-hidden="true"
+            />
+          ) : (
+            <IconLink size={18} aria-hidden="true" />
+          )}
+          <Text fw={600} size="sm">
+            {data.provenanceState === "source_missing"
+              ? t("The source template is no longer available.")
+              : data.provenanceState === "invalid"
+                ? t("Could not load template details.")
+                : (data.sourceTemplate?.title ?? t("Linked page"))}
+          </Text>
+          {outdated ? (
+            <Text size="xs" c="orange">
+              {t("A newer template version is already available.")}
+            </Text>
+          ) : (
+            !provenanceBroken &&
+            !current && <TemplateInstanceStatusBadge status={data.status} />
+          )}
+          <Text size="xs" c="dimmed">
+            {t("Version {{current}} of {{latest}}", {
+              current: data.appliedRevision ?? "—",
+              latest: data.latestRevision ?? "—",
+            })}
+          </Text>
+        </Group>
+        <Group gap="xs" wrap="wrap">
+          {provenanceBroken && (
+            <Button
+              size="compact-sm"
+              variant="default"
+              leftSection={<IconRefresh size={15} />}
+              loading={isFetching}
+              onClick={() => void refetch()}
+            >
+              {t("Retry")}
+            </Button>
+          )}
+          {data.sourceTemplate?.spaceSlug && data.canReadTemplate && (
+            <Button
+              component={Link}
+              to={buildPageUrl(
+                data.sourceTemplate.spaceSlug,
+                data.sourceTemplate.slugId,
+                data.sourceTemplate.title ?? undefined,
+              )}
+              size="compact-sm"
+              variant="subtle"
+              leftSection={<IconExternalLink size={15} />}
+            >
+              {t("Open template")}
+            </Button>
+          )}
+          {data.canCreateIndependentCopy && (
+            <Button
+              size="compact-sm"
+              variant="light"
+              leftSection={<IconCopy size={15} />}
+              loading={copying}
+              onClick={() => void createIndependentCopy()}
+            >
+              {t("Create independent copy")}
+            </Button>
+          )}
+          {canDetach && (
+            <Button
+              size="compact-sm"
+              variant="default"
+              color="red"
+              leftSection={<IconLinkOff size={15} />}
+              onClick={() => {
+                setConfirmed(false);
+                setDetachOpened(true);
+              }}
+            >
+              {t("Detach")}
+            </Button>
+          )}
+        </Group>
+      </Group>
+      {data.provenanceState === "restricted" && (
+        <Text size="xs" c="dimmed" mt={4}>
+          {t(
+            "The source template is restricted, but this page remains usable.",
+          )}
+        </Text>
+      )}
+      {provenanceBroken && (
+        <Text size="xs" c="dimmed" mt={4}>
+          {t("This page remains available. Try loading its link status again.")}
+        </Text>
+      )}
+      {!provenanceBroken && data.status === "error" && (
+        <Text size="xs" c="dimmed" mt={4}>
+          {getTemplateSyncErrorLabel(data.lastErrorCode, t)}
+        </Text>
+      )}
+    </div>
+  );
+
   return (
     <>
       <Paper
@@ -184,110 +300,25 @@ export function TemplateInstanceAlert({
         withBorder
         radius="md"
         px="sm"
-        py={8}
         mb="sm"
         aria-label={t("Linked template status")}
       >
-        <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-          <Group gap="xs" wrap="wrap">
-            {provenanceBroken ? (
-              <IconAlertTriangle
-                size={18}
-                color="var(--mantine-color-red-6)"
-                aria-hidden="true"
-              />
-            ) : (
-              <IconLink size={18} aria-hidden="true" />
-            )}
-            <Text fw={600} size="sm">
-              {data.provenanceState === "source_missing"
-                ? t("The source template is no longer available.")
-                : data.provenanceState === "invalid"
-                  ? t("Could not load template details.")
-                  : (data.sourceTemplate?.title ?? t("Linked page"))}
-            </Text>
-            {!provenanceBroken && (
-              <TemplateInstanceStatusBadge status={data.status} />
-            )}
-            <Text size="xs" c="dimmed">
-              {t("Version {{current}} of {{latest}}", {
-                current: data.appliedRevision ?? "—",
-                latest: data.latestRevision ?? "—",
-              })}
-            </Text>
-          </Group>
-          <Group gap="xs" wrap="wrap">
-            {provenanceBroken && (
-              <Button
-                size="compact-sm"
-                variant="default"
-                leftSection={<IconRefresh size={15} />}
-                loading={isFetching}
-                onClick={() => void refetch()}
-              >
-                {t("Retry")}
-              </Button>
-            )}
-            {data.sourceTemplate?.spaceSlug && data.canReadTemplate && (
-              <Button
-                component={Link}
-                to={buildPageUrl(
-                  data.sourceTemplate.spaceSlug,
-                  data.sourceTemplate.slugId,
-                  data.sourceTemplate.title ?? undefined,
-                )}
-                size="compact-sm"
-                variant="subtle"
-                leftSection={<IconExternalLink size={15} />}
-              >
-                {t("Open template")}
-              </Button>
-            )}
-            {data.canCreateIndependentCopy && (
-              <Button
-                size="compact-sm"
-                variant="light"
-                leftSection={<IconCopy size={15} />}
-                loading={copying}
-                onClick={() => void createIndependentCopy()}
-              >
-                {t("Create independent copy")}
-              </Button>
-            )}
-            {canDetach && (
-              <Button
-                size="compact-sm"
-                variant="default"
-                color="red"
-                leftSection={<IconLinkOff size={15} />}
-                onClick={() => {
-                  setConfirmed(false);
-                  setDetachOpened(true);
-                }}
-              >
-                {t("Detach")}
-              </Button>
-            )}
-          </Group>
-        </Group>
-        {data.provenanceState === "restricted" && (
-          <Text size="xs" c="dimmed" mt={4}>
-            {t(
-              "The source template is restricted, but this page remains usable.",
-            )}
-          </Text>
-        )}
-        {provenanceBroken && (
-          <Text size="xs" c="dimmed" mt={4}>
-            {t(
-              "This page remains available. Try loading its link status again.",
-            )}
-          </Text>
-        )}
-        {!provenanceBroken && data.status === "error" && (
-          <Text size="xs" c="dimmed" mt={4}>
-            {getTemplateSyncErrorLabel(data.lastErrorCode, t)}
-          </Text>
+        {current ? (
+          <details key={pageId} className={classes.disclosure}>
+            <summary>
+              <IconLink size={16} aria-hidden="true" />
+              <span>
+                {t("Linked to template", {
+                  defaultValue: "Linked to template",
+                })}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{t("Up to date")}</span>
+            </summary>
+            {details}
+          </details>
+        ) : (
+          details
         )}
       </Paper>
 

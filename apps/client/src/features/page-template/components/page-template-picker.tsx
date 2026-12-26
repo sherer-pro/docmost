@@ -11,7 +11,6 @@ import {
   Badge,
   Button,
   Center,
-  Divider,
   Group,
   Loader,
   Modal,
@@ -39,6 +38,7 @@ import {
   createPageFromTemplate,
   discoverPageTemplates,
   getPageTemplateDestinations,
+  getPageTemplatePreview,
   isCollaborationUnavailable,
   applyPageTemplate,
 } from "../services/page-template-api";
@@ -46,6 +46,8 @@ import type {
   PageTemplateDestination,
   PageTemplateDiscoveryItem,
 } from "../types/page-template.types";
+import type { PageTemplatePreview } from "@docmost/api-contract";
+import { TemplateRevisionPreview } from "@/features/page/components/template-revision-preview";
 import classes from "./page-template-picker.module.css";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { isEmptyTemplateTarget } from "@docmost/editor-ext";
@@ -186,7 +188,35 @@ export function TemplateUseModal({
   const [parent, setParent] = useState<"root" | PageTemplateDestination>();
   const selectedParent = parent === "root" ? parent : parent?.id;
   const [path, setPath] = useState<string[]>([]);
-  const requireSelection = useRef(false);
+  const [changingDestination, setChangingDestination] = useState(false);
+  const [preview, setPreview] = useState<PageTemplatePreview | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const previewId =
+    opened && step === 1 && selectedTemplate?.actions.use
+      ? selectedTemplate.id
+      : undefined;
+  useEffect(() => {
+    let cancelled = false;
+    setPreview(null);
+    setPreviewError(false);
+    if (!previewId) return;
+    getPageTemplatePreview(previewId)
+      .then((result) => {
+        if (!cancelled) {
+          if (result.templatePageId === previewId && result.version)
+            setPreview(result);
+          else setPreviewError(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewId, refresh]);
   const sending = useRef(false);
   useEffect(() => {
     setPath((current) => (current.length ? [] : current));
@@ -202,7 +232,7 @@ export function TemplateUseModal({
           );
       })
       .catch(() => {
-        // The selected page's own title and slug remain available without ancestors.
+        // The selected page's title remains available without ancestors.
       });
     return () => {
       cancelled = true;
@@ -212,7 +242,6 @@ export function TemplateUseModal({
   const [destinationsLoadingMore, setDestinationsLoadingMore] = useState(false);
   const [destinationsError, setDestinationsError] = useState(false);
   const destinationRequestRef = useRef(0);
-  const defaultParentResolvedRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [collaborationUnavailable, setCollaborationUnavailable] =
     useState(false);
@@ -266,9 +295,12 @@ export function TemplateUseModal({
   );
 
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || step !== 0) return;
     void loadTemplates();
-  }, [loadTemplates, opened]);
+    return () => {
+      templateRequestRef.current += 1;
+    };
+  }, [loadTemplates, opened, step]);
 
   useEffect(() => {
     if (!opened) return;
@@ -278,10 +310,44 @@ export function TemplateUseModal({
     setQuery("");
     setDestinationQuery("");
     setParent(undefined);
-    requireSelection.current = false;
-    defaultParentResolvedRef.current = false;
+    setChangingDestination(false);
+    setChanged(false);
     setCollaborationUnavailable(false);
   }, [initialTemplate, opened]);
+
+  const [parentError, setParentError] = useState(false);
+  const [checkParent, setCheckParent] = useState(0);
+  useEffect(() => {
+    if (!opened || step !== 1 || targetPageId) return;
+    let cancelled = false;
+    setParent(undefined);
+    setParentError(false);
+    setChangingDestination(false);
+    setDestinationQuery("");
+    getPageTemplateDestinations({
+      spaceId,
+      purpose: "destination",
+      pageId: defaultParentPageId,
+      limit: 1,
+    })
+      .then((result) => {
+        if (cancelled) return;
+        const initial = defaultParentPageId
+          ? result.items.find((item) => item.id === defaultParentPageId)
+          : result.rootAllowed
+            ? "root"
+            : undefined;
+        setRootAllowed(result.rootAllowed);
+        setParent(initial);
+        setChangingDestination(!initial);
+      })
+      .catch(() => {
+        if (!cancelled) setParentError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [opened, step, spaceId, defaultParentPageId, targetPageId, checkParent]);
 
   const loadDestinations = useCallback(
     async (cursor?: string) => {
@@ -302,45 +368,8 @@ export function TemplateUseModal({
           cursor,
           limit: 20,
         });
-        let nextItems = result.items;
-        const shouldResolveDefaultParent = Boolean(
-          !append &&
-            !debouncedDestinationQuery &&
-            !defaultParentResolvedRef.current &&
-            defaultParentPageId,
-        );
-        let resolvedDefaultParentId: string | undefined;
-        if (shouldResolveDefaultParent && defaultParentPageId) {
-          const listedDefault = nextItems.find(
-            (item) => item.id === defaultParentPageId,
-          );
-          if (listedDefault) {
-            resolvedDefaultParentId = listedDefault.id;
-          } else {
-            try {
-              const exactResult = await getPageTemplateDestinations({
-                spaceId,
-                purpose: "destination",
-                pageId: defaultParentPageId,
-                limit: 1,
-              });
-              const exactDefault = exactResult.items.find(
-                (item) => item.id === defaultParentPageId,
-              );
-              if (exactDefault) {
-                resolvedDefaultParentId = exactDefault.id;
-                nextItems = [exactDefault, ...nextItems];
-              }
-            } catch {
-              // The canonical destination result fails closed.
-            }
-          }
-        }
         if (requestId !== destinationRequestRef.current) return;
-        if (shouldResolveDefaultParent) {
-          defaultParentResolvedRef.current = true;
-          if (!resolvedDefaultParentId) requireSelection.current = true;
-        }
+        const nextItems = result.items;
         setRootAllowed(result.rootAllowed);
         setDestinations((current) => {
           if (!append) return nextItems;
@@ -352,15 +381,7 @@ export function TemplateUseModal({
         setParent((current) => {
           if (current === "root")
             return result.rootAllowed ? current : undefined;
-          if (current)
-            return nextItems.find((item) => item.id === current.id) ?? current;
-          if (requireSelection.current) return undefined;
-          if (resolvedDefaultParentId)
-            return nextItems.find(
-              (item) => item.id === resolvedDefaultParentId,
-            );
-          if (shouldResolveDefaultParent) return undefined;
-          return result.rootAllowed ? "root" : undefined;
+          return nextItems.find((item) => item.id === current?.id) ?? current;
         });
       } catch {
         if (requestId !== destinationRequestRef.current) return;
@@ -382,19 +403,30 @@ export function TemplateUseModal({
         }
       }
     },
-    [
-      debouncedDestinationQuery,
-      defaultParentPageId,
-      selectedTemplate,
-      spaceId,
-      t,
-    ],
+    [debouncedDestinationQuery, selectedTemplate, spaceId, t],
   );
 
   useEffect(() => {
-    if (!opened || step !== 1 || !selectedTemplate || targetPageId) return;
+    if (
+      !opened ||
+      step !== 1 ||
+      !selectedTemplate ||
+      targetPageId ||
+      !changingDestination
+    )
+      return;
     void loadDestinations();
-  }, [loadDestinations, opened, selectedTemplate, step, targetPageId]);
+    return () => {
+      destinationRequestRef.current += 1;
+    };
+  }, [
+    loadDestinations,
+    opened,
+    selectedTemplate,
+    step,
+    targetPageId,
+    changingDestination,
+  ]);
 
   const chooseTemplate = (template: PageTemplateDiscoveryItem) => {
     setSelectedTemplate(template);
@@ -404,23 +436,29 @@ export function TemplateUseModal({
 
   const canSubmit = Boolean(
     selectedTemplate &&
+      preview &&
+      preview.templatePageId === previewId &&
       !submitting &&
       (targetPageId ||
         (title.trim() &&
           selectedParent &&
-          !destinationsLoading &&
-          !destinationsError &&
+          (!changingDestination ||
+            (!destinationsLoading && !destinationsError)) &&
           (selectedParent !== "root" || rootAllowed))),
   );
 
   const submit = async () => {
-    if (!canSubmit || !selectedTemplate || sending.current) return;
+    if (!canSubmit || !selectedTemplate || !preview || sending.current) return;
     sending.current = true;
     setSubmitting(true);
     setCollaborationUnavailable(false);
     try {
       if (targetPageId) {
-        await applyPageTemplate(targetPageId, selectedTemplate.id);
+        await applyPageTemplate(
+          targetPageId,
+          selectedTemplate.id,
+          preview.version,
+        );
         onCreated({ id: targetPageId });
         return;
       }
@@ -435,9 +473,9 @@ export function TemplateUseModal({
           ? !destination.rootAllowed
           : !destination.items.some((item) => item.id === selectedParent)
       ) {
-        requireSelection.current = true;
         setParent(undefined);
-        void loadDestinations();
+        if (changingDestination) void loadDestinations();
+        else setChangingDestination(true);
         notifications.show({
           color: "red",
           message: t("Action is not allowed"),
@@ -446,16 +484,23 @@ export function TemplateUseModal({
       }
       const result = await createPageFromTemplate({
         templatePageId: selectedTemplate.id,
+        expectedTemplateVersion: preview.version,
         spaceId,
         parentPageId: selectedParent === "root" ? undefined : selectedParent,
         title: title.trim(),
       });
       onCreated(result.page);
     } catch (error) {
+      if (error?.response?.data?.code === "page_template_source_changed") {
+        setChanged(true);
+        setPreview(null);
+        setRefresh((current) => current + 1);
+        return;
+      }
       if (!targetPageId && [403, 404].includes(error?.response?.status)) {
-        requireSelection.current = true;
         setParent(undefined);
-        void loadDestinations();
+        if (changingDestination) void loadDestinations();
+        else setChangingDestination(true);
       }
       if (isCollaborationUnavailable(error)) {
         setCollaborationUnavailable(true);
@@ -482,7 +527,7 @@ export function TemplateUseModal({
         targetPageId ? "docBlocks.applyTemplate" : "Create page from template",
       )}
       centered
-      size="lg"
+      size={step === 1 ? "min(66rem, 95vw)" : "lg"}
       fullScreen={Boolean(isMobile)}
       closeOnClickOutside={!submitting}
       closeOnEscape={!submitting}
@@ -602,196 +647,300 @@ export function TemplateUseModal({
           </ScrollArea>
         </Stack>
       ) : (
-        <Stack gap="md">
-          <Alert
-            color={selectedTemplate?.kind === "synced" ? "teal" : "blue"}
-            icon={<IconTemplate size={18} />}
-          >
-            <Group gap="xs" wrap="wrap">
-              <Text fw={600} lineClamp={1}>
-                {selectedTemplate?.title || t("Untitled")}
-              </Text>
-              <Badge size="xs" variant="light">
-                {selectedTemplate?.kind === "synced"
-                  ? t("Linked page")
-                  : t("Independent copy")}
-              </Badge>
-            </Group>
-            <Text size="sm" c="dimmed" mt={4}>
-              {selectedTemplate?.kind === "synced"
-                ? t(
-                    "This page stays linked. Template blocks are read-only; fields are yours to fill.",
-                  )
-                : t(
-                    "This page is an independent copy and will not receive template updates.",
-                  )}
-            </Text>
-          </Alert>
-
-          {targetPageId ? (
-            <Text size="sm">{t("docBlocks.templateApplyHint")}</Text>
-          ) : (
-            <>
-              <TextInput
-                disabled={submitting}
-                label={t("Page title")}
-                value={title}
-                onChange={(event) => setTitle(event.currentTarget.value)}
-                placeholder={selectedTemplate?.title || t("Untitled")}
-              />
-              <Divider
-                label={t("Choose page destination")}
-                labelPosition="left"
-              />
-              {parent && (
-                <Text
-                  role="status"
-                  size="sm"
-                  fw={500}
-                  style={{ overflowWrap: "anywhere" }}
-                >
-                  {[
-                    t("Space root"),
-                    ...(parent === "root"
-                      ? []
-                      : [
-                          ...path.map((name) => name || t("Untitled")),
-                          parent.title || t("Untitled"),
-                        ]),
-                  ].join(" / ")}
-                  {parent !== "root" && parent.slugId && ` · ${parent.slugId}`}
-                </Text>
-              )}
-              <TextInput
-                disabled={submitting}
-                label={t("Search parent pages")}
-                value={destinationQuery}
-                onChange={(event) =>
-                  setDestinationQuery(event.currentTarget.value)
-                }
-                placeholder={t("Search parent pages")}
-                leftSection={<IconSearch size={16} />}
-              />
-              <ScrollArea
-                h={
-                  isMobile ? "clamp(8rem, calc(100dvh - 430px), 16.25rem)" : 260
-                }
-              >
-                {destinationsLoading ? (
-                  <Center py="xl" role="status">
-                    <Loader size="sm" />
-                  </Center>
-                ) : destinationsError ? (
-                  <EmptyState
-                    compact
-                    icon={IconAlertCircle}
-                    title={t("Could not load destinations")}
-                    action={
-                      <Button
-                        variant="light"
-                        leftSection={<IconRefresh size={16} />}
-                        onClick={() => void loadDestinations()}
-                      >
-                        {t("Retry")}
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <Stack gap={4}>
-                    {rootAllowed && (
-                      <PickerOption
-                        disabled={submitting}
-                        selected={selectedParent === "root"}
-                        title={t("Space root")}
-                        description={t("Create a top-level page.")}
-                        icon={<IconFolder size={18} />}
-                        onClick={() => {
-                          setParent("root");
-                        }}
-                      />
-                    )}
-                    {destinations.map((item) => (
-                      <PickerOption
-                        key={item.id}
-                        disabled={submitting}
-                        selected={selectedParent === item.id}
-                        description={item.slugId}
-                        title={item.title || t("Untitled")}
-                        icon={item.icon || <IconFile size={18} />}
-                        onClick={() => {
-                          setParent(item);
-                        }}
-                      />
-                    ))}
-                    {!rootAllowed && destinations.length === 0 && (
-                      <EmptyState
-                        compact
-                        icon={IconFolder}
-                        title={t("No available destinations")}
-                        description={t(
-                          "You do not have permission to create a page in the available locations.",
-                        )}
-                      />
-                    )}
-                    {destinationNextCursor && (
-                      <Button
-                        variant="subtle"
-                        loading={destinationsLoadingMore}
-                        onClick={() =>
-                          void loadDestinations(destinationNextCursor)
-                        }
-                      >
-                        {t("Load more")}
-                      </Button>
-                    )}
-                  </Stack>
-                )}
-              </ScrollArea>
-            </>
-          )}
-          {collaborationUnavailable && (
+        <div className={classes.useLayout}>
+          <Stack gap="sm" className={classes.useForm}>
             <Alert
-              color="red"
-              icon={<IconAlertCircle size={18} />}
-              role="alert"
+              color={
+                (preview?.kind ?? selectedTemplate?.kind) === "synced"
+                  ? "teal"
+                  : "blue"
+              }
+              icon={<IconTemplate size={18} />}
             >
-              <Group justify="space-between" align="center" wrap="wrap">
-                <Text size="sm">
-                  {t(
-                    "Live editing is temporarily unavailable. Your input is preserved. Try again.",
-                  )}
+              <Group gap="xs" wrap="wrap">
+                <Text fw={600} lineClamp={2}>
+                  {selectedTemplate?.title || t("Untitled")}
                 </Text>
-                <Button
-                  size="compact-sm"
-                  variant="light"
-                  leftSection={<IconRefresh size={15} />}
-                  loading={submitting}
-                  disabled={!canSubmit}
-                  onClick={() => void submit()}
-                >
-                  {t("Retry")}
-                </Button>
+                <Badge size="xs" variant="light">
+                  {(preview?.kind ?? selectedTemplate?.kind) === "synced"
+                    ? t("Linked page")
+                    : t("Independent copy")}
+                </Badge>
               </Group>
+              <Text size="sm" c="dimmed" mt={4}>
+                {(preview?.kind ?? selectedTemplate?.kind) === "synced"
+                  ? t(
+                      "This page stays linked. Template blocks are read-only; fields are yours to fill.",
+                    )
+                  : t(
+                      "This page is an independent copy and will not receive template updates.",
+                    )}
+              </Text>
             </Alert>
-          )}
-          <Group justify="space-between" wrap="nowrap">
-            <Button
-              variant="default"
-              leftSection={<IconArrowLeft size={16} />}
-              disabled={submitting}
-              onClick={() => setStep(0)}
-            >
-              {t("Back")}
-            </Button>
-            <Button
-              loading={submitting}
-              disabled={!canSubmit}
-              onClick={() => void submit()}
-            >
-              {t(targetPageId ? "docBlocks.applyAction" : "Create page")}
-            </Button>
-          </Group>
-        </Stack>
+
+            {targetPageId ? (
+              <Text size="sm">{t("docBlocks.templateApplyHint")}</Text>
+            ) : (
+              <>
+                <TextInput
+                  disabled={submitting}
+                  label={t("Page title")}
+                  value={title}
+                  onChange={(event) => setTitle(event.currentTarget.value)}
+                  placeholder={selectedTemplate?.title || t("Untitled")}
+                />
+
+                <Group justify="space-between" gap="xs" wrap="nowrap">
+                  <Text fw={500} size="sm">
+                    {t("Choose page destination")}
+                  </Text>
+                  {parent && (
+                    <Button
+                      variant="subtle"
+                      size="sm"
+                      disabled={submitting}
+                      aria-expanded={changingDestination}
+                      onClick={() =>
+                        setChangingDestination((current) => !current)
+                      }
+                    >
+                      {changingDestination
+                        ? t("Close")
+                        : t("Change", { defaultValue: "Change" })}
+                    </Button>
+                  )}
+                </Group>
+                {parent && (
+                  <Text
+                    role="status"
+                    size="sm"
+                    fw={500}
+                    style={{ overflowWrap: "anywhere" }}
+                  >
+                    {[
+                      t("Space root"),
+                      ...(parent === "root"
+                        ? []
+                        : [
+                            ...path.map((name) => name || t("Untitled")),
+                            parent.title || t("Untitled"),
+                          ]),
+                    ].join(" / ")}
+                  </Text>
+                )}
+
+                {parentError ? (
+                  <Alert role="alert" color="red">
+                    {t("Could not load destinations")}
+                    <Button
+                      variant="subtle"
+                      disabled={submitting}
+                      onClick={() => setCheckParent((n) => n + 1)}
+                    >
+                      {t("Retry")}
+                    </Button>
+                  </Alert>
+                ) : !parent && !changingDestination ? (
+                  <Loader size="sm" />
+                ) : null}
+                {changingDestination && (
+                  <>
+                    <TextInput
+                      disabled={submitting}
+                      label={t("Search parent pages")}
+                      value={destinationQuery}
+                      onChange={(event) =>
+                        setDestinationQuery(event.currentTarget.value)
+                      }
+                      placeholder={t("Search parent pages")}
+                      leftSection={<IconSearch size={16} />}
+                    />
+                    <ScrollArea
+                      h={
+                        isMobile
+                          ? "clamp(8rem, calc(100dvh - 430px), 16.25rem)"
+                          : 260
+                      }
+                    >
+                      {destinationsLoading ? (
+                        <Center py="xl" role="status">
+                          <Loader size="sm" />
+                        </Center>
+                      ) : destinationsError ? (
+                        <EmptyState
+                          compact
+                          icon={IconAlertCircle}
+                          title={t("Could not load destinations")}
+                          action={
+                            <Button
+                              variant="light"
+                              leftSection={<IconRefresh size={16} />}
+                              onClick={() => void loadDestinations()}
+                            >
+                              {t("Retry")}
+                            </Button>
+                          }
+                        />
+                      ) : (
+                        <Stack gap={4}>
+                          {rootAllowed && (
+                            <PickerOption
+                              disabled={submitting}
+                              selected={selectedParent === "root"}
+                              title={t("Space root")}
+                              description={t("Create a top-level page.")}
+                              icon={<IconFolder size={18} />}
+                              onClick={() => {
+                                setParent("root");
+                                setChangingDestination(false);
+                              }}
+                            />
+                          )}
+                          {destinations.map((item) => (
+                            <PickerOption
+                              key={item.id}
+                              disabled={submitting}
+                              selected={selectedParent === item.id}
+                              title={item.title || t("Untitled")}
+                              icon={item.icon || <IconFile size={18} />}
+                              onClick={() => {
+                                setParent(item);
+                                setChangingDestination(false);
+                              }}
+                            />
+                          ))}
+                          {!rootAllowed && destinations.length === 0 && (
+                            <EmptyState
+                              compact
+                              icon={IconFolder}
+                              title={t("No available destinations")}
+                              description={t(
+                                "You do not have permission to create a page in the available locations.",
+                              )}
+                            />
+                          )}
+                          {destinationNextCursor && (
+                            <Button
+                              variant="subtle"
+                              loading={destinationsLoadingMore}
+                              onClick={() =>
+                                void loadDestinations(destinationNextCursor)
+                              }
+                            >
+                              {t("Load more")}
+                            </Button>
+                          )}
+                        </Stack>
+                      )}
+                    </ScrollArea>
+                  </>
+                )}
+              </>
+            )}
+            {collaborationUnavailable && (
+              <Alert
+                color="red"
+                icon={<IconAlertCircle size={18} />}
+                role="alert"
+              >
+                <Group justify="space-between" align="center" wrap="wrap">
+                  <Text size="sm">
+                    {t(
+                      "Live editing is temporarily unavailable. Your input is preserved. Try again.",
+                    )}
+                  </Text>
+                  <Button
+                    size="compact-sm"
+                    variant="light"
+                    leftSection={<IconRefresh size={15} />}
+                    loading={submitting}
+                    disabled={!canSubmit}
+                    onClick={() => void submit()}
+                  >
+                    {t("Retry")}
+                  </Button>
+                </Group>
+              </Alert>
+            )}
+          </Stack>
+          <Stack gap="xs" className={classes.usePreview}>
+            <Group gap="xs">
+              <Text size="sm" fw={600}>
+                {t("Preview")}
+              </Text>
+              {preview?.publishedRevision && (
+                <Badge size="sm" color="teal" variant="light">
+                  {t("Published v{{version}}", {
+                    version: preview.publishedRevision,
+                  })}
+                </Badge>
+              )}
+            </Group>
+            {changed && (
+              <Alert color="orange" role="alert">
+                {t(
+                  "The template changed. Review the new preview before continuing.",
+                  {
+                    defaultValue:
+                      "The template changed. Review the new preview before continuing.",
+                  },
+                )}
+              </Alert>
+            )}
+            {previewError || !previewId ? (
+              <EmptyState
+                compact
+                icon={IconAlertCircle}
+                title={t("Could not load template preview.", {
+                  defaultValue: "Could not load template preview.",
+                })}
+                action={
+                  previewId && (
+                    <Button
+                      variant="light"
+                      onClick={() => setRefresh((n) => n + 1)}
+                    >
+                      {t("Retry")}
+                    </Button>
+                  )
+                }
+              />
+            ) : preview ? (
+              <TemplateRevisionPreview
+                pageId={preview.templatePageId}
+                content={preview.content}
+                label={t("Preview")}
+              />
+            ) : (
+              <Center py="md" role="status">
+                <Loader size="sm" />
+              </Center>
+            )}
+          </Stack>
+          <div className={classes.useActions}>
+            <Group justify="space-between" wrap="nowrap">
+              <Button
+                variant="default"
+                leftSection={<IconArrowLeft size={16} />}
+                disabled={submitting}
+                onClick={() => {
+                  setStep(0);
+                  setCollaborationUnavailable(false);
+                  setChanged(false);
+                }}
+              >
+                {t("Back")}
+              </Button>
+              <Button
+                loading={submitting}
+                disabled={!canSubmit}
+                onClick={() => void submit()}
+              >
+                {t(targetPageId ? "docBlocks.applyAction" : "Create page")}
+              </Button>
+            </Group>
+          </div>
+        </div>
       )}
     </Modal>
   );
@@ -833,7 +982,7 @@ function PickerOption({
           {icon}
         </Text>
         <div className={classes.content}>
-          <Text fw={500} lineClamp={1}>
+          <Text fw={500} lineClamp={2}>
             {title}
           </Text>
           <Group gap="xs" wrap="wrap">

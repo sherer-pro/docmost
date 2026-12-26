@@ -1,0 +1,17 @@
+.shared,
+.field {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.shared[data-template-locked] > [contenteditable="false"]:first-child {
+  color: var(--mantine-color-dimmed);
+}
+
+.field > [contenteditable="false"]:first-child {
+  color: var(--mantine-primary-color-text);
+}
+
+.field[data-template-editable="true"] > [data-node-view-content] {
+  cursor: text;
+}

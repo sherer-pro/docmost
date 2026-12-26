@@ -44,7 +44,11 @@ import type {
   TemplateRevision,
   TemplateSyncRun,
 } from "@/features/page-template/types/page-template.types";
-import { summarizeTemplateDiff } from "@docmost/editor-ext";
+import {
+  createTemplateInstanceContent,
+  summarizeTemplateDiff,
+} from "@docmost/editor-ext";
+import classes from "./template-status.module.css";
 import { TemplateRevisionPreview } from "./template-revision-preview";
 import {
   getTemplateSyncErrorLabel,
@@ -81,6 +85,9 @@ export function TemplateEditingAlert({
   const [preparing, setPreparing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [destructiveConfirmed, setDestructiveConfirmed] = useState(false);
+  const [previewMode, setPreviewMode] = useState<"draft" | "published" | null>(
+    null,
+  );
   const [historyOpened, setHistoryOpened] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [metadataLoading, setMetadataLoading] = useState(
@@ -366,6 +373,27 @@ export function TemplateEditingAlert({
     }
   };
 
+  const latestPublication = revisions[0];
+  const publicationLabel = latestPublication
+    ? t("Published v{{version}}", { version: latestPublication.revision })
+    : t("Not published");
+  const previewContent = useMemo(() => {
+    if (!previewMode || !editable || !editor || editor.isDestroyed) return null;
+    const content =
+      previewMode === "published"
+        ? latestPublication?.content
+        : editor.getJSON();
+    if (!content) return null;
+    return kind === "synced" ? createTemplateInstanceContent(content) : content;
+  }, [
+    previewMode,
+    editable,
+    editor,
+    kind,
+    latestPublication,
+    draftUpdateVersion,
+  ]);
+
   const latestPublishedHash = revisions[0]?.contentHash ?? null;
   const hasDraftChanges =
     kind === "synced" &&
@@ -414,6 +442,7 @@ export function TemplateEditingAlert({
         py={8}
         mb="sm"
         aria-label={t("Template editor")}
+        className={classes.editor}
       >
         <Group justify="space-between" align="center" wrap="wrap" gap="xs">
           <Group gap="xs" wrap="wrap">
@@ -424,6 +453,15 @@ export function TemplateEditingAlert({
             <Badge size="sm" variant="light" c="var(--mantine-color-text)">
               {kind === "synced" ? t("Linked page") : t("Independent copy")}
             </Badge>
+            {kind === "synced" &&
+              editable &&
+              !metadataLoading &&
+              !metadataError &&
+              !revisions[0] && (
+                <Badge size="sm" variant="outline">
+                  {t("Not published")}
+                </Badge>
+              )}
             {kind === "synced" && revisions[0] && (
               <Badge size="sm" variant="outline">
                 {t("Published v{{version}}", {
@@ -480,6 +518,24 @@ export function TemplateEditingAlert({
                 {t("Retry")}
               </Button>
             )}
+            {editable && (
+              <Button
+                size="compact-sm"
+                variant="default"
+                disabled={
+                  !editor || editor.isDestroyed || preparing || publishing
+                }
+                onClick={() => {
+                  setPreviewMode("draft");
+                  if (kind === "synced" && !metadataLoading)
+                    void loadMetadata();
+                }}
+              >
+                {kind === "synced"
+                  ? t("Preview draft", { defaultValue: "Preview draft" })
+                  : t("Preview")}
+              </Button>
+            )}
             {kind === "synced" && editable && (
               <Button
                 size="compact-sm"
@@ -522,11 +578,15 @@ export function TemplateEditingAlert({
             </Text>
           </Group>
         )}
-        {publishDisabledReason && editable && !preparing && !publishing && (
-          <Text size="xs" c="dimmed" mt={4} ta="right">
-            {publishDisabledReason}
-          </Text>
-        )}
+        {kind === "synced" &&
+          publishDisabledReason &&
+          editable &&
+          !preparing &&
+          !publishing && (
+            <Text size="xs" c="dimmed" mt={4} ta="right">
+              {publishDisabledReason}
+            </Text>
+          )}
         {collaborationRecoveryAction && editable && (
           <Alert
             color="red"
@@ -557,6 +617,75 @@ export function TemplateEditingAlert({
           </Alert>
         )}
       </Paper>
+
+      <Modal
+        opened={Boolean(previewMode && editable)}
+        onClose={() => setPreviewMode(null)}
+        title={t("Preview")}
+        centered
+        size="xl"
+        closeButtonProps={{ "aria-label": t("Close") }}
+      >
+        <Stack gap="sm">
+          {kind === "synced" && (
+            <>
+              <Group gap="xs" wrap="wrap">
+                <Button
+                  variant={previewMode === "draft" ? "light" : "default"}
+                  aria-pressed={previewMode === "draft"}
+                  onClick={() => setPreviewMode("draft")}
+                >
+                  {t("Draft")}
+                </Button>
+                {metadataLoading ? (
+                  <Loader size="sm" />
+                ) : metadataError ? (
+                  <Button variant="subtle" onClick={() => void loadMetadata()}>
+                    {t("Retry")}
+                  </Button>
+                ) : latestPublication?.content ? (
+                  <Button
+                    variant={previewMode === "published" ? "light" : "default"}
+                    aria-pressed={previewMode === "published"}
+                    onClick={() => setPreviewMode("published")}
+                  >
+                    {publicationLabel}
+                  </Button>
+                ) : (
+                  <Text size="sm" c="dimmed">
+                    {publicationLabel}
+                  </Text>
+                )}
+              </Group>
+              {metadataError && (
+                <Text size="sm" c="red" role="alert">
+                  {t("Could not load template details.")}
+                </Text>
+              )}
+              {previewMode === "draft" && (
+                <Text size="sm" c="dimmed">
+                  {t(
+                    "Draft changes stay here until you publish. Template blocks update linked pages; fields keep each page's values.",
+                  )}
+                </Text>
+              )}
+            </>
+          )}
+          {previewContent && (
+            <TemplateRevisionPreview
+              pageId={pageId}
+              content={previewContent}
+              label={
+                kind === "regular"
+                  ? t("Preview")
+                  : previewMode === "published"
+                    ? publicationLabel
+                    : t("Draft")
+              }
+            />
+          )}
+        </Stack>
+      </Modal>
 
       <Modal
         opened={Boolean(preflight)}
@@ -899,6 +1028,7 @@ function RevisionComparison({
               })}
             </Text>
             <TemplateRevisionPreview
+              pageId={compareRevision.templatePageId}
               content={compareRevision.content}
               label={t("Version {{version}}", {
                 version: compareRevision.revision,
@@ -913,6 +1043,7 @@ function RevisionComparison({
             })}
           </Text>
           <TemplateRevisionPreview
+            pageId={previewRevision.templatePageId}
             content={previewRevision.content}
             label={t("Version {{version}}", {
               version: previewRevision.revision,

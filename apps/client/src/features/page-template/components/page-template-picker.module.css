@@ -42,10 +42,66 @@
 .content {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.useLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--mantine-spacing-md);
+  align-items: start;
+}
+
+.useForm,
+.usePreview,
+.useActions {
+  min-width: 0;
+}
+
+.usePreview {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  overflow-x: auto;
+}
+
+.useActions {
+  position: sticky;
+  bottom: 0;
+  align-self: end;
+  z-index: 1;
+  padding-block: var(--mantine-spacing-xs);
+  background: var(--mantine-color-body);
+}
+
+@media (min-width: 48.01em) {
+  .useLayout {
+    grid-template-rows: auto 1fr;
+  }
+
+  .useActions {
+    align-self: start;
+  }
 }
 
 @media (max-width: 48em) {
   .item {
     min-height: 64px;
+  }
+
+  .useLayout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--mantine-spacing-sm);
+  }
+
+  .useActions {
+    align-self: stretch;
+    border-top: 1px solid var(--mantine-color-default-border);
+  }
+
+  .useActions :global(.mantine-Button-root) {
+    min-height: 44px;
+    padding-inline: var(--mantine-spacing-sm);
   }
 }

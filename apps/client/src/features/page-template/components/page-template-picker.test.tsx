@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   discover: vi.fn(),
   destinations: vi.fn(),
   create: vi.fn(),
+  preview: vi.fn(),
+  apply: vi.fn(),
   notify: vi.fn(),
   onCreated: vi.fn(),
   onClose: vi.fn(),
@@ -202,7 +204,15 @@ vi.mock("@/features/page/services/page-service", () => ({
   getPageBreadcrumbs: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("@/features/page/components/template-revision-preview", () => ({
+  TemplateRevisionPreview: ({ content }: { content: unknown }) => (
+    <div>{JSON.stringify(content)}</div>
+  ),
+}));
+
 vi.mock("../services/page-template-api", () => ({
+  getPageTemplatePreview: mocks.preview,
+  applyPageTemplate: mocks.apply,
   createPageFromTemplate: mocks.create,
   discoverPageTemplates: mocks.discover,
   getPageTemplateDestinations: mocks.destinations,
@@ -221,6 +231,13 @@ describe("TemplateUseModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.preview.mockImplementation(async (id) => ({
+      templatePageId: id,
+      kind: "regular",
+      version: "preview-v1",
+      publishedRevision: null,
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    }));
     mocks.create.mockResolvedValue({ page: { id: "created-page" } });
     mocks.destinations.mockResolvedValue({
       rootAllowed: false,
@@ -244,7 +261,7 @@ describe("TemplateUseModal", () => {
     container = null;
   });
 
-  function render() {
+  function render(targetPageId?: string) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -254,6 +271,7 @@ describe("TemplateUseModal", () => {
           opened
           spaceId="space-1"
           defaultParentPageId="parent-1"
+          targetPageId={targetPageId}
           onClose={mocks.onClose}
           onCreated={mocks.onCreated}
         />,
@@ -281,6 +299,11 @@ describe("TemplateUseModal", () => {
       )!;
     await act(async () => button("Meeting notes").click());
     await settle();
+    expect(container!.textContent).toContain("Space root / Current page");
+    expect(
+      container!.querySelector('input[aria-label="Search parent pages"]'),
+    ).toBeNull();
+    await act(async () => button("Change").click());
     expect(button("Current page").getAttribute("aria-pressed")).toBe("true");
     mocks.destinations.mockResolvedValue({
       items: [
@@ -388,11 +411,18 @@ describe("TemplateUseModal", () => {
     expect(mocks.create).not.toHaveBeenCalled();
     await settle();
 
-    const parent = Array.from(container?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Current page"),
-    );
-    expect(parent?.getAttribute("aria-pressed")).toBe("true");
-
+    expect(container?.textContent).toContain("Space root / Current page");
+    expect(container?.textContent).not.toContain("· parent");
+    expect(mocks.destinations).toHaveBeenCalledTimes(1);
+    expect(mocks.destinations).toHaveBeenCalledWith({
+      spaceId: "space-1",
+      purpose: "destination",
+      pageId: "parent-1",
+      limit: 1,
+    });
+    expect(
+      container?.querySelector('input[aria-label="Search parent pages"]'),
+    ).toBeNull();
     const create = Array.from(container?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "Create page",
     );
@@ -400,6 +430,7 @@ describe("TemplateUseModal", () => {
     await settle();
 
     expect(mocks.create).toHaveBeenCalledWith({
+      expectedTemplateVersion: "preview-v1",
       templatePageId: "regular-1",
       spaceId: "space-1",
       parentPageId: "parent-1",
@@ -452,12 +483,7 @@ describe("TemplateUseModal", () => {
       "Live editing is temporarily unavailable. Your input is preserved. Try again.",
     );
     expect(title?.value).toBe("Recovered page title");
-    expect(
-      Array.from(container?.querySelectorAll("button") ?? [])
-        .find((button) => button.textContent?.includes("Current page"))
-        ?.getAttribute("aria-pressed"),
-    ).toBe("true");
-
+    expect(container?.textContent).toContain("Space root / Current page");
     await act(async () =>
       Array.from(container?.querySelectorAll("button") ?? [])
         .find((button) => button.textContent === "Retry")
@@ -467,6 +493,7 @@ describe("TemplateUseModal", () => {
 
     expect(mocks.create).toHaveBeenCalledTimes(2);
     expect(mocks.create).toHaveBeenLastCalledWith({
+      expectedTemplateVersion: "preview-v1",
       templatePageId: "regular-1",
       spaceId: "space-1",
       parentPageId: "parent-1",
@@ -632,6 +659,11 @@ describe("TemplateUseModal", () => {
     mocks.destinations
       .mockResolvedValueOnce({
         rootAllowed: false,
+        items: [{ id: "parent-1", title: "Current page", parentPageId: null }],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({
+        rootAllowed: false,
         items: [
           {
             id: "parent-1",
@@ -669,6 +701,11 @@ describe("TemplateUseModal", () => {
     act(() => templateButton?.click());
     await settle();
 
+    await act(async () =>
+      Array.from(container!.querySelectorAll("button"))
+        .find((b) => b.textContent === "Change")!
+        .click(),
+    );
     const firstLoadMore = Array.from(
       container?.querySelectorAll("button") ?? [],
     ).find((button) => button.textContent === "Load more");
@@ -695,6 +732,86 @@ describe("TemplateUseModal", () => {
       resolveAppend({ rootAllowed: false, items: [], nextCursor: null });
       await Promise.resolve();
     });
+  });
+
+  it("blocks submission after preview failure and preserves page content on a concurrent edit", async () => {
+    mocks.discover.mockResolvedValue({ items: [template()], nextCursor: null });
+    mocks.preview.mockRejectedValueOnce(new Error("unavailable"));
+    mocks.apply.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { code: "page_template_target_not_empty" },
+      },
+    });
+    render("target-id");
+    await settle();
+    const button = (name: string) =>
+      Array.from(container!.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(name),
+      )!;
+    await act(async () => button("Meeting notes").click());
+    expect(button("docBlocks.applyAction").disabled).toBe(true);
+    expect(container!.textContent).toContain(
+      "Could not load template preview.",
+    );
+    await act(async () => button("Retry").click());
+    expect(mocks.destinations).not.toHaveBeenCalled();
+    expect(
+      container!.querySelector('input[aria-label="Page title"]'),
+    ).toBeNull();
+    await act(async () => button("docBlocks.applyAction").click());
+    expect(mocks.apply).toHaveBeenCalledWith(
+      "target-id",
+      "regular-1",
+      "preview-v1",
+    );
+    expect(mocks.notify).toHaveBeenCalledWith({
+      color: "red",
+      message: "docBlocks.templateTargetChanged",
+    });
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a stale publication and requires another confirmation", async () => {
+    mocks.discover.mockResolvedValue({
+      items: [template({ kind: "synced", publishedRevision: 1 })],
+      nextCursor: null,
+    });
+    mocks.preview
+      .mockImplementationOnce(async (id) => ({
+        templatePageId: id,
+        version: "one",
+        kind: "synced",
+        publishedRevision: 1,
+        content: "one",
+      }))
+      .mockImplementationOnce(async (id) => ({
+        templatePageId: id,
+        version: "two",
+        kind: "synced",
+        publishedRevision: 2,
+        content: "two",
+      }));
+    mocks.create.mockRejectedValueOnce({
+      response: { status: 409, data: { code: "page_template_source_changed" } },
+    });
+    render();
+    await settle();
+    const button = (name: string) =>
+      Array.from(container!.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(name),
+      )!;
+    await act(async () => button("Meeting notes").click());
+    expect(container!.textContent).toContain("Published v1");
+    await act(async () => button("Create page").click());
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(container!.textContent).toContain("The template changed.");
+    expect(container!.textContent).toContain("Published v2");
+    await act(async () => button("Create page").click());
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedTemplateVersion: "two" }),
+    );
   });
 
   it("requires an explicit title before confirming an untitled template", async () => {

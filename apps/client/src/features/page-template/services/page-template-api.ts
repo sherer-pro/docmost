@@ -1,6 +1,7 @@
 import api, { runWithIdempotencyLease } from "@/lib/api-client";
 import type {
   PageTemplateAction,
+  PageTemplatePreview,
   PageTemplateGroupPolicy,
   PageTemplatePolicyGroupsQuery,
   PageTemplatePolicyGroupsResponse,
@@ -44,6 +45,7 @@ export async function discoverPageTemplates(params: {
   cursor?: string;
   limit?: number;
   kind?: TemplateKind;
+  collection?: "favorites" | "recent";
   includeArchived?: boolean;
   archiveState?: PageTemplateArchiveState;
 }): Promise<{
@@ -95,8 +97,16 @@ export async function getPageTemplateDestinations(params: {
   return { ...response.data, nextCursor: response.data.nextCursor ?? null };
 }
 
+export async function getPageTemplatePreview(
+  pageId: string,
+): Promise<PageTemplatePreview> {
+  const response = await api.get(`/pages/templates/${pageId}/preview`);
+  return response.data;
+}
+
 export async function createPageFromTemplate(params: {
   templatePageId: string;
+  expectedTemplateVersion?: string;
   spaceId: string;
   parentPageId?: string;
   title?: string;
@@ -107,9 +117,11 @@ export async function createPageFromTemplate(params: {
 export async function applyPageTemplate(
   pageId: string,
   templatePageId: string,
+  expectedTemplateVersion?: string,
 ): Promise<ApplyPageTemplateResult> {
   return postIdempotent(`/pages/${pageId}/actions/apply-template`, {
     templatePageId,
+    ...(expectedTemplateVersion !== undefined && { expectedTemplateVersion }),
   });
 }
 

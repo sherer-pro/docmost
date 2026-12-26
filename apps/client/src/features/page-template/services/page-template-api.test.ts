@@ -8,6 +8,8 @@ import {
 } from "@docmost/editor-ext";
 import {
   discoverPageTemplates,
+  getPageTemplatePreview,
+  applyPageTemplate,
   archivePageTemplate,
   createIndependentPageCopy,
   getPageTemplateDestinations,
@@ -24,6 +26,8 @@ import {
   hashProseMirrorJson,
   hashTemplateInstanceContent,
 } from "./page-template-draft-hash";
+
+vi.mock("@/i18n.ts", () => ({ default: { t: (key: string) => key } }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
@@ -43,6 +47,35 @@ describe("page template idempotency", () => {
     get.mockReset();
     put.mockReset();
     sessionStorage.clear();
+  });
+
+  it("binds both actions to the preview and omits the version for legacy requests", async () => {
+    const preview = {
+      templatePageId: "template",
+      version: "synced:1:published",
+      publishedRevision: 1,
+      kind: "synced",
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    };
+    get.mockResolvedValueOnce({ data: preview, success: true, status: 200 });
+    post.mockResolvedValue({ data: {}, success: true, status: 200 });
+    await expect(getPageTemplatePreview("template")).resolves.toEqual(preview);
+    expect(get).toHaveBeenCalledWith("/pages/templates/template/preview");
+    const request = {
+      templatePageId: "template",
+      expectedTemplateVersion: preview.version,
+    };
+    await createPageFromTemplate({ ...request, spaceId: "space" });
+    await applyPageTemplate("page", "template", preview.version);
+    await applyPageTemplate("old-page", "template");
+    expect(post.mock.calls.map(([url, body]) => [url, body])).toEqual([
+      ["/pages/actions/create-from-template", { ...request, spaceId: "space" }],
+      ["/pages/page/actions/apply-template", request],
+      [
+        "/pages/old-page/actions/apply-template",
+        { templatePageId: "template" },
+      ],
+    ]);
   });
 
   it("reuses the same key after a lost response and clears it after success", async () => {
