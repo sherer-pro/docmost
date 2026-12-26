@@ -14,6 +14,7 @@ export type RecordDrawerProps = {
   scope: RecordScope;
   spaceSlug: string;
   isEditable: boolean;
+  embedded?: boolean;
   onNavigate: (pageId: string, direction: -1 | 1) => void;
   onClose: () => void;
 };

@@ -1132,6 +1132,142 @@ test("live tabs persist edits, reveal hidden matches and present databases read-
   }
 });
 
+test("live template author returns to the source and previews a linked draft", async ({
+  page,
+}, info) => {
+  const source = await api(page.request, "/pages", "POST", {
+    spaceId: fixture.spaceId,
+    parentPageId: fixture.emptyTemplates.parentId,
+    title: "Design brief",
+  });
+  await api(page.request, "/pages/actions/update", "POST", {
+    pageId: source.id,
+    format: "json",
+    operation: "replace",
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Template draft evidence" }],
+        },
+      ],
+    },
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/s/${fixture.emptyTemplates.spaceSlug}/p/${source.slugId}`);
+  const editor = page.getByRole("textbox", { name: "Editor", exact: true });
+  await expect(editor).toContainText("Template draft evidence");
+  const dialog = page.getByRole("dialog", { name: "Create template" });
+  const openForm = async () => {
+    await page.locator('[data-page-header-action="menu"]').click();
+    await page
+      .getByRole("menuitem", { name: "Create template from this page" })
+      .click();
+    await expect(
+      dialog.getByRole("button", { name: "Change", exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("textbox", { name: "Search pages" }),
+    ).toHaveCount(0);
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  };
+  await openForm();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(editor).toContainText("Template draft evidence");
+  expect(page.url()).toContain(source.slugId);
+  await openForm();
+  await dialog
+    .getByRole("textbox", { name: "Template name" })
+    .fill("Shared brief");
+  await dialog.getByRole("button", { name: /Linked page/ }).click();
+  await page.screenshot({
+    path: info.outputPath("template-author-360.png"),
+    animations: "disabled",
+  });
+  await dialog
+    .getByRole("button", { name: "Create template", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Preview draft" })
+    .click({ timeout: 15000 });
+  await expect(page.getByRole("dialog", { name: "Preview" })).toContainText(
+    "Template draft evidence",
+  );
+  await page.screenshot({
+    path: info.outputPath("template-draft-360.png"),
+    animations: "disabled",
+  });
+});
+
+test("live empty template catalog shows a real preview and creates a page on mobile", async ({
+  page,
+}, info) => {
+  const { spaceSlug, text, regularId } = fixture.emptyTemplates;
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`/s/${spaceSlug}/templates`);
+  const search = page.getByRole("textbox", { name: "Search templates" });
+  await search.fill("Reusable regular template");
+  const source = page
+    .getByRole("button", { name: /Reusable regular template/ })
+    .first();
+  await expect(source).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(320);
+  await expect(
+    page.getByRole("button", { name: /Reusable synced template/ }),
+  ).toHaveCount(0);
+  await expect(source).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("catalog-320.png"),
+    animations: "disabled",
+  });
+  await source
+    .locator("..")
+    .getByRole("button", { name: "Use", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Create page from template",
+  });
+  const preview = dialog.getByRole("region", { name: "Preview" });
+  await expect(preview).toContainText(text);
+  await expect(
+    dialog.getByRole("textbox", { name: "Search parent pages" }),
+  ).toHaveCount(0);
+  const title = "Mobile copy " + info.project.name;
+  await dialog.getByRole("textbox", { name: "Page title" }).fill(title);
+  expect(
+    await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.screenshot({
+    path: info.outputPath("template-destination-320.png"),
+    animations: "disabled",
+  });
+  await dialog
+    .getByRole("button", { name: "Create page", exact: true })
+    .click();
+  await page.waitForURL(/\/s\/[^/]+\/p\//);
+  await expect(page.getByLabel("Title", { exact: true })).toHaveText(title);
+  await expect(
+    page.getByRole("textbox", { name: "Editor", exact: true }),
+  ).toContainText(text);
+  const recent = await api(
+    page.request,
+    "/pages/templates?spaceId=" + fixture.spaceId + "&collection=recent",
+  );
+  expect(recent.items[0].id).toBe(regularId);
+  await page.locator('[data-page-header-action="comments"]').click();
+  const comments = page.getByRole("dialog", { name: "Comments", exact: true });
+  await expect(comments.getByLabel("Comment", { exact: true })).toBeEditable();
+  await comments
+    .getByRole("button", { name: "Close panel", exact: true })
+    .click();
+  await expect(comments).toBeHidden();
+});
+
 test("live empty template fills the current page and survives reload", async ({
   page,
   browser,
@@ -1473,6 +1609,16 @@ test("live mobile embedded records return to the last row in the right block", a
       second = roots.nth(1);
     await expect(second.locator("tr[data-row-id]")).toHaveCount(10);
     await expect(first.locator("tr[data-row-id]")).toHaveCount(10);
+    const embeddedGrid = first.locator("[data-database-grid]");
+    await expect
+      .poll(async () => {
+        const box = await embeddedGrid.boundingBox();
+        return box && Math.max(box.x, 390 - box.x - box.width);
+      })
+      .toBeLessThanOrEqual(20);
+    expect(
+      await embeddedGrid.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath("embedded-390.png") });
     await second.getByRole("link", { name: "Row 0107", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: /^Row / });
@@ -1488,6 +1634,14 @@ test("live mobile embedded records return to the last row in the right block", a
         nodes.map((el) => el.getAttribute("data-database-property-id")),
       ),
     ).toEqual(keys);
+    const toolbar = drawer.locator("[data-record-toolbar]");
+    expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(56);
+    await toolbar.getByRole("button", { name: "Open menu" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Page history" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeVisible();
     await page.screenshot({ path: info.outputPath("record-390.png") });
     for (let i = 108; i <= 111; i++) {
       await drawer.getByRole("button", { name: "Next", exact: true }).click();
@@ -1512,12 +1666,92 @@ test("live mobile embedded records return to the last row in the right block", a
     await expect(
       drawer.getByText("Synthetic row 111", { exact: true }),
     ).toBeVisible();
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer.getByRole("button", { name: "Page", exact: true }).click();
     await expect(drawer).toHaveCount(0);
     await expect(first.locator("tr[data-row-id]")).toHaveCount(10);
     await expect(second.locator("tr[data-row-id]")).toHaveCount(20);
   } finally {
     await api(page.request, db, "PATCH", { keyPropertyIds: null });
+  }
+});
+
+test("live mobile record toolbar fits Russian labels at narrow widths", async ({
+  page,
+}, info) => {
+  const { user } = await api(page.request, "/users/me");
+  await api(page.request, "/users/update", "POST", { locale: "ru-RU" });
+  try {
+    await page.addInitScript(() =>
+      localStorage.setItem("mantine-color-scheme-value", "dark"),
+    );
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(fixture.route);
+    await page.getByRole("link", { name: "Row 0107", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: /^Row / });
+    const toolbar = drawer.locator("[data-record-toolbar]");
+    await expect(drawer.getByText("К базе", { exact: true })).toBeVisible();
+    await expect(
+      drawer.getByText("Synthetic row 107", { exact: true }),
+    ).toBeInViewport();
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(
+        toolbar.getByRole("button", { name: "Открыть меню" }),
+      ).toBeInViewport();
+      expect(
+        await toolbar.evaluate((node) => {
+          const buttons = [...node.querySelectorAll("button")].map((b) =>
+            b.getBoundingClientRect(),
+          );
+          const back = node
+            .closest("[role=dialog]")!
+            .querySelector("header button")!
+            .getBoundingClientRect();
+          return (
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.clientHeight <= 52 &&
+            buttons.every(
+              (b) =>
+                b.left >= back.right - 1 &&
+                b.right <= innerWidth &&
+                Math.abs(b.top - back.top) < 3,
+            )
+          );
+        }),
+      ).toBe(true);
+      await page.screenshot({
+        path: info.outputPath(`record-ru-${width}.png`),
+        animations: "disabled",
+      });
+    }
+    await toolbar.getByRole("button", { name: "Открыть меню" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "История страницы" }),
+    ).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeVisible();
+  } finally {
+    await api(page.request, "/users/update", "POST", { locale: user.locale });
+  }
+});
+
+test("live board saves the initial column in PostgreSQL", async ({ page }) => {
+  const db = "/databases/" + fixture.databaseId;
+  const initialGroup = { propertyId: fixture.properties[8].id, value: "b" };
+  const created = await api(page.request, db + "/rows", "POST", {
+    title: "Board card",
+    initialGroup,
+  });
+  try {
+    const stored = await api(
+      page.request,
+      "/databases/rows/" + created.pageId + "/context",
+    );
+    expect(stored.cells).toEqual(
+      expect.arrayContaining([expect.objectContaining(initialGroup)]),
+    );
+  } finally {
+    await api(page.request, db + "/rows/" + created.pageId, "DELETE");
   }
 });
 
@@ -1569,7 +1803,7 @@ test("live board keeps the original group beyond thirty cards", async ({
     await expect(
       drawer.getByText("Synthetic row 135", { exact: true }),
     ).toBeVisible();
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer.getByRole("button", { name: "Database", exact: true }).click();
     await expect(page.getByRole("tab", { name: /Alpha/ })).toBeInViewport();
     await expect(
       lane.getByRole("button", { name: "Row 0135", exact: true }),
@@ -1635,11 +1869,9 @@ for (const recordMode of ["read", "edit"] as const) {
     await expect(page).toHaveURL(new RegExp(`record=${fixture.ids[103]}`));
     const drawer = page.getByRole("dialog", { name: /^Row /, exact: true });
     await expect(drawer).toBeVisible();
-    await drawer
-      .getByTestId("page-state-segmented-control")
-      .locator("label")
-      .filter({ hasText: /^Edit$/ })
-      .click();
+    if (recordMode === "read")
+      await drawer.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(drawer.getByTestId("page-mode-toggle")).toHaveAccessibleName("Done");
     const body = drawer.getByRole("textbox", { name: "Editor", exact: true });
     await expect(body).toHaveAttribute("contenteditable", "true");
     const originalBodyText = await body.textContent();
@@ -1676,7 +1908,12 @@ for (const recordMode of ["read", "edit"] as const) {
     await drawer
       .getByLabel("Title", { exact: true })
       .fill("Row 0103 edited in drawer");
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer
+      .getByRole("button", {
+        name: recordMode === "edit" ? "Database" : "Close",
+        exact: true,
+      })
+      .click();
     await expect
       .poll(
         async () => {
@@ -1708,7 +1945,12 @@ for (const recordMode of ["read", "edit"] as const) {
     await page.screenshot({
       path: info.outputPath(`record-editor-${recordMode}.png`),
     });
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer
+      .getByRole("button", {
+        name: recordMode === "edit" ? "Database" : "Close",
+        exact: true,
+      })
+      .click();
     const context = await browser.newContext({
       storageState: sessions.reader,
       viewport:
@@ -1731,7 +1973,7 @@ for (const recordMode of ["read", "edit"] as const) {
         readDrawer.getByRole("textbox", { name: "Editor", exact: true }),
       ).toHaveAttribute("contenteditable", "false");
       await expect(
-        readDrawer.getByTestId("page-state-segmented-control"),
+        readDrawer.getByTestId("page-mode-toggle"),
       ).toHaveCount(0);
       await expect(
         readDrawer.getByText(savedText, { exact: true }),
@@ -1862,6 +2104,7 @@ for (const theme of ["light", "dark"])
       await expect(
         page.getByRole("dialog", { name: "View settings", exact: true }),
       ).toBeVisible();
+      await page.locator('[data-view-section="sort"]').click();
       await page.getByRole("button", { name: "Add sort", exact: true }).click();
       await expect(
         page.getByRole("textbox", { name: "Sort property 1" }),
@@ -2360,6 +2603,7 @@ test("live empty database, no filter results and failed queries are distinct", a
   ).toBeVisible();
   await open(page);
   await page.getByRole("button", { name: /^View settings/ }).click();
+  await page.locator('[data-view-section="filters"]').click();
   await page.getByRole("button", { name: "Add filter", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Value", exact: true })

@@ -191,6 +191,7 @@ function DatabaseDocument({
       )}
 
       <Container
+        className={classes.databasePage}
         fluid={resolvedFullWidth}
         size={!resolvedFullWidth ? "xl" : undefined}
         py="xl"

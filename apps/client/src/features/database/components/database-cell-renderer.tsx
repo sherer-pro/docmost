@@ -304,11 +304,9 @@ export function DatabaseCellRenderer({
       title && getComputedStyle(title).position === "sticky"
         ? title.getBoundingClientRect().right
         : (bounds?.left ?? 0);
-    const clipped =
-      rect &&
-      (rect.left < left ||
-        rect.right > Math.min(innerWidth, bounds?.right ?? innerWidth) ||
-        rect.width < 110);
+    const availableWidth =
+      Math.min(innerWidth, bounds?.right ?? innerWidth) - left;
+    const clipped = rect && (rect.width > availableWidth || rect.width < 110);
     const simple = [
       "text",
       "multiline_text",
@@ -317,6 +315,17 @@ export function DatabaseCellRenderer({
       "email",
       "url",
     ].includes(property.type);
+    if (
+      mobile &&
+      grid &&
+      simple &&
+      !clipped &&
+      rect &&
+      bounds &&
+      (rect.left < left || rect.right > bounds.right)
+    ) {
+      cell?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
     setPanel(
       !!mobile &&
         (!simple ||
@@ -413,7 +422,17 @@ export function DatabaseCellRenderer({
 
       return (
         <div
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (mobile && !(event.target as Element).closest("input, label")) {
+              event.currentTarget.querySelector("input")?.click();
+            }
+          }}
+          style={
+            mobile
+              ? { display: "flex", alignItems: "center", minHeight: 44 }
+              : undefined
+          }
           onMouseDown={(event) => event.stopPropagation()}
         >
           {/*
@@ -771,7 +790,7 @@ export function DatabaseCellRenderer({
       style={{
         ...(mobile &&
           !isEditing && {
-            minHeight: 32,
+            minHeight: 44,
             display: "grid",
             gridTemplateColumns: "minmax(0,1fr)",
             alignItems: "center",
@@ -809,7 +828,14 @@ export function DatabaseCellRenderer({
           </CellSheet>
         </>
       ) : shouldRenderEditor ? (
-        renderEditorByType(property.type)
+        <>
+          {mobile && cellLabel && property.type !== "checkbox" && (
+            <Text size="xs" c="dimmed" lineClamp={2} mb={4} title={cellLabel}>
+              {cellLabel}
+            </Text>
+          )}
+          {renderEditorByType(property.type)}
+        </>
       ) : (
         renderViewValue()
       )}
@@ -892,7 +918,8 @@ function CellSheet({
           {children}
         </fieldset>
         <Group
-          gap={6}
+          gap={4}
+          wrap="nowrap"
           justify="space-between"
           bg="var(--mantine-color-body)"
           pos="sticky"
@@ -900,7 +927,8 @@ function CellSheet({
           py="xs"
         >
           <Button
-            px="xs"
+            px={6}
+            h={44}
             variant="subtle"
             color="gray"
             disabled={pending}
@@ -908,16 +936,17 @@ function CellSheet({
           >
             {t("Clear")}
           </Button>
-          <Group gap={4}>
+          <Group gap={4} wrap="nowrap">
             <Button
-              px="xs"
+              h={44}
+              px={6}
               variant="default"
               disabled={pending}
               onClick={onClose}
             >
               {t("Cancel")}
             </Button>
-            <Button px="xs" loading={pending} onClick={onConfirm}>
+            <Button px={8} h={44} loading={pending} onClick={onConfirm}>
               {t("Done")}
             </Button>
           </Group>

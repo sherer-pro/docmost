@@ -103,6 +103,7 @@ for (const theme of ["light", "dark"]) {
           ).toHaveCount(0);
         }
         const dialog = await settings(page);
+        await dialog.locator('[data-view-section="columns"]').click();
         await dialog
           .getByRole("switch", { name: "Notes", exact: true })
           .check();

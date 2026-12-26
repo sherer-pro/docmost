@@ -15,7 +15,10 @@ import {
   type DatabaseViewState,
 } from "@docmost/api-contract";
 import { DatabaseViewControls } from "./database-view-controls";
-import { DatabaseKanbanView } from "./database-kanban-view";
+import {
+  DatabaseKanbanSettings,
+  DatabaseKanbanView,
+} from "./database-kanban-view";
 import { DatabaseCellConflictDialog } from "./database-cell-conflict-dialog";
 import { DatabasePropertyMenu } from "./database-property-menu";
 import { formatDatabaseAggregate } from "../utils/database-aggregate-value";
@@ -62,6 +65,8 @@ import {
   IconTrash,
   IconUser,
   IconAlignJustified,
+  IconArrowsHorizontal,
+  IconCheckbox,
   IconArrowLeft,
   IconArrowRight,
   IconCode,
@@ -1541,6 +1546,12 @@ export function DatabaseTableView({
           ),
     [preparedRows, selectedRowPageIds, viewState.kanban],
   );
+  const selectionMode = !isMobileViewport || selectedRowIds.length > 0;
+  const showSelection = isEditable && selectionMode;
+  const enterSelection = (pageId: string) =>
+    setSelectedRowPageIds({ [pageId]: true });
+  const columnWidth = (id: string) =>
+    viewState.columnWidths?.[id] ?? (isMobileViewport ? 162 : 220);
 
   useEffect(() => {
     if (isEditable) {
@@ -2745,6 +2756,7 @@ export function DatabaseTableView({
             }}
             spaceSlug={spaceSlug}
             isEditable={canEditRecords}
+            embedded={!!embedded}
             onNavigate={record.go}
             onClose={record.close}
           />
@@ -2756,8 +2768,8 @@ export function DatabaseTableView({
         role="toolbar"
         aria-label={t("dbTable.viewSettings")}
         justify="space-between"
-        mb="xs"
-        align="flex-end"
+        mb={isMobileViewport ? 0 : "xs"}
+        align="center"
         wrap="wrap"
       >
         {selectedRowIds.length > 0 ? (
@@ -2851,28 +2863,36 @@ export function DatabaseTableView({
           </>
         ) : (
           <>
-            {isEditable && (
+            {isEditable && (!isMobileViewport || !viewState.kanban) && (
               <Group gap="xs" wrap="wrap" className={classes.createControls}>
                 {!isMobileViewport && propertyCreator}
 
-                <Button
-                  className={classes.createRowButton}
-                  aria-label={t("Row")}
-                  variant="light"
-                  leftSection={<IconPlus size={14} />}
-                  onClick={() => void handleCreateRow()}
-                  loading={createRowMutation.isPending}
-                  disabled={
-                    createRowMutation.isPending || Boolean(pinnedCreatedRow)
-                  }
-                >
-                  <span className={classes.createRowLabel}>{t("Row")}</span>
-                </Button>
+                {!viewState.kanban && (
+                  <Button
+                    className={classes.createRowButton}
+                    aria-label={t("Row")}
+                    variant="light"
+                    leftSection={<IconPlus size={14} />}
+                    onClick={() => void handleCreateRow()}
+                    loading={createRowMutation.isPending}
+                    disabled={
+                      createRowMutation.isPending || Boolean(pinnedCreatedRow)
+                    }
+                  >
+                    <span className={classes.createRowLabel}>{t("Row")}</span>
+                  </Button>
+                )}
               </Group>
             )}
 
+            {summaryQuery.data && !isMobileViewport && (
+              <Text c="dimmed" size="xs">
+                {t("Rows")}: {summaryQuery.data.count}
+              </Text>
+            )}
             <Group
               wrap={isMobileViewport ? "nowrap" : "wrap"}
+              gap={isMobileViewport ? 4 : "md"}
               className={classes.primaryViewControls}
             >
               <Group
@@ -2885,6 +2905,17 @@ export function DatabaseTableView({
                   placeholder={t("View")}
                   w={isMobileViewport ? undefined : 200}
                   className={classes.viewSelector}
+                  styles={
+                    isMobileViewport
+                      ? {
+                          input: {
+                            height: 44,
+                            fontSize: 16,
+                            textOverflow: "ellipsis",
+                          },
+                        }
+                      : undefined
+                  }
                   data={databaseViews.map((view) => ({
                     value: view.id,
                     label: view.name,
@@ -2903,6 +2934,7 @@ export function DatabaseTableView({
 
               {isMobileViewport && (
                 <AccessibleActionIcon
+                  size={44}
                   label={t(viewState.kanban ? "Table" : "dbBoard.board")}
                   disabled={!arePropertiesLoaded}
                   variant="light"
@@ -2929,6 +2961,20 @@ export function DatabaseTableView({
                   Boolean(formulaDraftName || formulaSettingsProperty)
                 }
                 onClose={() => setPropertyCreatorOpened(false)}
+                boardSettings={
+                  viewState.kanban ? (
+                    <DatabaseKanbanSettings
+                      state={queryViewState}
+                      properties={activeProperties}
+                      summary={summaryQuery.data}
+                      onChange={(next) => {
+                        setViewStateDraft(next);
+                        setVisibleColumns(next.visibleColumns);
+                        setBoardGroup(undefined);
+                      }}
+                    />
+                  ) : undefined
+                }
                 state={viewState}
                 properties={activeProperties}
                 onChange={(state) => {
@@ -3116,56 +3162,60 @@ export function DatabaseTableView({
             )}
           />
         )}
-      {summaryQuery.data && (
-        <Group mb="xs" gap="xs">
-          <Text c="dimmed" size="xs">
-            {t("Rows")}: {summaryQuery.data.count}
-          </Text>
-          {!!(
-            queryViewState.filter?.conditions.length ||
-            queryViewState.sorts.length
-          ) && (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              onClick={() => {
-                setViewStateDraft((current) => ({
-                  ...current,
-                  sorts: [],
-                  filter: undefined,
-                }));
-                setActiveGroupKey(undefined);
-              }}
-            >
-              {t("dbTable.clearConditions", {
-                filters: queryViewState.filter?.conditions.length ?? 0,
-                sorts: queryViewState.sorts.length,
-              })}
-            </Button>
-          )}
-          {viewState.groupBy && !viewState.kanban && (
-            <>
+      {summaryQuery.data &&
+        !!(
+          queryViewState.filter?.conditions.length ||
+          queryViewState.sorts.length ||
+          (viewState.groupBy && !viewState.kanban)
+        ) && (
+          <Group mb="xs" gap="xs">
+            {!!(
+              queryViewState.filter?.conditions.length ||
+              queryViewState.sorts.length
+            ) && (
               <Button
-                size="compact-sm"
-                variant={activeGroupKey === undefined ? "filled" : "default"}
-                onClick={() => setActiveGroupKey(undefined)}
+                size="compact-xs"
+                variant="subtle"
+                onClick={() => {
+                  setViewStateDraft((current) => ({
+                    ...current,
+                    sorts: [],
+                    filter: undefined,
+                  }));
+                  setActiveGroupKey(undefined);
+                }}
               >
-                {t("dbTable.allRows")}
+                {t("dbTable.clearConditions", {
+                  filters: queryViewState.filter?.conditions.length ?? 0,
+                  sorts: queryViewState.sorts.length,
+                })}
               </Button>
-              {summaryQuery.data.groups.map((group) => (
+            )}
+            {viewState.groupBy && !viewState.kanban && (
+              <>
                 <Button
-                  key={group.key}
                   size="compact-sm"
-                  variant={activeGroupKey === group.key ? "filled" : "default"}
-                  onClick={() => setActiveGroupKey(group.key)}
+                  variant={activeGroupKey === undefined ? "filled" : "default"}
+                  onClick={() => setActiveGroupKey(undefined)}
                 >
-                  {group.label || t("Empty value")} ({group.count})
+                  {t("dbTable.allRows")}
                 </Button>
-              ))}
-            </>
-          )}
-        </Group>
-      )}
+                {summaryQuery.data.groups.map((group) => (
+                  <Button
+                    key={group.key}
+                    size="compact-sm"
+                    variant={
+                      activeGroupKey === group.key ? "filled" : "default"
+                    }
+                    onClick={() => setActiveGroupKey(group.key)}
+                  >
+                    {group.label || t("Empty value")} ({group.count})
+                  </Button>
+                ))}
+              </>
+            )}
+          </Group>
+        )}
 
       {viewState.kanban ? (
         <DatabaseKanbanView
@@ -3181,6 +3231,9 @@ export function DatabaseTableView({
             setViewStateDraft(next);
             setVisibleColumns(next.visibleColumns);
           }}
+          selectionMode={selectionMode}
+          onEnterSelection={enterSelection}
+          onCreated={emitDatabaseInvalidation}
           selection={selectedRowPageIds}
           onSelect={(id, selected) =>
             setSelectedRowPageIds((current) => ({ ...current, [id]: selected }))
@@ -3197,11 +3250,6 @@ export function DatabaseTableView({
           canCreate={dictionaryEnabled && canManageDictionary}
           enableSelectionCreate
         >
-          {isMobileViewport && grid.wide && !sparseTable && (
-            <Text className={classes.scrollHint}>
-              {t("Scroll horizontally to see all columns")}
-            </Text>
-          )}
           <div
             ref={attachGrid}
             data-database-grid=""
@@ -3210,7 +3258,7 @@ export function DatabaseTableView({
             style={
               {
                 minHeight: grid.minHeight,
-                "--database-title-column-left": isEditable
+                "--database-title-column-left": showSelection
                   ? isMobileViewport
                     ? "40px"
                     : "52px"
@@ -3227,7 +3275,7 @@ export function DatabaseTableView({
             >
               {sparseTable && (
                 <colgroup>
-                  {isEditable && (
+                  {showSelection && (
                     <col style={{ width: isMobileViewport ? 40 : 52 }} />
                   )}
                   <col />
@@ -3235,7 +3283,7 @@ export function DatabaseTableView({
               )}
               <Table.Thead>
                 <Table.Tr>
-                  {isEditable && (
+                  {showSelection && (
                     <Table.Th
                       w={isMobileViewport ? 40 : 52}
                       className={classes.selectColumn}
@@ -3259,17 +3307,28 @@ export function DatabaseTableView({
                     </Table.Th>
                   )}
                   <Table.Th className={classes.titleColumn}>
-                    {t("Title")}
+                    <Group gap={4} wrap="nowrap" justify="space-between">
+                      {t("Title")}
+                      {isMobileViewport && grid.wide && !sparseTable && (
+                        <IconArrowsHorizontal
+                          size={17}
+                          role="img"
+                          aria-label={t(
+                            "Scroll horizontally to see all columns",
+                          )}
+                        />
+                      )}
+                    </Group>
                   </Table.Th>
                   {displayedProperties.map((property, propertyIndex) => (
                     <Table.Th
                       key={property.id}
-                      miw={viewState.columnWidths?.[property.id] ?? 220}
-                      w={viewState.columnWidths?.[property.id] ?? 220}
+                      miw={columnWidth(property.id)}
+                      w={columnWidth(property.id)}
                       className={classes.propertyHeader}
                       style={
                         {
-                          "--database-property-width": `${viewState.columnWidths?.[property.id] ?? 220}px`,
+                          "--database-property-width": `${columnWidth(property.id)}px`,
                         } as CSSProperties
                       }
                       data-database-property-id={property.id}
@@ -3596,7 +3655,8 @@ export function DatabaseTableView({
                         <Table.Tr aria-hidden>
                           <Table.Td
                             colSpan={
-                              displayedProperties.length + (isEditable ? 2 : 1)
+                              displayedProperties.length +
+                              (showSelection ? 2 : 1)
                             }
                             p={0}
                             style={{ height: gap }}
@@ -3604,7 +3664,7 @@ export function DatabaseTableView({
                         </Table.Tr>
                       )}
                       <Table.Tr data-row-id={row.pageId}>
-                        {isEditable && (
+                        {showSelection && (
                           <Table.Td className={classes.selectColumn}>
                             <Checkbox
                               aria-label={t("Select row")}
@@ -3623,6 +3683,19 @@ export function DatabaseTableView({
                         <Table.Td
                           className={classes.titleColumn}
                           tabIndex={embedded ? -1 : undefined}
+                          onClick={(event) => {
+                            if (
+                              renamingRowPageId !== row.pageId &&
+                              event.currentTarget.contains(
+                                event.target as Node,
+                              ) &&
+                              !(event.target as Element).closest(
+                                "a, button, input",
+                              )
+                            ) {
+                              event.currentTarget.querySelector("a")?.click();
+                            }
+                          }}
                           onKeyDown={(event) => {
                             if (
                               event.target === event.currentTarget &&
@@ -3665,6 +3738,8 @@ export function DatabaseTableView({
                               ) : (
                                 <Text
                                   component={Link}
+                                  className={classes.rowTitle}
+                                  title={getRowTitle(row, t("untitled"))}
                                   to={`/s/${spaceSlug}/p/${row.page?.slugId ?? row.pageId}`}
                                   onClick={(event) => {
                                     if (
@@ -3692,6 +3767,7 @@ export function DatabaseTableView({
                             >
                               <Menu.Target>
                                 <AccessibleActionIcon
+                                  size={isMobileViewport ? 44 : 32}
                                   variant="subtle"
                                   label={t("Row actions")}
                                   tooltip={false}
@@ -3701,6 +3777,14 @@ export function DatabaseTableView({
                               </Menu.Target>
 
                               <Menu.Dropdown>
+                                {rowIsEditable && !selectionMode && (
+                                  <Menu.Item
+                                    leftSection={<IconCheckbox size={16} />}
+                                    onClick={() => enterSelection(row.pageId)}
+                                  >
+                                    {t("Select row")}
+                                  </Menu.Item>
+                                )}
                                 {rowIsEditable && (
                                   <Menu.Item
                                     leftSection={<IconPencil size={14} />}
@@ -3757,8 +3841,8 @@ export function DatabaseTableView({
                           return (
                             <Table.Td
                               key={property.id}
-                              miw={viewState.columnWidths?.[property.id] ?? 220}
-                              w={viewState.columnWidths?.[property.id] ?? 220}
+                              miw={columnWidth(property.id)}
+                              w={columnWidth(property.id)}
                               data-database-cell-key={key}
                               aria-describedby={
                                 cellConflicts[key]
@@ -3930,7 +4014,7 @@ export function DatabaseTableView({
                   <Table.Tr aria-hidden>
                     <Table.Td
                       colSpan={
-                        displayedProperties.length + (isEditable ? 2 : 1)
+                        displayedProperties.length + (showSelection ? 2 : 1)
                       }
                       p={0}
                       style={{ height: grid.bottom }}
@@ -3978,6 +4062,11 @@ export function DatabaseTableView({
             </Text>
           ))}
         </Group>
+      )}
+      {summaryQuery.data && isMobileViewport && (
+        <Text c="dimmed" size="xs" ta="center" mt="xs">
+          {t("Rows")}: {summaryQuery.data.count}
+        </Text>
       )}
       {!viewState.kanban && (moreRows || expanded > 0) && (
         <Group ref={loadMarker} justify="center" mt="xs" gap="xs">

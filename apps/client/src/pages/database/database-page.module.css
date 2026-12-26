@@ -40,10 +40,11 @@
 }
 
 @media (max-width: 48em) {
-  .titleEditorContainer,
-  .readingTimeContainer,
-  .databaseDescriptionEditorContainer {
-    padding-inline: 16px;
+  .databasePage,
+  .databasePage .titleEditorContainer,
+  .databasePage .readingTimeContainer,
+  .databasePage .databaseDescriptionEditorContainer {
+    padding-inline: 0;
   }
 }
 

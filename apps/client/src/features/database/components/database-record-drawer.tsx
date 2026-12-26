@@ -1,7 +1,7 @@
 import { useMediaQuery } from "@mantine/hooks";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
-  Anchor,
+  Menu,
   Button,
   Drawer,
   Group,
@@ -33,7 +33,18 @@ import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import { resolveHeadingNumberingEnabled } from "@/features/page/utils/heading-numbering";
 import { EmptyState } from "@/components/ui/empty-state";
 import HistoryModal from "@/features/page-history/components/history-modal";
-import { IconFileOff } from "@tabler/icons-react";
+import {
+  IconArrowDown,
+  IconArrowLeft,
+  IconArrowUp,
+  IconDots,
+  IconExternalLink,
+  IconFileOff,
+  IconHistory,
+  IconListDetails,
+  IconSearch,
+} from "@tabler/icons-react";
+import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
 import { useQuery } from "@tanstack/react-query";
 import type { RecordDrawerProps, RecordScope } from "./database-record-context";
 import { getDatabaseRows } from "../services/database-service";
@@ -82,6 +93,7 @@ function ScopedRecordDrawer({
   isEditable,
   onNavigate,
   onClose,
+  embedded,
   propertiesOpened,
   onToggleProperties,
 }: RecordDrawerProps & {
@@ -90,6 +102,9 @@ function ScopedRecordDrawer({
 }) {
   const { t } = useTranslation();
   const mobile = useMediaQuery("(max-width: 767px)");
+  const backLabel = t(
+    embedded ? "dbBoard.backToPage" : "dbBoard.backToDatabase",
+  );
   const { data: drawerPage } = usePageQuery({ pageId: pageId ?? undefined });
   const content = useRef<HTMLDivElement>(null);
   const editor = useAtomValue(pageEditorAtom);
@@ -117,10 +132,10 @@ function ScopedRecordDrawer({
         },
         header: {
           position: "absolute",
-          right: 8,
-          top: 6,
+          ...(mobile ? { left: 8 } : { right: 8 }),
+          top: "max(4px, env(safe-area-inset-top))",
           padding: 0,
-          minHeight: 32,
+          minHeight: 44,
           zIndex: 2,
         },
         title: {
@@ -131,7 +146,7 @@ function ScopedRecordDrawer({
           clipPath: "inset(50%)",
         },
         body: {
-          paddingTop: 8,
+          paddingTop: "max(4px, env(safe-area-inset-top))",
           paddingInline: mobile ? 12 : 20,
           paddingBottom: "max(16px,env(safe-area-inset-bottom))",
         },
@@ -146,7 +161,30 @@ function ScopedRecordDrawer({
           {drawerPage?.title || t("dbBoard.record")}
         </Text>
       }
-      closeButtonProps={{ "aria-label": t("Close") }}
+      closeButtonProps={{
+        "aria-label": mobile ? backLabel : t("Close"),
+        size: 44,
+        autoFocus: true,
+        onKeyDown: (event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            onClose();
+          }
+        },
+        ...(mobile && {
+          w: "auto",
+          maw: "min(12rem, calc(100vw - 206px))",
+          px: 4,
+          icon: (
+            <Group gap={4} wrap="nowrap" maw="100%">
+              <IconArrowLeft size={19} style={{ flexShrink: 0 }} />
+              <Text size="sm" fw={500} truncate>
+                {backLabel}
+              </Text>
+            </Group>
+          ),
+        }),
+      }}
       closeOnEscape={false}
       closeOnClickOutside={false}
     >
@@ -195,6 +233,7 @@ function ScopedRecordDrawer({
             scope={scope}
             spaceSlug={spaceSlug}
             isEditable={isEditable}
+            mobile={!!mobile}
             onNavigate={onNavigate}
             propertiesOpened={propertiesOpened}
             onToggleProperties={onToggleProperties}
@@ -211,6 +250,7 @@ function Record({
   spaceSlug,
   isEditable,
   onNavigate,
+  mobile,
   propertiesOpened,
   onToggleProperties,
 }: {
@@ -218,6 +258,7 @@ function Record({
   scope: RecordScope;
   spaceSlug: string;
   isEditable: boolean;
+  mobile: boolean;
   onNavigate: (id: string, direction: -1 | 1) => void;
   propertiesOpened: boolean;
   onToggleProperties: () => void;
@@ -276,6 +317,7 @@ function Record({
     context.isError || context.data?.database.id !== scope.databaseId;
   const recovered = useRef(false);
   const actions = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (retrying || !recovered.current || missingPage || missingContext) return;
     recovered.current = false;
@@ -283,7 +325,7 @@ function Record({
   }, [retrying, missingPage, missingContext]);
 
   if (!retrying && (pageQuery.isPending || context.isPending))
-    return <Loader aria-label={t("Loading...")} />;
+    return <Loader mt={52} aria-label={t("Loading...")} />;
   if (missingPage || missingContext || retrying) {
     const denied = [pageQuery.error, context.error].some((error) =>
       [403, 401].includes(
@@ -330,62 +372,125 @@ function Record({
   }
   const canWrite = isEditable && page.access?.capabilities?.canWrite === true;
   return (
-    <Stack gap="xs">
-      <Group ref={actions} tabIndex={-1} gap={4} pr={38}>
-        <Group gap={4}>
-          <Button
-            size="compact-sm"
-            variant="default"
-            disabled={!adjacent?.[0]}
-            onClick={() => onNavigate(adjacent![0]!, -1)}
-          >
-            {t("dbBoard.previous")}
-          </Button>
-          <Button
-            size="compact-sm"
-            variant="default"
-            disabled={!adjacent?.[1]}
-            onClick={() => onNavigate(adjacent![1]!, 1)}
-          >
-            {t("Next")}
-          </Button>
-        </Group>
-        <Anchor component={Link} to={`/s/${spaceSlug}/p/${page.slugId}`}>
-          {t("dbBoard.openPage")}
-        </Anchor>
-        <Button
-          size="compact-sm"
+    <Stack gap={6}>
+      <Group
+        ref={actions}
+        data-record-toolbar=""
+        tabIndex={-1}
+        wrap="nowrap"
+        justify={mobile ? "flex-end" : "flex-start"}
+        gap={0}
+        pos="relative"
+        pr={mobile ? 0 : 44}
+        h={44}
+      >
+        <AccessibleActionIcon
+          size={44}
           variant="subtle"
-          onClick={() => setHistory(true)}
+          color="gray"
+          label={t("dbBoard.previous")}
+          disabled={!adjacent?.[0]}
+          onClick={() => onNavigate(adjacent![0]!, -1)}
         >
-          {t("Page history")}
-        </Button>
-        <Button
+          <IconArrowUp size={20} />
+        </AccessibleActionIcon>
+        <AccessibleActionIcon
+          size={44}
           variant="subtle"
-          size="compact-sm"
-          disabled={!editor}
-          onClick={() =>
-            document.dispatchEvent(
-              new CustomEvent("openFindDialogFromEditor", {
-                detail: { editor },
-              }),
-            )
-          }
+          color="gray"
+          label={t("Next")}
+          disabled={!adjacent?.[1]}
+          onClick={() => onNavigate(adjacent![1]!, 1)}
         >
-          {t("Find")}
-        </Button>
-        {canWrite && <PageStateSegmentedControl pageId={page.id} size="xs" />}
+          <IconArrowDown size={20} />
+        </AccessibleActionIcon>
+        {unsynced > 0 && connection !== "disconnected" && (
+          <Loader
+            size={12}
+            pos="absolute"
+            bottom={-3}
+            right={mobile ? 45 : 50}
+            role="status"
+            aria-label={t("Saving...")}
+          />
+        )}
+        {canWrite && <PageStateSegmentedControl pageId={page.id} toggle />}
+        <Menu
+          position="bottom-end"
+          width={225}
+          shadow="md"
+          withinPortal
+          returnFocus={false}
+        >
+          <Menu.Target>
+            <AccessibleActionIcon
+              size={44}
+              ref={menuTrigger}
+              ml={mobile ? 0 : "auto"}
+              variant="subtle"
+              color="gray"
+              tooltip={false}
+              label={t("Open menu")}
+            >
+              <IconDots size={20} />
+            </AccessibleActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                menuTrigger.current?.focus({ preventScroll: true });
+              }
+            }}
+          >
+            <Menu.Item
+              component={Link}
+              to={`/s/${spaceSlug}/p/${page.slugId}`}
+              leftSection={<IconExternalLink size={18} />}
+            >
+              {t("dbBoard.openPage")}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<IconSearch size={18} />}
+              disabled={!editor}
+              onClick={() =>
+                document.dispatchEvent(
+                  new CustomEvent("openFindDialogFromEditor", {
+                    detail: { editor },
+                  }),
+                )
+              }
+            >
+              {t("Find")}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<IconHistory size={18} />}
+              onClick={() => setHistory(true)}
+            >
+              {t("Page history")}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<IconListDetails size={18} />}
+              onClick={() => {
+                onToggleProperties();
+                menuTrigger.current?.focus({ preventScroll: true });
+              }}
+              aria-expanded={propertiesOpened}
+              aria-controls={`record-properties-${page.id}`}
+            >
+              {t(
+                propertiesOpened
+                  ? "dbBoard.hideProperties"
+                  : "dbBoard.showProperties",
+              )}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
       </Group>
-      {connection === "disconnected" ? (
+      {connection === "disconnected" && (
         <Text role="status" c="orange" size="sm">
           {t("Real-time editor connection lost. Retrying...")}
         </Text>
-      ) : (
-        unsynced > 0 && (
-          <Text role="status" c="dimmed" size="sm">
-            {t("Saving...")}
-          </Text>
-        )
       )}
       {neighbors.isError && (
         <Button variant="subtle" onClick={() => void neighbors.refetch()}>
@@ -400,21 +505,6 @@ function Record({
         editable={canWrite}
         syncUrl={false}
       />
-      <Button
-        size="compact-sm"
-        variant="subtle"
-        color="gray"
-        style={{ alignSelf: "flex-start" }}
-        onClick={onToggleProperties}
-        aria-expanded={propertiesOpened}
-        aria-controls={`record-properties-${page.id}`}
-      >
-        {t(
-          propertiesOpened
-            ? "dbBoard.hideProperties"
-            : "dbBoard.showProperties",
-        )}
-      </Button>
       <div hidden={!propertiesOpened} id={`record-properties-${page.id}`}>
         <DocumentFieldsPanel page={page} readOnly={!canWrite} compact />
       </div>

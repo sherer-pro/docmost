@@ -18,6 +18,10 @@
   @media (max-width: 48em) {
     padding-left: 1rem;
     padding-right: 1rem;
+
+    > .node-databaseEmbed {
+      margin-inline: -1rem;
+    }
   }
 
   @media print {

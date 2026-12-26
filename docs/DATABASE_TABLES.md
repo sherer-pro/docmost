@@ -128,6 +128,18 @@ one group at a time. Swipe changes the active group, and the card menu changes
 the status. Desktop boards scroll with the page until explicitly expanded.
 Only the expanded layout scrolls each column independently.
 
+A board creates a card from its destination column. A nonempty column sends
+`initialGroup: { propertyId, value }` with `POST /api/databases/:databaseId/rows`.
+The server checks the database, workspace, single-select type and choice before
+creating the page, row and initial cell in one transaction. The empty column
+omits the field. A failed request leaves the draft in its original column.
+
+The record toolbar keeps adjacent navigation and a single Edit or Done action
+beside the menu. The menu contains page navigation, search, history and property
+visibility. On phones the row menu starts selection. Clearing the last check
+restores the title width and hides the selection column. Inline edits display
+both the property and record names.
+
 Migration `20261225T220000-database-key-properties.ts` adds nullable
 `databases.key_property_ids`. The existing database PATCH accepts ordered
 `keyPropertyIds` and an optional `expectedKeyPropertyIds` for optimistic
@@ -224,7 +236,9 @@ limited to the displayed portion, including rows currently outside the viewport.
 
 Number editors use an unformatted decimal input before contract validation to
 preserve both decimal separators, including a single composition or paste event.
-On phones, clipped and complex fields use a bottom sheet. Only Done commits
+On phones, simple values scroll into view and edit in place. Long values,
+complex fields and editors that cannot fit the available width use a bottom
+sheet. Only Done commits
 the draft. Clear edits the draft and Cancel discards it. Failed writes keep the
 editor open. A revision conflict requires reviewing the latest value before
 applying the draft.

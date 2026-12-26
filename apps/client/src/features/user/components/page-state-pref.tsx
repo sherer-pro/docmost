@@ -1,5 +1,5 @@
 import { MantineSize, SegmentedControl, VisuallyHidden } from "@mantine/core";
-import { IconBook, IconPencil } from "@tabler/icons-react";
+import { IconBook, IconCheck, IconPencil } from "@tabler/icons-react";
 import { useAtom } from "jotai";
 import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { updateUser } from "@/features/user/services/user-service.ts";
@@ -12,6 +12,7 @@ import {
   normalizePageEditModeByPageId,
   resolvePageEditMode,
 } from "@/features/user/utils/page-edit-mode.ts";
+import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
 import classes from "./page-state-pref.module.css";
 
 interface PageStateSegmentedControlProps {
@@ -19,6 +20,7 @@ interface PageStateSegmentedControlProps {
   pageId?: string | null;
   disabled?: boolean;
   compact?: boolean;
+  toggle?: boolean;
 }
 
 export function PageStateSegmentedControl({
@@ -26,6 +28,7 @@ export function PageStateSegmentedControl({
   pageId,
   disabled = false,
   compact = false,
+  toggle = false,
 }: PageStateSegmentedControlProps) {
   const { t } = useTranslation();
   const [user, setUser] = useAtom(userAtom);
@@ -112,6 +115,26 @@ export function PageStateSegmentedControl({
   useEffect(() => {
     setValue(pageEditMode);
   }, [pageEditMode]);
+
+  if (toggle) {
+    const editing = value === PageEditMode.Edit;
+    return (
+      <AccessibleActionIcon
+        data-testid="page-mode-toggle"
+        size={44}
+        label={t(editing ? "Done" : "Edit")}
+        variant={editing ? "light" : "subtle"}
+        color={editing ? undefined : "gray"}
+        aria-busy={isSaving}
+        disabled={disabled || !pageId || isSaving}
+        onClick={() =>
+          void handleChange(editing ? PageEditMode.Read : PageEditMode.Edit)
+        }
+      >
+        {editing ? <IconCheck size={21} /> : <IconPencil size={20} />}
+      </AccessibleActionIcon>
+    );
+  }
 
   return (
     <SegmentedControl

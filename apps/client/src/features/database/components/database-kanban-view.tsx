@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import {
   Badge,
   Button,
@@ -13,6 +14,7 @@ import {
   Select,
   Stack,
   Text,
+  TextInput,
 } from "@mantine/core";
 import {
   IconArrowDown,
@@ -21,7 +23,7 @@ import {
   IconLayoutKanban,
   IconMaximize,
   IconMinimize,
-  IconAdjustments,
+  IconPlus,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +32,7 @@ import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   useDatabaseRowsQuery,
+  useCreateDatabaseRowMutation,
   useBatchUpdateDatabaseCellsMutation,
 } from "../queries/database-table-query";
 import type { IDatabaseProperty, IDatabaseView } from "../types/database.types";
@@ -43,23 +46,36 @@ import { DatabaseCellRenderer } from "./database-cell-renderer";
 import api from "@/lib/api-client";
 import classes from "./database-kanban-view.module.css";
 
-type Props = {
-  databaseId: string;
-  spaceId: string;
-  isEditable: boolean;
-  view?: IDatabaseView;
+type SettingsProps = {
   state: DatabaseViewState;
   properties: IDatabaseProperty[];
   summary?: DatabaseSummary;
   onChange: (state: DatabaseViewState) => void;
+};
+
+type Props = SettingsProps & {
+  databaseId: string;
+  spaceId: string;
+  isEditable: boolean;
+  view?: IDatabaseView;
   onOpen: (row: IDatabaseRowWithCells, groupKey: string, index: number) => void;
+  onCreated: () => void;
+  selectionMode: boolean;
+  onEnterSelection: (pageId: string) => void;
   selection: Record<string, boolean>;
   onSelect: (pageId: string, selected: boolean) => void;
 };
 
-export function DatabaseKanbanView(props: Props) {
+type BoardColumn = {
+  key: string;
+  label: string;
+  value: string | null;
+};
+
+type CardDraft = { title: string; saving?: boolean; failed?: boolean };
+
+function useKanbanLayout(props: SettingsProps) {
   const { t } = useTranslation();
-  const [dragged, setDragged] = useState<IDatabaseRowWithCells | null>(null);
   const property = props.properties.find(
     (p) => p.id === props.state.groupBy && p.type === "select",
   );
@@ -69,7 +85,7 @@ export function DatabaseKanbanView(props: Props) {
     cardProperties: [],
   };
   const options = property ? getDatabaseSelectSettings(property).options : [];
-  const columns = [
+  const columns: BoardColumn[] = [
     { key: "null", value: null, label: t("dbBoard.emptyColumn") },
     ...options.map((o) => ({
       key: JSON.stringify(o.value),
@@ -103,9 +119,76 @@ export function DatabaseKanbanView(props: Props) {
       version: 3,
       kanban: { ...layout, ...next },
     });
-  const mobile = useMediaQuery("(max-width: 767px)");
+  return { property, layout, options, columns, updateLayout };
+}
+
+export function DatabaseKanbanSettings(props: SettingsProps) {
+  const { t } = useTranslation();
+  const { property, layout, columns, updateLayout } = useKanbanLayout(props);
+  return (
+    <Stack gap="sm" className={classes.controls}>
+      <Select
+        label={t("dbTable.groupBy")}
+        value={property?.id ?? null}
+        allowDeselect={false}
+        data={props.properties
+          .filter((p) => p.type === "select")
+          .map((p) => ({ value: p.id, label: p.name }))}
+        onChange={(id) =>
+          props.onChange({
+            ...props.state,
+            version: 3,
+            groupBy: id,
+            kanban: {
+              ...layout,
+              columnOrder: [],
+              hiddenColumns: [],
+              cardProperties: layout.cardProperties.filter((key) => key !== id),
+            },
+          })
+        }
+      />
+      <MultiSelect
+        label={t("dbBoard.cardFields")}
+        value={layout.cardProperties}
+        data={props.properties
+          .filter((p) => p.id !== property?.id)
+          .map((p) => ({ value: p.id, label: p.name }))}
+        onChange={(cardProperties) => updateLayout({ cardProperties })}
+      />
+      <MultiSelect
+        label={t("dbBoard.hiddenColumns")}
+        value={layout.hiddenColumns}
+        data={columns.map((c) => ({ value: c.key, label: c.label }))}
+        onChange={(hiddenColumns) => updateLayout({ hiddenColumns })}
+      />
+      {props.state.sorts.length > 0 && (
+        <Text size="sm" c="dimmed">
+          {t("dbBoard.sorted")}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+export function DatabaseKanbanView(props: Props) {
+  const { t } = useTranslation();
+  const { property, layout, options, columns, updateLayout } =
+    useKanbanLayout(props);
+  const [dragged, setDragged] = useState<IDatabaseRowWithCells | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, CardDraft | undefined>>(
+    {},
+  );
+  const setDraft = (key: string, draft?: CardDraft) =>
+    setDrafts((current) => ({ ...current, [key]: draft }));
+  const canCreate = (column: BoardColumn) =>
+    props.isEditable &&
+    !props.selectionMode &&
+    (column.value === null || options.some((o) => o.value === column.value));
+  const mobile = useMediaQuery("(max-width: 767px)", undefined, {
+    getInitialValueInEffect: false,
+  });
   const [expanded, setExpanded] = useState(false);
-  const [settings, setSettings] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -152,22 +235,11 @@ export function DatabaseKanbanView(props: Props) {
       className={classes.board}
       data-expanded={full}
       data-mobile={!!mobile}
-      data-settings={settings}
       gap="xs"
       id={boardId}
     >
-      <Group gap="xs" justify="space-between" wrap="nowrap">
-        <Button
-          size="compact-sm"
-          variant="subtle"
-          color="gray"
-          leftSection={<IconAdjustments size={16} />}
-          aria-expanded={settings}
-          onClick={() => setSettings((value) => !value)}
-        >
-          {t("dbBoard.boardSettings")}
-        </Button>
-        {!mobile && (
+      {!mobile && (
+        <Group justify="flex-end">
           <Button
             ref={expandButton}
             variant="default"
@@ -184,46 +256,6 @@ export function DatabaseKanbanView(props: Props) {
           >
             {t(full ? "dbBoard.collapseBoard" : "dbBoard.expandBoard")}
           </Button>
-        )}
-      </Group>
-      {(settings || !property) && (
-        <Group align="flex-start" className={classes.controls}>
-          <Select
-            w={220}
-            label={t("dbTable.groupBy")}
-            value={property?.id ?? null}
-            data={props.properties
-              .filter((p) => p.type === "select")
-              .map((p) => ({ value: p.id, label: p.name }))}
-            onChange={(id) =>
-              props.onChange({
-                ...props.state,
-                version: 3,
-                groupBy: id,
-                kanban: { ...layout, columnOrder: [], hiddenColumns: [] },
-              })
-            }
-          />
-          <MultiSelect
-            w={240}
-            label={t("dbBoard.cardFields")}
-            value={layout.cardProperties}
-            data={props.properties
-              .filter((p) => p.id !== property?.id)
-              .map((p) => ({ value: p.id, label: p.name }))}
-            onChange={(cardProperties) => updateLayout({ cardProperties })}
-          />
-          <MultiSelect
-            label={t("dbBoard.hiddenColumns")}
-            value={layout.hiddenColumns}
-            data={columns.map((c) => ({ value: c.key, label: c.label }))}
-            onChange={(hiddenColumns) => updateLayout({ hiddenColumns })}
-          />
-          {props.state.sorts.length > 0 && (
-            <Text size="sm" c="dimmed">
-              {t("dbBoard.sorted")}
-            </Text>
-          )}
         </Group>
       )}
       {mobile && property && active && (
@@ -288,6 +320,9 @@ export function DatabaseKanbanView(props: Props) {
               const point = event.touches[0];
               touch.current =
                 mobile &&
+                !(event.target as Element).closest(
+                  "input, textarea, [data-card-form]",
+                ) &&
                 event.touches.length === 1 &&
                 point.clientX > 18 &&
                 point.clientX < innerWidth - 18
@@ -333,19 +368,44 @@ export function DatabaseKanbanView(props: Props) {
                 >
                   <Group
                     justify="space-between"
+                    gap="xs"
+                    wrap="nowrap"
                     className={classes.columnTitle}
                   >
-                    <Group gap="xs">
-                      <Text fw={600}>{column.label}</Text>
-                      <Badge variant="light">
-                        {props.summary?.groups.find((g) => g.key === column.key)
-                          ?.count ?? 0}
-                      </Badge>
-                    </Group>
+                    {!mobile && (
+                      <Group gap="xs" flex={1} miw={0}>
+                        <Text fw={600}>{column.label}</Text>
+                        <Badge variant="light">{count(column.key)}</Badge>
+                      </Group>
+                    )}
+                    {canCreate(column) &&
+                      !drafts[column.key] &&
+                      (mobile ? (
+                        <Button
+                          data-card-create
+                          variant="light"
+                          flex={1}
+                          mih={44}
+                          leftSection={<IconPlus size={18} />}
+                          onClick={() => setDraft(column.key, { title: "" })}
+                        >
+                          {t("dbBoard.addCard")}
+                        </Button>
+                      ) : (
+                        <AccessibleActionIcon
+                          data-card-create
+                          label={t("dbBoard.addCard")}
+                          variant="subtle"
+                          onClick={() => setDraft(column.key, { title: "" })}
+                        >
+                          <IconPlus size={18} />
+                        </AccessibleActionIcon>
+                      ))}
                     <Menu>
                       <Menu.Target>
                         <AccessibleActionIcon
                           label={t("dbBoard.columnActions")}
+                          minTargetSize={mobile ? 44 : 32}
                           variant="subtle"
                         >
                           <IconDotsVertical size={16} />
@@ -397,6 +457,17 @@ export function DatabaseKanbanView(props: Props) {
                       </Menu.Dropdown>
                     </Menu>
                   </Group>
+                  {canCreate(column) && drafts[column.key] && (
+                    <CardForm
+                      databaseId={props.databaseId}
+                      column={column}
+                      groupPropertyId={property.id}
+                      draft={drafts[column.key]}
+                      setDraft={(draft) => setDraft(column.key, draft)}
+                      onCreated={props.onCreated}
+                      filtered={Boolean(props.state.filter?.conditions.length)}
+                    />
+                  )}
                   <KanbanColumn
                     {...props}
                     column={column}
@@ -418,12 +489,110 @@ export function DatabaseKanbanView(props: Props) {
   return full ? <Portal>{board}</Portal> : board;
 }
 
+function CardForm({
+  databaseId,
+  groupPropertyId,
+  column,
+  draft,
+  setDraft,
+  onCreated,
+  filtered,
+}: {
+  databaseId: string;
+  groupPropertyId: string;
+  column: BoardColumn;
+  draft: CardDraft;
+  setDraft: (draft?: CardDraft) => void;
+  onCreated: () => void;
+  filtered: boolean;
+}) {
+  const { t } = useTranslation();
+  const create = useCreateDatabaseRowMutation(databaseId);
+  const title = draft.title.trim();
+  return (
+    <form
+      data-card-form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!title || draft.saving || create.isPending) return;
+        setDraft({ title, saving: true });
+        try {
+          await create.mutateAsync({
+            title,
+            ...(column.value !== null && {
+              initialGroup: {
+                propertyId: groupPropertyId,
+                value: column.value,
+              },
+            }),
+          });
+        } catch {
+          setDraft({ title, failed: true });
+          return;
+        }
+        setDraft();
+        onCreated();
+        notifications.show({
+          title: t("dbBoard.created"),
+          message: filtered ? t("dbTable.createdFiltered") : title,
+        });
+      }}
+    >
+      <Stack gap="xs">
+        <TextInput
+          data-card-title
+          aria-label={t("dbBoard.cardTitle")}
+          placeholder={t("dbBoard.cardTitle")}
+          size="md"
+          autoFocus
+          required
+          maxLength={255}
+          value={draft.title}
+          readOnly={draft.saving}
+          onChange={(event) => setDraft({ title: event.currentTarget.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!draft.saving) setDraft();
+            }
+          }}
+        />
+        {draft.failed && (
+          <Text role="alert" c="red" size="sm">
+            {t("dbBoard.createFailed")}
+          </Text>
+        )}
+        <Group gap="xs">
+          <Button
+            data-card-submit
+            type="submit"
+            loading={draft.saving}
+            disabled={!title}
+          >
+            {t("Create")}
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            disabled={draft.saving}
+            onClick={() => setDraft()}
+          >
+            {t("Cancel")}
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
 function KanbanColumn(
   props: Props & {
     mobile: boolean;
     onMoved: (key: string) => void;
-    column: { key: string; label: string; value: string | null };
-    columns: Array<{ key: string; label: string; value: string | null }>;
+    column: BoardColumn;
+    columns: BoardColumn[];
     groupProperty: IDatabaseProperty;
     cardProperties: string[];
     dragged: IDatabaseRowWithCells | null;
@@ -526,7 +695,7 @@ function KanbanColumn(
             className={classes.card}
             data-card-id={row.pageId}
             withBorder
-            p="sm"
+            p={props.mobile ? undefined : "sm"}
             radius="md"
             draggable={
               !props.mobile &&
@@ -547,15 +716,17 @@ function KanbanColumn(
             }}
           >
             <Group wrap="nowrap" align="center" gap="sm">
-              {props.isEditable && row.canWrite !== false && (
-                <Checkbox
-                  aria-label={t("Select row")}
-                  checked={Boolean(props.selection[row.pageId])}
-                  onChange={(event) =>
-                    props.onSelect(row.pageId, event.currentTarget.checked)
-                  }
-                />
-              )}
+              {props.isEditable &&
+                row.canWrite !== false &&
+                (!props.mobile || props.selectionMode) && (
+                  <Checkbox
+                    aria-label={t("Select row")}
+                    checked={Boolean(props.selection[row.pageId])}
+                    onChange={(event) =>
+                      props.onSelect(row.pageId, event.currentTarget.checked)
+                    }
+                  />
+                )}
               <Button
                 variant="subtle"
                 color="gray"
@@ -567,7 +738,7 @@ function KanbanColumn(
                   },
                   root: {
                     height: "auto",
-                    minHeight: 36,
+                    minHeight: props.mobile ? 44 : 36,
                     flex: 1,
                     minWidth: 0,
                     paddingInline: 0,
@@ -575,7 +746,18 @@ function KanbanColumn(
                   },
                   inner: { justifyContent: "flex-start" },
                 }}
-                onClick={() => props.onOpen(row, props.column.key, index)}
+                onClick={() => {
+                  if (
+                    props.mobile &&
+                    props.selectionMode &&
+                    props.isEditable &&
+                    row.canWrite !== false
+                  ) {
+                    props.onSelect(row.pageId, !props.selection[row.pageId]);
+                  } else {
+                    props.onOpen(row, props.column.key, index);
+                  }
+                }}
               >
                 {getRowTitle(row, t("untitled"))}
               </Button>
@@ -610,6 +792,7 @@ function KanbanColumn(
                   <Menu.Target>
                     <AccessibleActionIcon
                       label={t("dbBoard.moveTo")}
+                      minTargetSize={44}
                       className={classes.move}
                       variant="subtle"
                       color="gray"
@@ -619,6 +802,13 @@ function KanbanColumn(
                     </AccessibleActionIcon>
                   </Menu.Target>
                   <Menu.Dropdown>
+                    {!props.selectionMode && (
+                      <Menu.Item
+                        onClick={() => props.onEnterSelection(row.pageId)}
+                      >
+                        {t("Select row")}
+                      </Menu.Item>
+                    )}
                     <Menu.Label>{t("dbBoard.moveTo")}</Menu.Label>
                     {props.columns
                       .filter((c) => c.key !== props.column.key)

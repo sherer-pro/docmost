@@ -292,11 +292,19 @@ describe("DatabaseRecordDrawer properties and search reveal", () => {
   const button = (text: string) => {
     const item = [
       ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((element) => element.textContent?.trim() === text);
+    ].find(
+      (element) =>
+        (element.getAttribute("aria-label") ?? element.textContent?.trim()) ===
+        text,
+    );
     if (!item) throw new Error(`Missing button: ${text}`);
     return item;
   };
-  const click = async (text: string) => act(async () => button(text).click());
+  const click = async (text: string) => {
+    if (text === "dbBoard.hideProperties" || text === "dbBoard.showProperties")
+      await act(async () => button("Open menu").click());
+    await act(async () => button(text).click());
+  };
   const waitEnabled = async (text: string) => {
     for (let attempt = 0; attempt < 20 && button(text).disabled; attempt++) {
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -388,7 +396,7 @@ describe("DatabaseRecordDrawer properties and search reveal", () => {
   it("reveals the current property after opening and repeats the same search target without moving focus", async () => {
     await render();
     await click("dbBoard.hideProperties");
-    const source = button("dbBoard.showProperties");
+    const source = button("Open menu");
     source.focus();
     const path = `/?find=stale%20snippet&findProperty=${propertyId}`;
     await act(async () => controls.navigate(path));

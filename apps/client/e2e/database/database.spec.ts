@@ -75,8 +75,7 @@ test("Kanban retains loaded cards and retries only the failed cursor", async ({
   const cursors: (string | null)[] = [];
   await page.route("**/api/databases/*/rows?*", (route) => {
     const params = new URL(route.request().url()).searchParams;
-    if (params.get("groupKey") !== JSON.stringify("a"))
-      return route.continue();
+    if (params.get("groupKey") !== JSON.stringify("a")) return route.continue();
     cursors.push(params.get("cursor"));
     if (cursors.length === 2) return route.fulfill({ status: 503, json: {} });
     return route.continue();
@@ -99,7 +98,7 @@ test("Kanban retains loaded cards and retries only the failed cursor", async ({
 });
 
 for (const theme of ["light", "dark"])
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 360, 390, 430, 768, 1366, 1440]) {
     test(`responsive database ${theme} ${width}`, async ({
       page,
     }, testInfo) => {
@@ -115,6 +114,7 @@ for (const theme of ["light", "dark"])
       ).toBe(true);
       await page.getByRole("button", { name: /^View settings/ }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
+      await page.locator('[data-view-section="sort"]').click();
       await page.getByRole("button", { name: "Add sort", exact: true }).click();
       await expect(
         page.getByRole("textbox", { name: "Sort property 1" }),
@@ -236,6 +236,54 @@ test("decimal paste validates input and ranges before writing", async ({
     .toEqual([3.25, 0]);
 });
 
+test("mobile titles keep the cell width and selection remains available", async ({
+  page,
+  request,
+}, info) => {
+  await request.post("/api/fixture/reset", {
+    data: {
+      titles: [
+        "Договор",
+        "Подготовить договор с новым поставщиком до следующей пятницы",
+      ],
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(fixtureUrl + "?embedded=1");
+  const first = page.locator(`[data-row-id="${rowId(0)}"]`).first();
+  const title = first.getByRole("link", { name: "Договор" });
+  const select = first.getByRole("checkbox", {
+    name: "Select row",
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  await expect(select).toHaveCount(0);
+  expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(90);
+  expect((await title.boundingBox())!.height).toBeLessThan(30);
+  expect(
+    (await page
+      .locator(`[data-row-id="${rowId(1)}"]`)
+      .first()
+      .boundingBox())!.height,
+  ).toBeLessThan(90);
+  await page.screenshot({ path: info.outputPath("mobile-titles.png") });
+  await first.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Select row" }).click();
+  await expect(select).toBeChecked();
+  await select.click();
+  await expect(select).toHaveCount(0);
+  const cell = first.locator(
+    `[data-database-cell-key="${rowId(0)}:${notesId}"]`,
+  );
+  await cell.locator(":scope > div").click();
+  await expect(cell.getByText("Notes: Договор", { exact: true })).toBeVisible();
+  await expect(cell.getByRole("textbox")).toBeFocused();
+  await cell.getByRole("textbox").fill("Draft");
+  await page.keyboard.press("Escape");
+  await expect(cell).toContainText("Value 0");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("mobile edits keep complex drafts until confirmation", async ({
   page,
 }, info) => {
@@ -262,6 +310,37 @@ test("mobile edits keep complex drafts until confirmation", async ({
   await expect(panel).toHaveCount(0);
   expect(await writes()).toHaveLength(1);
   expect((await state(page)).rows[0].cells[2].value.start).toBe("2026-12-24");
+});
+
+test("mobile card creation assigns the requested status in the same request", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(fixtureUrl);
+  await page.getByRole("button", { name: "Kanban", exact: true }).click();
+  await page.getByRole("tab", { name: /Beta/ }).click();
+  const board = page.getByRole("region", { name: "Kanban" });
+  await board.locator("[data-card-create]:visible").click();
+  await board.locator("[data-card-title]").fill("Новая карточка");
+  await board.locator("[data-card-submit]").click();
+  await expect(
+    board.getByText("Новая карточка", { exact: true }),
+  ).toBeVisible();
+  await expect(board.getByRole("checkbox", { name: "Select row" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("tab", { name: /Beta/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const changes = (await state(page)).requests.filter(
+    (request) =>
+      ["PATCH", "POST"].includes(request.method) &&
+      /\/(rows|cells)$/.test(request.path),
+  );
+  expect(changes).toHaveLength(1);
+  expect(changes[0].body.initialGroup).toMatchObject({ value: "b" });
+  await page.screenshot({ path: info.outputPath("board-created.png") });
 });
 
 test("mobile board swipe changes columns without moving cards", async ({
@@ -341,7 +420,9 @@ test("the first page stays virtualized before its viewport can be measured", asy
   await expect(cells.first()).toBeAttached();
   await expect(page.getByText("Rows: 1000", { exact: true })).toBeAttached();
   expect(await cells.count()).toBeLessThan(100);
-  await page.evaluate(() => { document.body.style.display = ""; });
+  await page.evaluate(() => {
+    document.body.style.display = "";
+  });
   await expect(cells.first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toBeEnabled();
 });
@@ -375,7 +456,9 @@ test("the second row page retries its failed cursor once without reloading the f
   await expect(load).toBeHidden();
   expect(cursors).toEqual(["100", "100"]);
   const viewport = page.locator("html");
-  await viewport.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   await expect(
     page.locator(`[data-database-cell-key="${rowId(150)}:${notesId}"]`),
   ).toHaveText("Value 150");
@@ -409,10 +492,15 @@ test("refreshing two loaded pages removes missing rows and follows the new sort 
   await request.post("/api/fixture/reset", {
     data: {
       rowCount: 151,
-      views: [{
-        name: "By amount",
-        config: { version: 3, sorts: [{ propertyId: amount, direction: "asc" }] },
-      }],
+      views: [
+        {
+          name: "By amount",
+          config: {
+            version: 3,
+            sorts: [{ propertyId: amount, direction: "asc" }],
+          },
+        },
+      ],
     },
   });
   await page.goto(fixtureUrl);
@@ -420,11 +508,13 @@ test("refreshing two loaded pages removes missing rows and follows the new sort 
   await page.getByRole("option", { name: "By amount", exact: true }).click();
   const load = page.getByRole("button", { name: "Load more", exact: true });
   await load.scrollIntoViewIfNeeded();
-  await expect(page.getByRole("link",{name:"Row 99",exact:true})).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Row 99", exact: true }),
+  ).toBeVisible();
   await load.click();
   await expect(load).toBeHidden();
   // Loading at the end of a document grid leaves the page near the loaded rows.
-  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.evaluate(() => window.scrollTo(0, 0));
   const cells = page.locator(`[data-database-cell-key$=":${notesId}"]`);
   await expect(cells.first()).toHaveText("Value 0");
   const peer = await request.patch(
@@ -443,14 +533,18 @@ test("refreshing two loaded pages removes missing rows and follows the new sort 
     },
   );
   expect((await peer.json()).data.failedRows).toEqual([]);
-  const cell = page.locator(`[data-database-cell-key="${rowId(1)}:${notesId}"]`);
+  const cell = page.locator(
+    `[data-database-cell-key="${rowId(1)}:${notesId}"]`,
+  );
   await cell.press("F2");
   await cell.getByRole("textbox").fill("Updated");
   await cell.getByRole("textbox").press("Tab");
   await expect(page.getByText("Rows: 150", { exact: true })).toBeVisible();
   await expect(cells.first()).toHaveText("Value 150");
   await expect(cells.nth(1)).toHaveText("Updated");
-  await expect(page.locator(`[data-database-cell-key="${rowId(0)}:${notesId}"]`)).toHaveCount(0);
+  await expect(
+    page.locator(`[data-database-cell-key="${rowId(0)}:${notesId}"]`),
+  ).toHaveCount(0);
   await expect(load).toBeHidden();
 });
 
@@ -568,11 +662,17 @@ test("a late shared view save keeps the next view's personal draft private", asy
   await page.getByRole("option", { name: "First", exact: true }).click();
   await editViewName(page, "Published first");
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/views/*", async (route) => {
-    await gate;
-    await route.continue();
-  }, { times: 1 });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/views/*",
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   const sent = page.waitForRequest("**/views/*");
   await page.getByRole("button", { name: "Save for everyone" }).click();
   expect((await sent).postDataJSON().name).toBe("Published first");
@@ -585,8 +685,13 @@ test("a late shared view save keeps the next view's personal draft private", asy
   await expect(page.getByText("Personal draft", { exact: true })).toBeVisible();
   await expectViewName(page, "Private second");
   const result = await state(page);
-  expect(result.views.map((item) => item.name)).toEqual(["Published first", "Second"]);
-  expect(result.requests.filter((item) => item.method === "PATCH")).toHaveLength(1);
+  expect(result.views.map((item) => item.name)).toEqual([
+    "Published first",
+    "Second",
+  ]);
+  expect(
+    result.requests.filter((item) => item.method === "PATCH"),
+  ).toHaveLength(1);
 });
 
 test("explicit shared save preserves the second client draft on conflict", async ({

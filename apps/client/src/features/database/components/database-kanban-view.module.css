@@ -43,10 +43,6 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-.board[data-expanded="true"] .controls {
-  max-height: 32dvh;
-  overflow-y: auto;
-}
 .board[data-mobile="true"] .canvas {
   overflow: visible;
   touch-action: pan-y pinch-zoom;
@@ -79,14 +75,17 @@
   padding: 8px 10px;
 }
 .board[data-mobile="true"] .card:has(.move) {
-  padding-inline-end: 46px;
+  padding-inline-end: 52px;
 }
 .board[data-mobile="true"] .move {
   position: absolute;
   inset-inline-end: 4px;
   top: 8px;
-  min-height: 36px;
-  min-width: 36px;
+}
+.board[data-mobile="true"] [data-card-form] button {
+  min-height: 44px;
+  min-width: 44px;
+  flex-grow: 1;
 }
 .statusTabs {
   position: sticky;
@@ -99,7 +98,7 @@
 :global(body):has(.board[data-expanded="true"]) {
   overflow: hidden;
 }
-.board[data-mobile="true"][data-settings="false"] .columnTitle {
+.board[data-mobile="true"] .columnTitle:not(:has([data-card-create])) {
   display: none;
 }
 .board[data-mobile="true"] .tabs {

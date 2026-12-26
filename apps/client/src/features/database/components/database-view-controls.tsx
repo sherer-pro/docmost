@@ -1,4 +1,5 @@
 import {
+  Accordion,
   Button,
   Drawer,
   Group,
@@ -33,6 +34,7 @@ export function DatabaseViewControls({
   properties,
   onChange,
   children,
+  boardSettings,
   nameError,
   nestedOverlayOpened = false,
   onClose,
@@ -41,6 +43,7 @@ export function DatabaseViewControls({
   properties: IDatabaseProperty[];
   onChange: (state: DatabaseViewState) => void;
   children?: ReactNode;
+  boardSettings?: ReactNode;
   nameError?: string;
   nestedOverlayOpened?: boolean;
   onClose?: () => void;
@@ -64,153 +67,194 @@ export function DatabaseViewControls({
   const content = (
     <Stack gap="md">
       {children}
-      <Text fw={600}>{t("dbTable.filters")}</Text>
-      <FilterGroupEditor
-        group={filter}
-        properties={properties}
-        depth={1}
-        canAdd={countRules(filter) < 10}
-        onChange={(next) => onChange({ ...state, filter: next })}
-      />
-      <Text fw={600}>{t("Sort")}</Text>
-      {state.sorts.map((sort, index) => (
-        <Group key={index} wrap="wrap">
-          <Select
-            aria-label={`${t("Sort property")} ${index + 1}`}
-            data={fields.filter(
-              (field) =>
-                field.value === sort.propertyId ||
-                !state.sorts.some((item) => item.propertyId === field.value),
-            )}
-            value={sort.propertyId}
-            onChange={(id) =>
-              id &&
-              onChange({
-                ...state,
-                sorts: state.sorts.map((item, position) =>
-                  position === index ? { ...item, propertyId: id } : item,
-                ),
-              })
-            }
+      <Accordion variant="separated" chevronPosition="right">
+        <ViewSection
+          id="filters"
+          label={t("dbTable.filters")}
+          summary={countRules(filter)}
+        >
+          <FilterGroupEditor
+            group={filter}
+            properties={properties}
+            depth={1}
+            canAdd={countRules(filter) < 10}
+            onChange={(next) => onChange({ ...state, filter: next })}
           />
-          <Select
-            aria-label={t("Sort direction")}
-            value={sort.direction}
-            data={[
-              { value: "asc", label: t("Ascending") },
-              { value: "desc", label: t("Descending") },
-            ]}
-            onChange={(direction) =>
-              direction &&
-              onChange({
-                ...state,
-                sorts: state.sorts.map((item, position) =>
-                  position === index
-                    ? { ...item, direction: direction as "asc" | "desc" }
-                    : item,
-                ),
-              })
+        </ViewSection>
+        <ViewSection
+          id="sort"
+          label={t("Sort")}
+          summary={
+            state.sorts
+              .map((s) => fields.find((f) => f.value === s.propertyId)?.label)
+              .join(", ") || "0"
+          }
+        >
+          {state.sorts.map((sort, index) => (
+            <Group key={index} wrap="wrap">
+              <Select
+                aria-label={`${t("Sort property")} ${index + 1}`}
+                data={fields.filter(
+                  (field) =>
+                    field.value === sort.propertyId ||
+                    !state.sorts.some(
+                      (item) => item.propertyId === field.value,
+                    ),
+                )}
+                value={sort.propertyId}
+                onChange={(id) =>
+                  id &&
+                  onChange({
+                    ...state,
+                    sorts: state.sorts.map((item, position) =>
+                      position === index ? { ...item, propertyId: id } : item,
+                    ),
+                  })
+                }
+              />
+              <Select
+                aria-label={t("Sort direction")}
+                value={sort.direction}
+                data={[
+                  { value: "asc", label: t("Ascending") },
+                  { value: "desc", label: t("Descending") },
+                ]}
+                onChange={(direction) =>
+                  direction &&
+                  onChange({
+                    ...state,
+                    sorts: state.sorts.map((item, position) =>
+                      position === index
+                        ? { ...item, direction: direction as "asc" | "desc" }
+                        : item,
+                    ),
+                  })
+                }
+              />
+              <AccessibleActionIcon
+                label={t("dbTable.moveUp")}
+                disabled={index === 0}
+                onClick={() => {
+                  const next = [...state.sorts];
+                  [next[index - 1], next[index]] = [
+                    next[index],
+                    next[index - 1],
+                  ];
+                  onChange({ ...state, sorts: next });
+                }}
+              >
+                <IconArrowUp size={16} />
+              </AccessibleActionIcon>
+              <AccessibleActionIcon
+                label={t("Delete")}
+                onClick={() =>
+                  onChange({
+                    ...state,
+                    sorts: state.sorts.filter(
+                      (_, position) => position !== index,
+                    ),
+                  })
+                }
+              >
+                <IconTrash size={16} />
+              </AccessibleActionIcon>
+            </Group>
+          ))}
+          <Button
+            variant="light"
+            disabled={
+              state.sorts.length >= 5 || state.sorts.length >= fields.length
             }
-          />
-          <AccessibleActionIcon
-            label={t("dbTable.moveUp")}
-            disabled={index === 0}
             onClick={() => {
-              const next = [...state.sorts];
-              [next[index - 1], next[index]] = [next[index], next[index - 1]];
-              onChange({ ...state, sorts: next });
+              const field = fields.find(
+                (field) =>
+                  !state.sorts.some((sort) => sort.propertyId === field.value),
+              );
+              if (field)
+                onChange({
+                  ...state,
+                  sorts: [
+                    ...state.sorts,
+                    { propertyId: field.value, direction: "asc" },
+                  ],
+                });
             }}
           >
-            <IconArrowUp size={16} />
-          </AccessibleActionIcon>
-          <AccessibleActionIcon
-            label={t("Delete")}
-            onClick={() =>
-              onChange({
-                ...state,
-                sorts: state.sorts.filter((_, position) => position !== index),
-              })
-            }
-          >
-            <IconTrash size={16} />
-          </AccessibleActionIcon>
-        </Group>
-      ))}
-      <Button
-        variant="light"
-        disabled={
-          state.sorts.length >= 5 || state.sorts.length >= fields.length
-        }
-        onClick={() => {
-          const field = fields.find(
-            (field) =>
-              !state.sorts.some((sort) => sort.propertyId === field.value),
-          );
-          if (field)
-            onChange({
-              ...state,
-              sorts: [
-                ...state.sorts,
-                { propertyId: field.value, direction: "asc" },
-              ],
-            });
-        }}
-      >
-        {t("dbTable.addSort")}
-      </Button>
-      <Select
-        label={t("dbTable.groupBy")}
-        clearable
-        value={state.groupBy ?? null}
-        data={properties
-          .filter((property) =>
-            ["select", "multi_select", "checkbox", "user"].includes(
-              databaseComparableType(property),
-            ),
-          )
-          .map((property) => ({ value: property.id, label: property.name }))}
-        onChange={(groupBy) => onChange({ ...state, groupBy })}
-      />
-      <Text fw={600}>{t("Columns")}</Text>
-      {properties.map((property) => (
-        <Group key={property.id} justify="space-between" wrap="wrap">
-          <Switch
-            label={property.name}
-            checked={state.visibleColumns[property.id] !== false}
-            onChange={(event) =>
-              onChange({
-                ...state,
-                visibleColumns: {
-                  ...state.visibleColumns,
-                  [property.id]: event.currentTarget.checked,
-                },
-              })
-            }
-          />
-          <Select
-            aria-label={`${t("dbTable.calculation")}: ${property.name}`}
-            clearable
-            value={state.calculations[property.id] ?? null}
-            data={[
-              "count",
-              "filled",
-              "empty",
-              ...(databaseComparableType(property) === "number"
-                ? ["sum", "average", "min", "max"]
-                : []),
-              ...(databaseComparableType(property) === "date"
-                ? ["earliest", "latest"]
-                : []),
-            ].map((value) => ({ value, label: t(`dbTable.${value}`) }))}
-            onChange={(value) => {
-              const calculations = { ...state.calculations };
-              if (value) calculations[property.id] = value as any;
-              else delete calculations[property.id];
-              onChange({ ...state, calculations });
-            }}
-          />
-        </Group>
-      ))}
+            {t("dbTable.addSort")}
+          </Button>
+        </ViewSection>
+        <ViewSection
+          id="group"
+          label={boardSettings ? t("dbBoard.board") : t("dbTable.groupBy")}
+          summary={
+            fields.find((f) => f.value === state.groupBy)?.label ?? t("None")
+          }
+        >
+          {boardSettings ?? (
+            <Select
+              aria-label={t("dbTable.groupBy")}
+              clearable
+              value={state.groupBy ?? null}
+              data={properties
+                .filter((property) =>
+                  ["select", "multi_select", "checkbox", "user"].includes(
+                    databaseComparableType(property),
+                  ),
+                )
+                .map((property) => ({
+                  value: property.id,
+                  label: property.name,
+                }))}
+              onChange={(groupBy) => onChange({ ...state, groupBy })}
+            />
+          )}
+        </ViewSection>
+        <ViewSection
+          id="columns"
+          label={t("Columns")}
+          summary={`${properties.filter((p) => state.visibleColumns[p.id] !== false).length} / ${properties.length}`}
+        >
+          {properties.map((property) => (
+            <Group key={property.id} justify="space-between" wrap="wrap">
+              <Switch
+                label={property.name}
+                checked={state.visibleColumns[property.id] !== false}
+                onChange={(event) =>
+                  onChange({
+                    ...state,
+                    visibleColumns: {
+                      ...state.visibleColumns,
+                      [property.id]: event.currentTarget.checked,
+                    },
+                  })
+                }
+              />
+              <Select
+                aria-label={`${t("dbTable.calculation")}: ${property.name}`}
+                clearable
+                value={state.calculations[property.id] ?? null}
+                data={[
+                  "count",
+                  "filled",
+                  "empty",
+                  ...(databaseComparableType(property) === "number"
+                    ? ["sum", "average", "min", "max"]
+                    : []),
+                  ...(databaseComparableType(property) === "date"
+                    ? ["earliest", "latest"]
+                    : []),
+                ].map((value) => ({ value, label: t(`dbTable.${value}`) }))}
+                onChange={(value) => {
+                  const calculations = { ...state.calculations };
+                  if (value) calculations[property.id] = value as any;
+                  else delete calculations[property.id];
+                  onChange({ ...state, calculations });
+                }}
+              />
+            </Group>
+          ))}
+        </ViewSection>
+      </Accordion>
       <Button
         variant="subtle"
         onClick={() =>
@@ -242,6 +286,7 @@ export function DatabaseViewControls({
       )}
       {mobile ? (
         <AccessibleActionIcon
+          size={44}
           variant="default"
           label={`${t("dbTable.viewSettings")} (${countRules(filter) + state.sorts.length})`}
           onClick={() => setOpened(true)}
@@ -269,6 +314,36 @@ export function DatabaseViewControls({
         {content}
       </Drawer>
     </>
+  );
+}
+
+function ViewSection({
+  id,
+  label,
+  summary,
+  children,
+}: {
+  id: string;
+  label: string;
+  summary: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Accordion.Item value={id}>
+      <Accordion.Control data-view-section={id}>
+        <Group gap="xs" justify="space-between" wrap="nowrap">
+          <Text component="span" fw={500} size="sm">
+            {label}
+          </Text>
+          <Text component="span" c="dimmed" size="sm" truncate>
+            {summary}
+          </Text>
+        </Group>
+      </Accordion.Control>
+      <Accordion.Panel>
+        <Stack gap="sm">{children}</Stack>
+      </Accordion.Panel>
+    </Accordion.Item>
   );
 }
 

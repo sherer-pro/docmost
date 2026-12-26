@@ -61,7 +61,11 @@ export function createDatabaseFixtureApi() {
         id: pageId,
         pageId,
         canWrite: index !== 5,
-        page: { id: pageId, title: `Row ${index}`, slugId: pageId },
+        page: {
+          id: pageId,
+          title: options.titles?.[index] ?? `Row ${index}`,
+          slugId: pageId,
+        },
         cells: properties.map((property) => ({
           id: `${pageId}:${property.id}`,
           pageId,
@@ -252,7 +256,16 @@ export function createDatabaseFixtureApi() {
         workspaceId,
         canWrite: true,
         page: { id: pageId, title: body.title ?? "", slugId: pageId },
-        cells: [],
+        cells: body.initialGroup
+          ? [
+              {
+                ...body.initialGroup,
+                pageId,
+                id: `${pageId}:${body.initialGroup.propertyId}`,
+                revision: 1,
+              },
+            ]
+          : [],
       };
       rows.push(row);
       return reply({ ...row, slugId: pageId });
