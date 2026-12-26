@@ -83,7 +83,7 @@
     "kysely-postgres-js": "^3.0.0",
     "ldapts": "^7.4.0",
     "lib0": "^0.2.117",
-    "mammoth": "^1.11.0",
+    "mammoth": "^1.12.3",
     "mermaid": "^11.16.1",
     "mime-types": "^2.1.35",
     "msgpackr": "^1.11.8",

@@ -24,9 +24,9 @@
     "^@docmost/editor-ext/(.*)$": "<rootDir>/mocks/editor-ext.mock.ts",
     "^p-limit$": "<rootDir>/mocks/p-limit.mock.cjs"
   },
-  "transformIgnorePatterns": ["node_modules/(?!\\.pnpm/css-what@|css-what/)"],
+  "transformIgnorePatterns": ["node_modules/(?!\\.pnpm/(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)@|(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)/dist/)"],
   "transform": {
-    "css-what[/\\\\]dist[/\\\\].+\\.js$": [
+    "(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)[/\\\\]dist[/\\\\].+\\.js$": [
       "ts-jest",
       { "tsconfig": { "allowJs": true, "isolatedModules": true, "target": "ES2021", "module": "CommonJS" } }
     ],

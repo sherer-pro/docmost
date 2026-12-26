@@ -11,10 +11,10 @@ module.exports = {
   roots: ['<rootDir>/src'],
   testRegex: '.*\\.spec\\.ts$',
   coverageProvider: 'v8',
-  // Cheerio uses the ESM-only css-what parser. Test the actual parser in CommonJS.
-  transformIgnorePatterns: ['node_modules/(?!\\.pnpm/css-what@|css-what/)'],
+  // Run Cheerio's ESM parsers and selector adapter under CommonJS Jest.
+  transformIgnorePatterns: ['node_modules/(?!\\.pnpm/(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)@|(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)/dist/)'],
   transform: {
-    'css-what[/\\\\]dist[/\\\\].+\\.js$': [
+    '(?:css-what|parse5|domutils|domhandler|domelementtype|dom-serializer|entities)[/\\\\]dist[/\\\\].+\\.js$': [
       'ts-jest',
       { tsconfig: { allowJs: true, isolatedModules: true, target: 'ES2021', module: 'CommonJS' } },
     ],
