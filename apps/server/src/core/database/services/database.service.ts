@@ -1534,15 +1534,53 @@ export class DatabaseService {
     const hasNameChanged =
       typeof dto.name === 'string' && dto.name !== database.name;
 
-    const updated = await this.databaseRepo.updateDatabase(
-      databaseId,
-      workspaceId,
-      {
-        ...dto,
-        descriptionContent: dto.descriptionContent as never,
-        lastUpdatedById: actor.id,
-      },
-    );
+    const { expectedKeyPropertyIds, ...metadata } = dto;
+    const payload = {
+      ...metadata,
+      descriptionContent: dto.descriptionContent as never,
+      lastUpdatedById: actor.id,
+    };
+    const updated =
+      dto.keyPropertyIds === undefined
+        ? await this.databaseRepo.updateDatabase(
+            databaseId,
+            workspaceId,
+            payload,
+          )
+        : await executeTx(this.db, async (trx) => {
+            const locked = await this.databaseRepo.lockForMutation(
+              databaseId,
+              trx,
+            );
+            if (
+              expectedKeyPropertyIds !== undefined &&
+              JSON.stringify(expectedKeyPropertyIds) !==
+                JSON.stringify(locked.keyPropertyIds)
+            )
+              throw new ConflictException('Record layout has changed');
+            if (dto.keyPropertyIds !== null) {
+              const active = new Set(
+                (
+                  await this.databasePropertyRepo.findByDatabaseId(
+                    databaseId,
+                    trx,
+                  )
+                ).map((p) => p.id),
+              );
+              if (
+                new Set(dto.keyPropertyIds).size !==
+                  dto.keyPropertyIds.length ||
+                dto.keyPropertyIds.some((id) => !active.has(id))
+              )
+                throw new BadRequestException('Invalid key properties');
+            }
+            return this.databaseRepo.updateDatabase(
+              databaseId,
+              workspaceId,
+              payload,
+              trx,
+            );
+          });
 
     if (!updated) {
       throw new NotFoundException('Database not found');
@@ -1899,7 +1937,7 @@ export class DatabaseService {
     );
 
     const property = await executeTx(this.db, async (trx) => {
-      await this.databaseRepo.lockForMutation(databaseId, trx);
+      const locked = await this.databaseRepo.lockForMutation(databaseId, trx);
       const current = await this.databasePropertyRepo.findById(propertyId, trx);
       if (!current || current.databaseId !== databaseId)
         throw new NotFoundException('Database property not found');
@@ -1914,6 +1952,18 @@ export class DatabaseService {
           error instanceof Error
             ? error.message
             : 'Property is used by a formula',
+        );
+      }
+      if (locked.keyPropertyIds?.includes(propertyId)) {
+        await this.databaseRepo.updateDatabase(
+          databaseId,
+          workspaceId,
+          {
+            keyPropertyIds: locked.keyPropertyIds.filter(
+              (id) => id !== propertyId,
+            ),
+          },
+          trx,
         );
       }
       await this.databasePropertyRepo.softDeleteProperty(propertyId, trx);

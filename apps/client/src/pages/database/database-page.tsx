@@ -1,14 +1,8 @@
-import { Button, Container, Group, Loader, Stack, Text } from "@mantine/core";
+import { Button, Container, Group, Stack, Text } from "@mantine/core";
 import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { Helmet } from "react-helmet-async";
 import { useTranslation } from "react-i18next";
-import {
-  useLocation,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from "react-router-dom";
-import { databaseAiContextAtom } from "@/features/database/atoms/database-ai-context-atom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { buildDatabaseUrl } from "@/features/page/page.utils.ts";
 import { DatabaseTableView } from "@/features/database/components/database-table-view";
 import { DatabaseDescriptionEditor } from "@/features/database/components/editors/database-description-editor.tsx";
@@ -43,11 +37,6 @@ import { useCommentDeepLink } from "@/features/comment/hooks/use-comment-deep-li
 const LazyPageCommentSection = lazy(
   () => import("@/features/comment/components/page-comment-section"),
 );
-const DatabaseRecordDrawer = lazy(() =>
-  import("@/features/database/components/database-record-drawer").then(
-    (module) => ({ default: module.DatabaseRecordDrawer }),
-  ),
-);
 
 export default function DatabasePage() {
   const context = useDatabasePageContext();
@@ -63,9 +52,6 @@ function DatabaseDocument({
   const { spaceSlug } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const recordPageId = searchParams.get("record");
-  const databaseContexts = useAtomValue(databaseAiContextAtom);
   const setAsideState = useSetAtom(asideStateAtom);
   const asideState = useAtomValue(asideStateAtom);
   const {
@@ -104,17 +90,6 @@ function DatabaseDocument({
   });
 
   const isEditable = !readOnly && userPageEditMode === PageEditMode.Edit;
-  const recordScope = databaseId ? databaseContexts[databaseId] : undefined;
-  const showRecord = (pageId?: string) =>
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (pageId) next.set("record", pageId);
-        else next.delete("record");
-        return next;
-      },
-      { flushSync: true, preventScrollReset: true },
-    );
   const fixedToolbarEnabled = Boolean(
     isEditable && currentUser?.user?.settings?.preferences?.fixedToolbar,
   );
@@ -181,18 +156,6 @@ function DatabaseDocument({
 
   return (
     <>
-      {recordPageId && recordScope && (
-        <Suspense fallback={<Loader aria-label={t("Loading...")} />}>
-          <DatabaseRecordDrawer
-            pageId={recordPageId}
-            scope={recordScope}
-            spaceSlug={spaceSlug}
-            isEditable={!readOnly}
-            onNavigate={showRecord}
-            onClose={() => showRecord()}
-          />
-        </Suspense>
-      )}
       {databasePageId && resolvedSpaceId && (
         <DeferredAiDocumentContextSync
           databaseId={databaseId}
@@ -304,6 +267,7 @@ function DatabaseDocument({
             spaceId={database.spaceId}
             spaceSlug={spaceSlug}
             isEditable={isEditable}
+            canEditRecords={!readOnly}
             dictionaryEnabled={space?.settings?.dictionary?.enabled === true}
             canManageDictionary={!readOnly}
           />

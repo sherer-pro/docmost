@@ -485,7 +485,7 @@ for (const failure of [false, true]) {
 
 const gridViewport = (page: Page) =>
   page
-    .locator(".mantine-ScrollArea-viewport")
+    .locator("[data-database-grid]")
     .filter({ has: page.locator("[data-database-cell-key]") });
 async function selectShared(page: Page) {
   await page.getByRole("textbox", { name: "View", exact: true }).click();
@@ -1315,6 +1315,290 @@ test("live database description collapses without replacing its editor and revea
   }
 });
 
+test("live mobile settings persist by block and by database", async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const db = "/databases/" + fixture.databaseId;
+  const target = await api(page.request, "/pages", "POST", {
+    spaceId: fixture.spaceId,
+    title: "Block preferences",
+  });
+  const block = {
+    type: "databaseEmbed",
+    attrs: { databaseId: fixture.databaseId },
+  };
+  await api(page.request, "/pages/actions/update", "POST", {
+    pageId: target.id,
+    format: "json",
+    operation: "replace",
+    content: {
+      type: "doc",
+      content: [
+        block,
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Second block" }],
+        },
+        block,
+      ],
+    },
+  });
+  const prefs = (await api(page.request, "/users/me")).user.settings
+    ?.preferences;
+  await api(page.request, "/users/update", "POST", {
+    pageEditModeByPageId: {
+      ...prefs?.pageEditModeByPageId,
+      [target.id]: "edit",
+    },
+  });
+  await api(page.request, db, "PATCH", { keyPropertyIds: [] });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture.route.replace(/\/db\/.+$/, "/p/" + target.slugId));
+    const tables = page.locator("[data-database-root]");
+    const rows = (index: number) =>
+      tables.nth(index).locator("tr[data-row-id]");
+    await expect(rows(1)).toHaveCount(10);
+    await page.getByRole("button", { name: "Embed settings" }).first().click();
+    await page.getByRole("menuitem", { name: "5", exact: true }).click();
+    await expect(rows(0)).toHaveCount(5);
+    await expect(rows(1)).toHaveCount(10);
+    await expect
+      .poll(
+        async () => {
+          const saved = await api(
+            page.request,
+            "/pages/info?pageId=" + target.id,
+          );
+          return saved.content.content.find(
+            (n: any) => n.type === "databaseEmbed",
+          )?.attrs?.rowLimit;
+        },
+        { timeout: 50000 },
+      )
+      .toBe(5);
+    await page.reload();
+    await expect(rows(0)).toHaveCount(5);
+    await expect(rows(1)).toHaveCount(10);
+    await tables
+      .first()
+      .getByRole("button", { name: /^View settings \(/ })
+      .click();
+    await page
+      .getByRole("button", { name: "Key properties", exact: true })
+      .click();
+    const layout = page.getByRole("dialog", {
+      name: "Key properties",
+      exact: true,
+    });
+    for (const field of ["Date", "Status"]) {
+      await layout
+        .getByRole("textbox", { name: "Property", exact: true })
+        .click();
+      await page.getByRole("option", { name: field, exact: true }).click();
+    }
+    await layout.getByRole("button", { name: "Move up Status" }).click();
+    await page.screenshot({ path: info.outputPath("key-properties-390.png") });
+    await layout
+      .getByRole("button", { name: "Save for everyone", exact: true })
+      .click();
+    await expect(layout).toHaveCount(0);
+    await expect
+      .poll(async () => (await api(page.request, db)).keyPropertyIds)
+      .toEqual([fixture.properties[8].id, fixture.properties[2].id]);
+    await page.goto(fixture.route + "?record=" + fixture.ids[107]);
+    const fields = page
+      .getByRole("dialog", { name: /^Row / })
+      .locator("tr[data-database-property-id]:visible");
+    await expect(fields).toHaveCount(2);
+    await expect(fields.first()).toHaveAttribute(
+      "data-database-property-id",
+      fixture.properties[8].id,
+    );
+  } finally {
+    await api(page.request, db, "PATCH", { keyPropertyIds: null });
+  }
+});
+
+test("live mobile embedded records return to the last row in the right block", async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const target = await api(page.request, "/pages", "POST", {
+    spaceId: fixture.spaceId,
+    title: "Embedded records",
+  });
+  const db = "/databases/" + fixture.databaseId;
+  const keys = [
+    fixture.properties[8].id,
+    fixture.properties[2].id,
+    fixture.properties[1].id,
+  ];
+  await api(page.request, db, "PATCH", { keyPropertyIds: keys });
+  try {
+    const block = {
+      type: "databaseEmbed",
+      attrs: { databaseId: fixture.databaseId },
+    };
+    await api(page.request, "/pages/actions/update", "POST", {
+      pageId: target.id,
+      format: "json",
+      operation: "replace",
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Before both tables" }],
+          },
+          block,
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Second table" }],
+          },
+          block,
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "After both tables" }],
+          },
+        ],
+      },
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture.route.replace(/\/db\/.+$/, "/p/" + target.slugId));
+    const roots = page.locator("[data-database-root]");
+    await expect(roots).toHaveCount(2);
+    const first = roots.first(),
+      second = roots.nth(1);
+    await expect(second.locator("tr[data-row-id]")).toHaveCount(10);
+    await expect(first.locator("tr[data-row-id]")).toHaveCount(10);
+    await page.screenshot({ path: info.outputPath("embedded-390.png") });
+    await second.getByRole("link", { name: "Row 0107", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: /^Row / });
+    await expect(drawer).toHaveCount(1);
+    await expect(
+      drawer.getByText("Synthetic row 107", { exact: true }),
+    ).toBeInViewport();
+    expect((await drawer.boundingBox())!.width).toBeGreaterThanOrEqual(389);
+    const fields = drawer.locator("tr[data-database-property-id]:visible");
+    await expect(fields).toHaveCount(3);
+    expect(
+      await fields.evaluateAll((nodes) =>
+        nodes.map((el) => el.getAttribute("data-database-property-id")),
+      ),
+    ).toEqual(keys);
+    await page.screenshot({ path: info.outputPath("record-390.png") });
+    for (let i = 108; i <= 111; i++) {
+      await drawer.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(
+        drawer.getByText("Synthetic row " + i, { exact: true }),
+      ).toBeVisible();
+    }
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    const last = second.getByRole("link", { name: "Row 0111", exact: true });
+    await expect
+      .poll(() =>
+        last.evaluate(
+          (link) =>
+            document.activeElement === link ||
+            document.activeElement === link.closest("td"),
+        ),
+      )
+      .toBe(true);
+    await expect(last).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(
+      drawer.getByText("Synthetic row 111", { exact: true }),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(first.locator("tr[data-row-id]")).toHaveCount(10);
+    await expect(second.locator("tr[data-row-id]")).toHaveCount(20);
+  } finally {
+    await api(page.request, db, "PATCH", { keyPropertyIds: null });
+  }
+});
+
+test("live board keeps the original group beyond thirty cards", async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const db = "/databases/" + fixture.databaseId;
+  const status = fixture.properties[8].id;
+  const user = (await api(page.request, "/users/me")).user;
+  await api(page.request, "/users/update", "POST", {
+    pageEditModeByPageId: {
+      ...user.settings?.preferences?.pageEditModeByPageId,
+      [fixture.databasePageId]: "edit",
+      [fixture.ids[134]]: "edit",
+    },
+  });
+  await api(page.request, db, "PATCH", { keyPropertyIds: [status] });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await page.getByRole("button", { name: "Kanban", exact: true }).click();
+    const lane = page.getByRole("group", { name: "Alpha", exact: true });
+    await lane.getByRole("button", { name: "Row 0129", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: /^Row / });
+    for (let i = 130; i <= 134; i++) {
+      await drawer.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(
+        drawer.getByText("Synthetic row " + i, { exact: true }),
+      ).toBeVisible();
+    }
+    await drawer
+      .locator(`tr[data-database-property-id="${status}"]`)
+      .getByText("Alpha", { exact: true })
+      .click();
+    const sheet = page.getByRole("dialog", { name: /Status/ });
+    await sheet.getByRole("textbox").click();
+    await page.getByRole("option", { name: "Beta" }).click();
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await row(page, 134)).cells.find((c) => c.propertyId === status)
+            .value,
+      )
+      .toBe("b");
+    await drawer.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      drawer.getByText("Synthetic row 135", { exact: true }),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("tab", { name: /Alpha/ })).toBeInViewport();
+    await expect(
+      lane.getByRole("button", { name: "Row 0135", exact: true }),
+    ).toBeFocused();
+    await expect(page.getByRole("tab", { name: /Alpha/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.screenshot({ path: info.outputPath("board-return-390.png") });
+  } finally {
+    await api(page.request, db, "PATCH", { keyPropertyIds: null });
+    const cell = (await row(page, 134)).cells.find(
+      (c) => c.propertyId === status,
+    );
+    if (cell.value === "b")
+      await api(
+        page.request,
+        db + "/rows/" + fixture.ids[134] + "/cells",
+        "PATCH",
+        {
+          contractVersion: 4,
+          cells: [
+            { propertyId: status, value: "a", expectedRevision: cell.revision },
+          ],
+        },
+      );
+  }
+});
+
 for (const recordMode of ["read", "edit"] as const) {
   test(`live record editor saves body and title without changing the table editor or route (${recordMode})`, async ({
     page,
@@ -1360,10 +1644,25 @@ for (const recordMode of ["read", "edit"] as const) {
     await expect(body).toHaveAttribute("contenteditable", "true");
     const originalBodyText = await body.textContent();
     await body.locator(":scope > p").last().click();
-    await body.press("Control+End");
+    // The mobile editor may still be settling the selection from the paragraph
+    // click. Verify the caret before appending to the text from the first run.
     await expect(body).toBeFocused();
-    await body.press("Enter");
-    await body.pressSequentially(savedText);
+    await expect
+      .poll(async () => {
+        await page.keyboard.press("Control+End");
+        return body.evaluate(async (element) => {
+          await new Promise(requestAnimationFrame);
+          const selection = window.getSelection();
+          if (!selection?.rangeCount || !element.contains(selection.anchorNode))
+            return false;
+          const rest = selection.getRangeAt(0).cloneRange();
+          rest.setEnd(element, element.childNodes.length);
+          return rest.toString() === "";
+        });
+      })
+      .toBe(true);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(savedText);
     await expect(body).toContainText(originalBodyText!);
     await body.focus();
     await page.keyboard.press("Control+f");
@@ -1403,6 +1702,9 @@ for (const recordMode of ["read", "edit"] as const) {
     await expect(
       drawer.getByRole("textbox", { name: "Editor", exact: true }),
     ).toContainText(savedText);
+    await expect(drawer.getByLabel("Title", { exact: true })).toHaveText(
+      "Row 0103 edited in drawer",
+    );
     await page.screenshot({
       path: info.outputPath(`record-editor-${recordMode}.png`),
     });
@@ -1579,35 +1881,45 @@ test("live editing preserves loaded pages, scroll and one save", async ({
   await page.getByRole("button", { name: "Load more", exact: true }).click();
   const viewport = gridViewport(page);
   await viewport.evaluate((element) => {
-    element.scrollTop = 2400;
+    element.scrollIntoView({ block: "start" });
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      if (
+        /auto|scroll/.test(getComputedStyle(node).overflowY) &&
+        node.scrollHeight > node.clientHeight
+      ) {
+        node.scrollTop += 2400;
+        return;
+      }
+    }
+    window.scrollBy(0, 2400);
   });
   const targets = page.locator(`[data-database-cell-key$=":${notesId}"]`);
   await expect
     .poll(() => targets.first().getAttribute("data-database-cell-key"))
     .not.toBe(`${fixture.ids[100]}:${notesId}`);
   // The first virtual row is overscan above the viewport and is not a user target.
-  const key = await targets.evaluateAll((cells) => {
-    const viewport = cells[0]
-      ?.closest(".mantine-ScrollArea-viewport")
-      ?.getBoundingClientRect();
-    if (!viewport) return null;
-    return (
-      cells
-        .find((element) => {
-          const box = element.getBoundingClientRect();
-          return (
-            box.top >= viewport.top + 80 && box.bottom <= viewport.bottom - 40
-          );
-        })
-        ?.getAttribute("data-database-cell-key") ?? null
-    );
-  });
-  expect(key).toBeTruthy();
+  let key: string | null = null;
+  await expect
+    .poll(async () => {
+      key = await targets.evaluateAll(
+        (cells) =>
+          cells
+            .find((element) => {
+              const box = element.getBoundingClientRect();
+              return box.top >= 240 && box.bottom <= innerHeight - 40;
+            })
+            ?.getAttribute("data-database-cell-key") ?? null,
+      );
+      return key;
+    })
+    .toBeTruthy();
   const stable = page.locator(`[data-database-cell-key="${key}"]`);
   const initialGeometry = {
     cell: await stable.boundingBox(),
     viewport: await viewport.boundingBox(),
-    scrollTop: await viewport.evaluate((element) => element.scrollTop),
+    scrollTop: await viewport.evaluate(
+      (element) => -element.getBoundingClientRect().top,
+    ),
   };
   let writes = 0;
   page.on("request", (request) => {
@@ -1617,7 +1929,9 @@ test("live editing preserves loaded pages, scroll and one save", async ({
   await stable.click();
   await stable.press("F2");
   await stable.getByRole("textbox").fill("Saved without jumping");
-  const before = await viewport.evaluate((element) => element.scrollTop);
+  const before = await viewport.evaluate(
+    (element) => -element.getBoundingClientRect().top,
+  );
   expect(Math.abs(before - initialGeometry.scrollTop)).toBeLessThanOrEqual(100);
   await stable.getByRole("textbox").press("Tab");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -1627,7 +1941,9 @@ test("live editing preserves loaded pages, scroll and one save", async ({
         key,
         initialGeometry,
         before,
-        after: await viewport.evaluate((element) => element.scrollTop),
+        after: await viewport.evaluate(
+          (element) => -element.getBoundingClientRect().top,
+        ),
         cell: await stable.boundingBox(),
       }),
     ),
@@ -1635,7 +1951,7 @@ test("live editing preserves loaded pages, scroll and one save", async ({
   });
   expect(writes).toBe(1);
   expect(
-    await viewport.evaluate((element) => element.scrollTop),
+    await viewport.evaluate((element) => -element.getBoundingClientRect().top),
   ).toBeGreaterThanOrEqual(before - 100);
   await expect(
     page.getByRole("button", { name: "Load more", exact: true }),
@@ -1678,7 +1994,8 @@ test("live decimals, date ranges and time zones persist canonically", async ({
   await open(page);
   const amount = cell(page, 101, 1);
   await amount.press("F2");
-  await amount.getByRole("textbox").fill("10.25");
+  await amount.getByRole("textbox").selectText();
+  await page.keyboard.insertText("10,25");
   await amount.getByRole("textbox").press("Enter");
   await expect
     .poll(
@@ -2590,7 +2907,7 @@ for (const mobileWidth of [0, 320, 390])
             await advancedCell("Double").evaluate((element) => {
               const rect = element.getBoundingClientRect();
               const viewport = element.closest(
-                ".mantine-ScrollArea-viewport",
+                "[data-database-grid]",
               ) as HTMLElement;
               const center = document.elementFromPoint(
                 rect.x + rect.width / 2,

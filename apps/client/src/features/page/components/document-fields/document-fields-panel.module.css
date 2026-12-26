@@ -29,3 +29,21 @@
     padding-inline: 16px;
   }
 }
+
+.fullWidthContainer[data-compact="true"] {
+  padding-inline: 0;
+}
+.fullWidthContainer [data-database-property-id] > td {
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+}
+.fullWidthContainer[data-summary="true"] [data-editing="false"] > td > div {
+  max-height: 3.2rem;
+  overflow: hidden;
+}
+.fullWidthContainer[data-summary="true"] [data-editing="false"] > td > p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

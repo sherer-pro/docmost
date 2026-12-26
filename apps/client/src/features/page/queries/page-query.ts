@@ -105,20 +105,23 @@ export function usePageQuery(
   });
 
   useEffect(() => {
-    if (query.data) {
-      if (isValidUuid(pageInput.pageId)) {
-        queryClient.setQueryData(
-          PAGE_QUERY_KEYS.page(query.data.slugId),
-          query.data,
-        );
-      } else {
-        queryClient.setQueryData(
-          PAGE_QUERY_KEYS.page(query.data.id),
-          query.data,
-        );
-      }
-    }
-  }, [query.data]);
+    const page = query.data;
+    const pageId = pageInput.pageId;
+    if (!page || !pageId) return;
+    // Another reader or the editor may have written a more recent snapshot
+    // after render. Never echo a stale effect back into the opposite alias.
+    const source = queryClient.getQueryState<IPage>(PAGE_QUERY_KEYS.page(pageId));
+    if (source?.data !== page) return;
+    const alias = isValidUuid(pageId) ? page.slugId : page.id;
+    if (!alias || alias === pageId) return;
+    const key = PAGE_QUERY_KEYS.page(alias);
+    const target = queryClient.getQueryState<IPage>(key);
+    if (
+      target?.data === page ||
+      (target && target.dataUpdatedAt > source.dataUpdatedAt)
+    ) return;
+    queryClient.setQueryData(key, page, { updatedAt: source.dataUpdatedAt });
+  }, [pageInput.pageId, query.data]);
 
   return query;
 }
@@ -248,6 +251,25 @@ export function updatePageDataFromPatch(
   updatePageData(updatedPage);
 
   return updatedPage;
+}
+
+// A record may close before its forced title save resolves. Keep the current
+// body and never replace a newer title with an earlier acknowledgement.
+export function reconcileClosedPageTitle(
+  { id, slugId, title }: Pick<IPage, "id" | "slugId" | "title">,
+  previousTitle: string,
+) {
+  for (const alias of new Set([id, slugId])) {
+    if (!alias) continue;
+    const key = PAGE_QUERY_KEYS.page(alias);
+    const cached = queryClient.getQueryData<IPage>(key);
+    if (!cached || cached.id !== id || cached.title === title) continue;
+    if ((cached.title ?? "") !== previousTitle) {
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+      continue;
+    }
+    queryClient.setQueryData<IPage>(key, { ...cached, title });
+  }
 }
 
 export function useUpdateTitlePageMutation() {

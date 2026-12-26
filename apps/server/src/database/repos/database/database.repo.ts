@@ -12,10 +12,10 @@ import {
 export class DatabaseRepo {
   constructor(@InjectKysely() private readonly db: KyselyDB) {}
 
-  async lockForMutation(id: string, trx: KyselyTransaction): Promise<void> {
-    await trx
+  async lockForMutation(id: string, trx: KyselyTransaction) {
+    return trx
       .selectFrom('databases')
-      .select('id')
+      .select(['id', 'keyPropertyIds'])
       .where('id', '=', id)
       .where('deletedAt', 'is', null)
       .forUpdate()

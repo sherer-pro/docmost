@@ -21,7 +21,7 @@ import { ExportFormat } from '../../../integrations/export/dto/export-dto';
 
 describe('DatabaseService mixed tree flows', () => {
   const databaseRepo = {
-    lockForMutation: jest.fn(async () => undefined),
+    lockForMutation: jest.fn(async () => ({ keyPropertyIds: null })),
     insertDatabase: jest.fn(),
     findById: jest.fn(),
     softDeleteDatabase: jest.fn(),
@@ -1373,6 +1373,46 @@ describe('DatabaseService mixed tree flows', () => {
 
     expect(databaseRowRepo.findByDatabaseId).not.toHaveBeenCalled();
     expect(listViewRows).not.toHaveBeenCalled();
+  });
+
+  it('saves ordered key properties, including an explicit empty layout, under the database lock', async () => {
+    databaseRepo.findById.mockResolvedValue({
+      id: 'db-1',
+      spaceId: 'space-1',
+      workspaceId: 'ws-1',
+    });
+    databaseRepo.updateDatabase.mockResolvedValue({ id: 'db-1' });
+    databasePropertyRepo.findByDatabaseId.mockResolvedValue([
+      { id: 'a' },
+      { id: 'b' },
+    ]);
+    for (const keyPropertyIds of [['b', 'a'], [], null]) {
+      await service.updateDatabase(
+        'db-1',
+        { keyPropertyIds, expectedKeyPropertyIds: null },
+        user,
+        'ws-1',
+      );
+      expect(databaseRepo.updateDatabase).toHaveBeenLastCalledWith(
+        'db-1',
+        'ws-1',
+        expect.objectContaining({ keyPropertyIds }),
+        trx,
+      );
+    }
+    for (const keyPropertyIds of [['a', 'a'], ['foreign']]) {
+      await expect(
+        service.updateDatabase('db-1', { keyPropertyIds }, user, 'ws-1'),
+      ).rejects.toThrow('Invalid key properties');
+    }
+    await expect(
+      service.updateDatabase(
+        'db-1',
+        { keyPropertyIds: [], expectedKeyPropertyIds: ['a'] },
+        user,
+        'ws-1',
+      ),
+    ).rejects.toThrow('Record layout has changed');
   });
 
   it('keeps linked page slug unchanged when renaming database', async () => {

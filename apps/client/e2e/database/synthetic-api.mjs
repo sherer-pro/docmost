@@ -364,7 +364,10 @@ export function createDatabaseFixtureApi() {
       return { row: { id: row.id, pageId }, cells };
     };
     if (url.pathname.endsWith("/cells") && req.method === "PATCH") {
+      // A delayed write from a closed browser context must not affect the next test.
+      const activeRequests = requests;
       await new Promise((resolve) => setTimeout(resolve, 150));
+      if (activeRequests !== requests) return reply({}, 409);
       const pageId = url.pathname.split("/").at(-2);
       if (rows.find((row) => row.pageId === pageId)?.canWrite === false)
         return reply({}, 403);

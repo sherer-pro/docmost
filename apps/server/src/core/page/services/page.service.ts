@@ -313,23 +313,6 @@ export class PageService {
         continue;
       }
 
-      const newDatabaseId = uuid7();
-      await params.trx
-        .insertInto('databases')
-        .values({
-          id: newDatabaseId,
-          spaceId: params.spaceId,
-          name: copiedPage.title ?? database.name,
-          description: database.description,
-          descriptionContent: database.descriptionContent as never,
-          icon: database.icon,
-          workspaceId: database.workspaceId,
-          creatorId: params.authUser.id,
-          lastUpdatedById: params.authUser.id,
-          pageId: copiedDatabasePage.newPageId,
-        })
-        .execute();
-
       const properties = await params.trx
         .selectFrom('databaseProperties')
         .selectAll()
@@ -342,6 +325,27 @@ export class PageService {
       for (const property of properties) {
         propertyIdMap.set(property.id, uuid7());
       }
+
+      const newDatabaseId = uuid7();
+      await params.trx
+        .insertInto('databases')
+        .values({
+          id: newDatabaseId,
+          spaceId: params.spaceId,
+          name: copiedPage.title ?? database.name,
+          keyPropertyIds:
+            database.keyPropertyIds?.flatMap(
+              (id) => propertyIdMap.get(id) ?? [],
+            ) ?? null,
+          description: database.description,
+          descriptionContent: database.descriptionContent as never,
+          icon: database.icon,
+          workspaceId: database.workspaceId,
+          creatorId: params.authUser.id,
+          lastUpdatedById: params.authUser.id,
+          pageId: copiedDatabasePage.newPageId,
+        })
+        .execute();
 
       for (const batch of insertBatches(properties)) {
         await params.trx

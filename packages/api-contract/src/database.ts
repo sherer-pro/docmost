@@ -114,6 +114,8 @@ export interface CreateDatabasePayload {
 }
 
 export interface UpdateDatabasePayload {
+  keyPropertyIds?: string[] | null;
+  expectedKeyPropertyIds?: string[] | null;
   name?: string;
   description?: string;
   descriptionContent?: unknown;

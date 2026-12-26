@@ -2,15 +2,17 @@ import { useContext, useState } from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import {
   Button,
+  Menu,
   Group,
   Loader,
   Paper,
-  Select,
   Stack,
   Text,
   TextInput,
 } from "@mantine/core";
 import { useTranslation } from "react-i18next";
+import { IconDots, IconCheck } from "@tabler/icons-react";
+import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
 import { Link } from "react-router-dom";
 import { useGetDatabaseQuery } from "@/features/database/queries/database-query";
 import { useDatabaseViewsQuery } from "@/features/database/queries/database-table-query";
@@ -19,15 +21,41 @@ import { DatabaseTableView } from "@/features/database/components/database-table
 import { getPageById } from "@/features/page/services/page-service";
 import { extractPageSlugId } from "@/lib";
 import { parseDatabaseEmbedUrl } from "./database-embed-url";
-import { PublicDocumentContext, DocumentReadOnlyContext } from "./database-embed-context";
+import {
+  PublicDocumentContext,
+  DocumentReadOnlyContext,
+} from "./database-embed-context";
 import { useEditorEditable } from "../transclusion/use-editor-editable";
 
 export default function DatabaseEmbedView(props: NodeViewProps) {
   const { t } = useTranslation();
   const isPublic = useContext(PublicDocumentContext);
   return (
-    <NodeViewWrapper contentEditable={false} data-type="databaseEmbed">
-      <Paper withBorder p="sm" radius="md">
+    <NodeViewWrapper
+      contentEditable={false}
+      data-type="databaseEmbed"
+      onMouseDownCapture={(event: React.MouseEvent) => {
+        // Native mouse focus can scroll the outer editor to its last caret
+        // before Firefox delivers mouseup to the link or cell.
+        const target = event.target as Element;
+        if (
+          event.button === 0 &&
+          target.closest("a, [data-database-cell-key]") &&
+          !target.closest("input, textarea, button, [role=combobox]")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onPaste={(event: React.ClipboardEvent) => {
+        if (event.defaultPrevented) event.stopPropagation();
+      }}
+    >
+      <Paper
+        withBorder={!props.node.attrs.databaseId}
+        p={props.node.attrs.databaseId ? 0 : "sm"}
+        radius="md"
+      >
         {isPublic ? (
           <Text c="dimmed">{t("dbBoard.sourceUnavailable")}</Text>
         ) : (
@@ -77,7 +105,7 @@ function Source({ node, editor, updateAttributes }: NodeViewProps) {
     return (
       <Stack gap="xs">
         <Text fw={600}>{t("dbBoard.embed")}</Text>
-        {editable && (
+        {editable && !forceReadOnly && (
           <Group>
             <TextInput
               aria-label={t("Link")}
@@ -117,27 +145,65 @@ function Source({ node, editor, updateAttributes }: NodeViewProps) {
     return <Text c="dimmed">{t("dbBoard.sourceUnavailable")}</Text>;
   const spaceSlug = page.data.space?.slug ?? "";
   return (
-    <Stack gap="sm">
-      <Group justify="space-between">
-        <Text fw={600}>{source.data.name}</Text>
-        <Button
-          variant="subtle"
+    <Stack gap={0} miw={0}>
+      <Group gap="xs" wrap="nowrap">
+        <Text
+          fw={600}
+          truncate
+          style={{ flex: 1 }}
           component={Link}
           to={`/s/${spaceSlug}/db/${page.data.slugId}`}
+          title={t("dbBoard.openSource")}
         >
-          {t("dbBoard.openSource")}
-        </Button>
-        {editable && (
-          <Select
-            aria-label={t("View")}
-            value={node.attrs.viewId ?? null}
-            data={(views.data ?? []).map((v) => ({
-              value: v.id,
-              label: v.name,
-            }))}
-            clearable
-            onChange={(viewId) => updateAttributes({ viewId })}
-          />
+          {source.data.name}
+        </Text>
+        {editable && !forceReadOnly && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <AccessibleActionIcon
+                variant="subtle"
+                color="gray"
+                label={t("dbTable.embedSettings")}
+              >
+                <IconDots size={18} />
+              </AccessibleActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>{t("dbTable.embedRows")}</Menu.Label>
+              {[5, 10, 25, 50, "all"].map((limit) => (
+                <Menu.Item
+                  key={limit}
+                  onClick={() => updateAttributes({ rowLimit: limit })}
+                  rightSection={
+                    (node.attrs.rowLimit ?? 10) === limit && (
+                      <IconCheck size={16} />
+                    )
+                  }
+                >
+                  {limit === "all" ? t("All") : limit}
+                </Menu.Item>
+              ))}
+              <Menu.Divider />
+              <Menu.Label>{t("View")}</Menu.Label>
+              <Menu.Item
+                onClick={() => updateAttributes({ viewId: null })}
+                rightSection={!node.attrs.viewId && <IconCheck size={16} />}
+              >
+                {t("Default")}
+              </Menu.Item>
+              {(views.data ?? []).map((v) => (
+                <Menu.Item
+                  key={v.id}
+                  rightSection={
+                    node.attrs.viewId === v.id && <IconCheck size={16} />
+                  }
+                  onClick={() => updateAttributes({ viewId: v.id })}
+                >
+                  {v.name}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
         )}
       </Group>
       <DatabaseTableView
@@ -145,8 +211,11 @@ function Source({ node, editor, updateAttributes }: NodeViewProps) {
         databaseId={databaseId}
         spaceId={source.data.spaceId}
         spaceSlug={spaceSlug}
-        isEditable={!forceReadOnly && page.data.access?.capabilities?.canWrite === true}
+        isEditable={
+          !forceReadOnly && page.data.access?.capabilities?.canWrite === true
+        }
         initialViewId={node.attrs.viewId ?? undefined}
+        rowLimit={node.attrs.rowLimit}
         embedded
       />
     </Stack>

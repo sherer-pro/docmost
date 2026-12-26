@@ -1,7 +1,14 @@
+import { notifications } from "@mantine/notifications";
+import { DatabaseCellConflictDialog } from "@/features/database/components/database-cell-conflict-dialog";
+import {
+  type DatabaseCellConflict,
+  isDatabaseCellConflict,
+} from "@/features/database/utils/database-cell-conflict";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   alpha,
   Badge,
+  Button,
   Group,
   Paper,
   Select,
@@ -13,7 +20,7 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
-import { useDebouncedCallback } from "@mantine/hooks";
+import { useMediaQuery, useDebouncedCallback } from "@mantine/hooks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
@@ -63,6 +70,7 @@ import {
 interface DocumentFieldsPanelProps {
   page: IPage;
   readOnly: boolean;
+  compact?: boolean;
 }
 
 const STATUS_OPTIONS: {
@@ -104,9 +112,11 @@ function normalizeCustomFields(
 export function DocumentFieldsPanel({
   page,
   readOnly,
+  compact = false,
 }: DocumentFieldsPanelProps) {
   const { t } = useTranslation();
   const location = useLocation();
+  const mobile = useMediaQuery("(max-width: 767px)");
   const panelRef = useRef<HTMLDivElement>(null);
   const findProperty = getSearchPropertyTarget(location.search);
   const theme = useMantineTheme();
@@ -152,7 +162,8 @@ export function DocumentFieldsPanel({
     selectedMemberIds,
     { pageId: page.id },
   );
-  const { data: rowContext } = useDatabaseRowContextQuery(page.id);
+  const { data: rowContext, refetch: refreshContext } =
+    useDatabaseRowContextQuery(page.id);
   const updateDatabaseCellsMutation = useBatchUpdateDatabaseCellsMutation(
     rowContext?.database?.id,
   );
@@ -304,6 +315,102 @@ export function DocumentFieldsPanel({
     }
 
     return buildDatabaseCellPayloadValue(property, value);
+  };
+
+  const [expanded, setExpanded] = useState(false);
+  const [conflict, setConflict] = useState<DatabaseCellConflict | null>(null);
+  const edit = useRef({ id: "", revision: 0, session: 0 });
+  const saving = useRef(new Set<string>());
+  const layout = rowContext?.database.keyPropertyIds;
+  const keys = layout ?? dbProperties.slice(0, 3).map((p) => p.id);
+  const primary = keys.flatMap(
+    (id) => dbProperties.find((p) => p.id === id) ?? [],
+  );
+  const ordered = [
+    ...primary,
+    ...dbProperties.filter((p) => !keys.includes(p.id)),
+  ];
+  const custom = Object.values(enabledFields).some(Boolean);
+  const showAll = !rowContext || expanded || !!findProperty;
+  const canExpand =
+    !!rowContext &&
+    (custom ||
+      dbProperties.length > Math.min(3, primary.length) ||
+      dbFieldValues.size > 0);
+  const finish = () => {
+    edit.current = { id: "", revision: 0, session: edit.current.session + 1 };
+    setEditingDbPropertyId(null);
+    setEditingDbValue("");
+  };
+  const saveField = async (
+    property: IDatabaseProperty,
+    sourceValue: unknown,
+    revision?: number,
+  ) => {
+    if (!isEditable || !rowContext || saving.current.has(property.id))
+      return false;
+    let value: unknown;
+    try {
+      value = buildCellPayloadValue(property, sourceValue);
+    } catch {
+      notifications.show({ color: "red", message: t("dbTable.invalidValue") });
+      return false;
+    }
+    const cell = rowContext.cells?.find((c) => c.propertyId === property.id);
+    const remove =
+      property.type !== "checkbox" && (value == null || value === "");
+    const session = edit.current.session;
+    const expectedRevision =
+      revision ??
+      (edit.current.id === property.id
+        ? edit.current.revision
+        : (cell?.revision ?? 0));
+    saving.current.add(property.id);
+    try {
+      await updateDatabaseCellsMutation.mutateAsync({
+        pageId: page.id,
+        payload: {
+          cells: [
+            {
+              propertyId: property.id,
+              value: remove ? null : value,
+              operation: remove ? "delete" : "upsert",
+              expectedRevision,
+            },
+          ],
+        },
+      });
+      setDbFieldValues((prev) =>
+        new Map(prev).set(property.id, remove ? null : value),
+      );
+      if (session === edit.current.session && edit.current.id === property.id)
+        finish();
+      emitDatabaseInvalidation();
+      return true;
+    } catch (error) {
+      if (isDatabaseCellConflict(error)) {
+        setConflict({
+          key: page.id + ":" + property.id,
+          session,
+          property,
+          row: {
+            id: page.id,
+            pageId: page.id,
+            pageTitle: page.title,
+            cells: rowContext.cells,
+          },
+          originalValue: cell?.value,
+          draftValue: sourceValue,
+        });
+      } else
+        notifications.show({
+          color: "red",
+          message: t("Failed to update data"),
+        });
+      return false;
+    } finally {
+      saving.current.delete(property.id);
+    }
   };
 
   const renderReadOnlyDbValue = (property: IDatabaseProperty) => (
@@ -526,18 +633,49 @@ export function DocumentFieldsPanel({
     <div
       ref={panelRef}
       className={classes.fullWidthContainer}
+      data-compact={compact}
+      data-summary={!!rowContext && !showAll}
       data-document-fields-page-id={page.id}
     >
+      {conflict && (
+        <DatabaseCellConflictDialog
+          conflict={conflict}
+          databaseId={rowContext.database.id}
+          spaceId={page.spaceId}
+          onClose={() => setConflict(null)}
+          onReturnFocus={() => {}}
+          onUseCurrent={(old) => {
+            if (old.session === edit.current.session) finish();
+            setConflict(null);
+            void refreshContext();
+          }}
+          onApply={async (old, current) => {
+            const ok = await saveField(
+              current.property,
+              old.draftValue,
+              current.revision,
+            );
+            if (ok) setConflict(null);
+            return ok;
+          }}
+        />
+      )}
       <Group mx={0}>
-        <Paper withBorder radius="md" my="md" mx={0}>
+        <Paper
+          w="100%"
+          withBorder={!rowContext}
+          radius="md"
+          my={rowContext ? "xs" : "md"}
+          mx={0}
+        >
           <Table
-            withColumnBorders
+            withColumnBorders={!rowContext}
             verticalSpacing="xs"
             horizontalSpacing="sm"
             layout="fixed"
           >
             <Table.Tbody>
-              {enabledFields.status && (
+              {showAll && enabledFields.status && (
                 <Table.Tr>
                   <Table.Td w="38%" visibleFrom="sm">
                     {renderFieldLabel(
@@ -585,7 +723,7 @@ export function DocumentFieldsPanel({
                 </Table.Tr>
               )}
 
-              {enabledFields.aiRole && (
+              {showAll && enabledFields.aiRole && (
                 <Table.Tr>
                   <Table.Td visibleFrom="sm">
                     {renderFieldLabel(
@@ -642,7 +780,7 @@ export function DocumentFieldsPanel({
                 </Table.Tr>
               )}
 
-              {enabledFields.assignee && (
+              {showAll && enabledFields.assignee && (
                 <Table.Tr>
                   <Table.Td visibleFrom="sm">
                     {renderFieldLabel(
@@ -691,7 +829,7 @@ export function DocumentFieldsPanel({
                 </Table.Tr>
               )}
 
-              {enabledFields.stakeholders && (
+              {showAll && enabledFields.stakeholders && (
                 <Table.Tr>
                   <Table.Td visibleFrom="sm">
                     {renderFieldLabel(
@@ -741,8 +879,10 @@ export function DocumentFieldsPanel({
                 </Table.Tr>
               )}
 
-              {dbProperties.map((property) => (
+              {ordered.map((property, index) => (
                 <Table.Tr
+                  hidden={!showAll && index >= Math.min(3, primary.length)}
+                  data-editing={editingDbPropertyId === property.id}
                   key={`db-field-${property.id}`}
                   data-database-property-id={property.id}
                   data-search-property-target={
@@ -754,13 +894,12 @@ export function DocumentFieldsPanel({
                       : undefined
                   }
                 >
-                  <Table.Td visibleFrom="sm">
-                    <Text size="sm" fw={600}>
+                  <Table.Td w="34%" c="dimmed">
+                    <Text size="sm" fw={500}>
                       {property.name}
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    {renderMobileFieldLabel(property.name, false)}
                     {isFieldsReadOnly ? (
                       renderReadOnlyDbValue(property)
                     ) : (
@@ -775,7 +914,20 @@ export function DocumentFieldsPanel({
                         pageOptions={pageReferenceOptions}
                         pageReferenceUrlById={pageReferenceUrlById}
                         isPageOptionsLoading={allPagesQuery.isLoading}
+                        cellLabel={
+                          property.name + ": " + (page.title || t("Untitled"))
+                        }
+                        mobile={mobile}
+                        onCancel={finish}
                         onStartEdit={() => {
+                          edit.current = {
+                            id: property.id,
+                            session: edit.current.session + 1,
+                            revision:
+                              rowContext.cells?.find(
+                                (c) => c.propertyId === property.id,
+                              )?.revision ?? 0,
+                          };
                           setEditingDbPropertyId(property.id);
                           setEditingDbValue(
                             extractCurrentDatabaseCellValue(
@@ -784,60 +936,12 @@ export function DocumentFieldsPanel({
                           );
                         }}
                         onChange={setEditingDbValue}
-                        onSave={(nextValue) => {
-                          const sourceValue =
-                            typeof nextValue === "undefined"
-                              ? editingDbValue
-                              : nextValue;
-                          const normalizedValue = buildCellPayloadValue(
+                        onSave={(next) =>
+                          saveField(
                             property,
-                            sourceValue,
-                          );
-                          const shouldDelete =
-                            property.type !== "checkbox" &&
-                            (normalizedValue === null ||
-                              normalizedValue === "" ||
-                              (typeof normalizedValue === "object" &&
-                                normalizedValue !== null &&
-                                "id" in normalizedValue &&
-                                !(normalizedValue as { id?: string }).id));
-
-                          setDbFieldValues((prev) => {
-                            const map = new Map(prev);
-                            map.set(
-                              property.id,
-                              shouldDelete ? null : normalizedValue,
-                            );
-                            return map;
-                          });
-
-                          updateDatabaseCellsMutation.mutate(
-                            {
-                              pageId: page.id,
-                              payload: {
-                                cells: [
-                                  {
-                                    propertyId: property.id,
-                                    value: shouldDelete
-                                      ? null
-                                      : normalizedValue,
-                                    operation: shouldDelete
-                                      ? "delete"
-                                      : "upsert",
-                                  },
-                                ],
-                              },
-                            },
-                            {
-                              onSuccess: () => {
-                                emitDatabaseInvalidation();
-                              },
-                            },
-                          );
-
-                          setEditingDbPropertyId(null);
-                          setEditingDbValue("");
-                        }}
+                            next === undefined ? editingDbValue : next,
+                          )
+                        }
                       />
                     )}
                   </Table.Td>
@@ -845,6 +949,18 @@ export function DocumentFieldsPanel({
               ))}
             </Table.Tbody>
           </Table>
+          {canExpand && !findProperty && (
+            <Button
+              variant="subtle"
+              color="gray"
+              size="xs"
+              mt="xs"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((current) => !current)}
+            >
+              {t(expanded ? "Collapse" : "dbTable.allProperties")}
+            </Button>
+          )}
         </Paper>
       </Group>
     </div>

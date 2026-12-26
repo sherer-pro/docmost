@@ -6,7 +6,6 @@ import {
   Button,
   Group,
   MultiSelect,
-  NumberInput,
   Select,
   Stack,
   Switch,
@@ -66,13 +65,14 @@ export function DatabaseValueEditor({
     );
   if (property.type === "number")
     return (
-      <NumberInput
+      <TextInput
+        inputMode="decimal"
         aria-label={ariaLabel}
         autoFocus={autoFocus}
         value={
           typeof value === "number" || typeof value === "string" ? value : ""
         }
-        onChange={onChange}
+        onChange={(event) => onChange(event.currentTarget.value)}
         onBlur={onBlur}
       />
     );

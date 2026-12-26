@@ -1,5 +1,10 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 
+export function databaseEmbedLimit(value: unknown) {
+  if (value === 'all') return 'all';
+  return [5, 10, 25, 50].includes(Number(value)) ? Number(value) : 10;
+}
+
 export const DatabaseEmbed = Node.create<{ view: any }>({
   name: 'databaseEmbed',
   group: 'block',
@@ -14,6 +19,14 @@ export const DatabaseEmbed = Node.create<{ view: any }>({
         default: null,
         parseHTML: (el) => el.getAttribute('data-database-id'),
         renderHTML: (attrs) => ({ 'data-database-id': attrs.databaseId }),
+      },
+      rowLimit: {
+        default: 10,
+        parseHTML: (el) =>
+          databaseEmbedLimit(el.getAttribute('data-row-limit')),
+        renderHTML: (attrs) => ({
+          'data-row-limit': databaseEmbedLimit(attrs.rowLimit),
+        }),
       },
       viewId: {
         default: null,

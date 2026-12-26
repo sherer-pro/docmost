@@ -118,18 +118,38 @@ export class PersistenceExtension implements Extension {
       return doc;
     }
 
-    // if no ydoc state in db convert json in page.content to Ydoc.
+    // A second conversion would assign unrelated Yjs IDs to the same blocks.
+    // Persist the initial state once so offline caches and concurrent opens
+    // merge with the same document, without recording a content edit.
     if (page.content) {
-      this.logger.debug(`converting json to ydoc: ${pageId}`);
-
-      const ydoc = TiptapTransformer.toYdoc(
-        page.content,
-        'default',
-        tiptapExtensions,
-      );
-
-      Y.encodeStateAsUpdate(ydoc);
-      return ydoc;
+      return executeTx(this.db, async (trx) => {
+        const locked = await this.pageRepo.findById(pageId, {
+          withLock: true,
+          withSpaceReadLock: true,
+          includeContent: true,
+          includeYdoc: true,
+          trx,
+        });
+        if (!locked) return;
+        if (locked.ydoc) {
+          const doc = new Y.Doc();
+          Y.applyUpdate(doc, new Uint8Array(locked.ydoc));
+          return doc;
+        }
+        if (!locked.content) return new Y.Doc();
+        const doc = TiptapTransformer.toYdoc(
+          locked.content,
+          'default',
+          tiptapExtensions,
+        );
+        await trx
+          .updateTable('pages')
+          .set({ ydoc: Buffer.from(Y.encodeStateAsUpdate(doc)) })
+          .where('id', '=', locked.id)
+          .where('ydoc', 'is', null)
+          .execute();
+        return doc;
+      });
     }
 
     this.logger.debug(`creating fresh ydoc: ${pageId}`);

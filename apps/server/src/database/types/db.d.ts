@@ -778,6 +778,7 @@ export interface DatabaseRows {
 }
 
 export interface Databases {
+  keyPropertyIds: string[] | null;
   createdAt: Generated<Timestamp>;
   creatorId: string | null;
   deletedAt: Timestamp | null;

@@ -23,6 +23,47 @@ describe('DocmostArchiveImportService V5 admission', () => {
     { assertTask: jest.fn() } as any,
   );
 
+  it('maps V5 record layouts to imported property IDs and rejects cross-database keys', async () => {
+    const values = jest
+      .fn()
+      .mockReturnValue({ execute: async () => undefined });
+    const params = {
+      data: {
+        databases: [
+          { id: 'd', keyPropertyIds: ['b', 'a'], descriptionContent: null },
+          { id: 'legacy' },
+        ],
+        databaseProperties: ['a', 'b'].map((id) => ({
+          id,
+          databaseId: 'd',
+          type: 'number',
+        })),
+        databaseRows: [],
+        databaseCells: [],
+        databaseViews: [],
+      },
+      databaseIdMap: new Map([
+        ['d', 'new'],
+        ['legacy', 'old'],
+      ]),
+      propertyIdMap: new Map([
+        ['a', 'one'],
+        ['b', 'two'],
+      ]),
+      fileTask: {},
+      trx: { insertInto: () => ({ values }) },
+    };
+    await (service as any).insertDatabases(params);
+    expect(values.mock.calls[0][0].map((db) => db.keyPropertyIds)).toEqual([
+      ['two', 'one'],
+      null,
+    ]);
+    params.data.databases[1].keyPropertyIds = ['a'];
+    await expect((service as any).insertDatabases(params)).rejects.toThrow(
+      'Invalid archive key properties',
+    );
+  });
+
   it.each([2, 3, 4, 6])(
     'rejects schema %s again in the worker',
     async (schemaVersion) => {

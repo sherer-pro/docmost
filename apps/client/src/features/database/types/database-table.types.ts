@@ -110,6 +110,7 @@ export interface IDatabaseRowsPage {
 
 export interface IDatabaseRowContext {
   database: {
+    keyPropertyIds?: string[] | null;
     id: string;
     name: string;
   };

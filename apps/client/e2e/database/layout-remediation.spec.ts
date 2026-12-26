@@ -70,7 +70,7 @@ for (const theme of ["light", "dark"]) {
         const table = page.locator("table[data-sparse=true]");
         await expect(table).toBeVisible();
         const scroll = table.locator(
-          "xpath=ancestor::*[contains(@class,'mantine-ScrollArea-viewport')][1]",
+          "xpath=ancestor::*[@data-database-grid][1]",
         );
         const geometry = await scroll.evaluate((node) => ({
           client: node.clientWidth,
@@ -145,16 +145,37 @@ for (const theme of ["light", "dark"]) {
       await expect(
         column.getByRole("button", { name: "Row 0", exact: true }),
       ).toBeVisible();
-      const viewport = board.locator(
-        "xpath=ancestor::*[contains(@class,'mantine-ScrollArea-viewport')][1]",
-      );
-      const client = await viewport.evaluate((node) => node.clientWidth);
+      const client = await board.evaluate((el) => el.clientWidth);
       expect((await column.boundingBox())!.width).toBeLessThanOrEqual(
         client + 1,
       );
-      const scrollWidth = await viewport.evaluate((node) => node.scrollWidth);
-      if (width < 768) expect(scrollWidth).toBeGreaterThan(client);
-      else expect(scrollWidth).toBeGreaterThanOrEqual(client);
+      if (width < 768) {
+        expect(
+          await board.evaluate((el) => el.scrollWidth),
+        ).toBeLessThanOrEqual(client + 1);
+        await expect(board.getByRole("group")).toHaveCount(1);
+        await expect(page.getByRole("tab", { name: /Alpha/ })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        await page.getByRole("tab", { name: /Beta/ }).click();
+        await expect(
+          board.getByRole("group", { name: "Beta", exact: true }),
+        ).toBeVisible();
+        await page.getByRole("tab", { name: /Alpha/ }).click();
+      } else {
+        await page.getByRole("button", { name: "Expand board" }).click();
+        const lanes = page.locator("[data-column-key]");
+        await expect(lanes).toHaveCount(3);
+        await lanes.nth(1).evaluate((el) => {
+          el.scrollTop = 450;
+        });
+        expect(
+          await lanes.nth(1).evaluate((el) => el.scrollTop),
+        ).toBeGreaterThan(300);
+        expect(await lanes.nth(0).evaluate((el) => el.scrollTop)).toBe(0);
+        await page.getByRole("button", { name: "Collapse board" }).click();
+      }
       const toolbar = page.getByRole("toolbar", {
         name: "View settings",
         exact: true,

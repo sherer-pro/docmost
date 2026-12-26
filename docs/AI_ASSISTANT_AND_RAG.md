@@ -1,6 +1,6 @@
 # AI assistant, smart search (RAG), and MCP (inbound and outbound)
 
-<!-- ai-admin-guide-contract-version: 57 -->
+<!-- ai-admin-guide-contract-version: 58 -->
 
 Local attachment search indexes UTF-8 `.md` and `.txt` content as well as the
 existing PDF and DOCX extraction. The existing 50 MiB file and 1000000-character
@@ -1237,6 +1237,8 @@ self-reference with the selected grammatical gender. A new name therefore
 applies to subsequent send, retry, and regenerate operations without changing
 the fingerprint or historical messages. Auxiliary title generation and editor
 selection transforms do not receive this directive.
+
+The database migration `20261225T220000-database-key-properties.ts` adds an optional display order for record properties. This order and each database embed's initial row limit apply only to rendering. They do not grant access, constrain AI or RAG retrieval, or truncate exports. The down migration drops only the display preference.
 
 ### AI and RAG migration ledger
 

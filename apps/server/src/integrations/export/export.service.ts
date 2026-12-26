@@ -2826,6 +2826,7 @@ export class ExportService {
         name: database.name,
         description: database.description,
         descriptionContent: database.descriptionContent,
+        keyPropertyIds: database.keyPropertyIds,
         icon: database.icon,
       }),
     );

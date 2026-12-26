@@ -11,6 +11,7 @@ import { PostgresJSDialect } from 'kysely-postgres-js';
 import { postgres } from '../src/database/postgres-client';
 import { up as createDatabaseTables } from '../src/database/migrations/20260301T120000-databases';
 import { up as addViewRowOrder } from '../src/database/migrations/20261030T190000-database-view-row-order';
+import { up as addKeyProperties } from '../src/database/migrations/20261225T220000-database-key-properties';
 import { up as addComputedProperties } from '../src/database/migrations/20261031T130000-database-computed-and-file-properties';
 import {
   up as addRevisions,
@@ -141,6 +142,7 @@ suite('Database tables PostgreSQL acceptance', () => {
     await addRevisions(db);
     await addViewRowOrder(db);
     await addComputedProperties(db);
+    await addKeyProperties(db);
     await sql`create table ai_runs(id uuid primary key, user_id uuid, workspace_id uuid, space_id uuid, page_id uuid, database_context jsonb, status text, sequence integer default 1, heartbeat_at timestamptz, enqueued_at timestamptz, updated_at timestamptz)`.execute(
       db,
     );
@@ -377,8 +379,37 @@ suite('Database tables PostgreSQL acceptance', () => {
       ]),
     });
     expect(legacy).toMatchObject([{ pageId: ids[100], canWrite: true }]);
-    const context = await service.getRowContextByPage(ids[100], actor, workspaceId);
+    const context = await service.getRowContextByPage(
+      ids[100],
+      actor,
+      workspaceId,
+    );
     expect(context.row.pageId).toBe(ids[100]);
+    const keyPropertyIds = [propertyIds[2], propertyIds[0]];
+    await service.updateDatabase(
+      databaseId,
+      { keyPropertyIds, expectedKeyPropertyIds: null },
+      actor,
+      workspaceId,
+    );
+    expect(
+      (await service.getRowContextByPage(ids[100], actor, workspaceId)).database
+        .keyPropertyIds,
+    ).toEqual(keyPropertyIds);
+    await expect(
+      service.updateDatabase(
+        databaseId,
+        { keyPropertyIds: [randomUUID()] },
+        actor,
+        workspaceId,
+      ),
+    ).rejects.toThrow('Invalid key properties');
+    await service.updateDatabase(
+      databaseId,
+      { keyPropertyIds: null },
+      actor,
+      workspaceId,
+    );
     expect(context.cells).toContainEqual(
       expect.objectContaining({ propertyId: propertyIds[0] }),
     );

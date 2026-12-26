@@ -110,7 +110,12 @@ export function useUpdateDatabaseMutation(
     scope: { id: `database-metadata:${databaseId}` },
     mutationFn: (payload: IUpdateDatabasePayload) =>
       updateDatabase(databaseId as string, payload),
-    onSuccess: (updatedDatabase) => {
+    onSuccess: (updatedDatabase, payload) => {
+      if (payload.keyPropertyIds !== undefined)
+        void invalidateDatabaseRowContext(
+          { databaseId },
+          { client: queryClient },
+        );
       syncDatabaseTreeNode(updatedDatabase);
 
       if (databaseId) {

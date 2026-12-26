@@ -794,6 +794,22 @@ export class DocmostArchiveImportService {
       trx,
     } = params;
     if ((data.databases?.length ?? 0) === 0) return;
+    const propertyOwners = new Map(
+      (data.databaseProperties ?? []).map((p) => [p.id, p.databaseId]),
+    );
+    for (const database of data.databases) {
+      const keys = database.keyPropertyIds;
+      if (
+        keys != null &&
+        (!Array.isArray(keys) ||
+          new Set(keys).size !== keys.length ||
+          keys.some(
+            (id) =>
+              propertyOwners.get(id) !== database.id || !propertyIdMap.has(id),
+          ))
+      )
+        throw new BadRequestException('Invalid archive key properties');
+    }
 
     await trx
       .insertInto('databases')
@@ -804,6 +820,9 @@ export class DocmostArchiveImportService {
             ? (pageIdMap.get(database.pageId) ?? null)
             : null,
           name: database.name,
+          keyPropertyIds:
+            database.keyPropertyIds?.map((id) => propertyIdMap.get(id)!) ??
+            null,
           description: database.description,
           descriptionContent: this.rewritePmNode(
             structuredClone(database.descriptionContent),

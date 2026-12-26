@@ -118,8 +118,29 @@ ordinary use. Migration `20261030T190000-database-view-row-order.ts` adds only
 view ordering data. Its down loses that preference; it does not delete cells.
 An application downgrade also needs an explicit decision about format 3 layouts.
 
-A row opens in a URL-addressable side panel without unmounting the table. It
-reuses document property editors, the collaborative body and title editors,
+A row opens full screen under 768 CSS pixels or in a non-blocking right panel
+on wider screens. The originating table or board remains mounted. The first
+open pushes one history entry, subsequent record changes replace that entry,
+and Back restores the last row in the originating block. Closing a direct
+record link removes the record parameter locally. Board navigation keeps the
+original group even when the current card moves. Status tabs on phones display
+one group at a time. Swipe changes the active group, and the card menu changes
+the status. Desktop boards scroll with the page until explicitly expanded.
+Only the expanded layout scrolls each column independently.
+
+Migration `20261225T220000-database-key-properties.ts` adds nullable
+`databases.key_property_ids`. The existing database PATCH accepts ordered
+`keyPropertyIds` and an optional `expectedKeyPropertyIds` for optimistic
+concurrency. Null defaults to the first three active properties in database
+order. An empty array explicitly hides all properties in the preview. The
+preview displays at most three, followed by a disclosure for the full ordered
+set. The selection belongs to the database, independent of card or column
+visibility. Writes require database management and page write access. The
+database mutation lock protects validation, concurrent changes and property
+deletion. V5 archives retain the optional selection and both import and copy
+remap it to the new property IDs. Downgrade drops this display setting.
+
+The record panel reuses document property editors, the collaborative body and title editors,
 comments and restorable history. Page ACL and the record's own editing preference
 apply independently of the database description. A `jotai-scope` provider isolates
 editor, search, comment, history and database-context atoms while sharing user,
@@ -127,6 +148,12 @@ session and query state. Find and comment events carry their owning editor or
 page ID; changing the record title does not navigate the database URL. Previous
 and next query neighbors across the full filtered, sorted and accessible selection; a direct `record` URL loads its page
 independently. Table scroll, selection and the local view survive closing it.
+
+When a record or ordinary page only has JSON content, its first collaboration
+load persists the initial Yjs state under the page lock. Concurrent and later
+loads reuse those block identities. This initialization updates only the Yjs
+column, without publishing an edit or changing the visible page metadata.
+It does not repair previously persisted duplicates.
 
 The pinned React Router patch memoizes Link's combined DOM ref. A query-only
 navigation otherwise detaches stateful Floating UI references and can enter a
@@ -142,6 +169,9 @@ Local document-content cache updates give the UUID and slug aliases the same
 snapshot, including the same `Date` instance. Separate equal-looking timestamps
 can otherwise keep alias subscriptions exchanging objects during collaborative
 editor initialization. The cache helper also rejects a mismatched page ID.
+When the header and editor read opposite aliases, an effect only mirrors the
+snapshot still present in its source cache. It preserves the query timestamp
+and skips a newer target so a stale render cannot roll back an edit.
 
 The compact toolbar groups view selection, layout, shared save and view settings.
 Property creation opens separately; view names and deletion live in settings.
@@ -149,7 +179,7 @@ Readers can use personal filters and choose whether to pin the toolbar; the
 preference is local to the user and database. Embedded toolbars are not sticky.
 
 Below 48em the toolbar keeps row creation, the view selector and an accessible
-settings button. Layout, property creation, shared save and pin controls live in
+settings button, plus a layout shortcut. Property creation, shared save and pin controls live in
 the settings drawer. Below 360px row creation uses its labeled plus button to
 leave enough space for the view selector. A title-only table uses a fluid title
 column without the normal rich-table minimum width; restoring a property restores
@@ -159,7 +189,11 @@ Long descriptions collapse in reading mode while their editor remains mounted.
 Editing and a revealed search match expand the description.
 
 The `databaseEmbed` atom links an existing database and optional saved view.
-The source is fetched under its own ACL; container write access does not grant
+Its `rowLimit` attribute accepts 5, 10, 25, 50 or `all` and defaults to 10.
+It affects table display only. Show more and Collapse apply to one mounted
+block and never change the shared document or restrict totals or export.
+A user with document edit access can change the stored limit. The source is
+fetched under its own ACL. Container write access does not grant
 source write access. A slash command and an internal-database-link paste choice
 create the block. Removing the atom removes only the link. Public shares render
 an unavailable placeholder and make no authenticated source request. Markdown,
@@ -181,8 +215,19 @@ A manual view save binds the draft and revision to the view that initiated the
 write. Switching views does not redirect that request. The grid derives row
 order from the current query pages, so a refresh also applies removals. A
 failed next page can be retried without losing earlier rows or resetting the
-scroll position. Large grids use their configured viewport height until the
-first measurement.
+scroll position. The horizontal grid has no vertical height limit. At 100 rows
+and above, windowing uses the document scroll position and measured row heights.
+A pending deletion keeps the current window active even if it temporarily
+reduces the number of visible rows below that threshold.
+The active editor stays mounted across gaps. Selection and matrix paste are
+limited to the displayed portion, including rows currently outside the viewport.
+
+Number editors use an unformatted decimal input before contract validation to
+preserve both decimal separators, including a single composition or paste event.
+On phones, clipped and complex fields use a bottom sheet. Only Done commits
+the draft. Clear edits the draft and Cancel discards it. Failed writes keep the
+editor open. A revision conflict requires reviewing the latest value before
+applying the draft.
 
 Page duplication writes parents before descendants. Pages, linked database
 records, cells and view positions are inserted in batches of at most 1,000

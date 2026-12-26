@@ -11,6 +11,7 @@ import {
   titleEditorAtom,
 } from "@/features/editor/atoms/editor-atoms";
 import {
+  reconcileClosedPageTitle,
   updatePageData,
   useUpdateTitlePageMutation,
 } from "@/features/page/queries/page-query";
@@ -189,8 +190,11 @@ export function TitleEditor({
         },
       };
 
-      if (titleEditor.isDestroyed || page.title !== titleEditor.getText())
+      if (titleEditor.isDestroyed) {
+        reconcileClosedPageTitle(page, title);
         return;
+      }
+      if (page.title !== titleEditor.getText()) return;
 
       updatePageData(page);
 

@@ -1,3 +1,4 @@
+import { useMediaQuery } from "@mantine/hooks";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Anchor,
@@ -43,6 +44,7 @@ type RecordScope = {
   viewState: DatabaseViewState;
   viewId?: string;
   groupKey?: string;
+  adjacent?: (string | undefined)[];
 };
 
 const Comments = lazy(
@@ -54,7 +56,7 @@ type RecordDrawerProps = {
   scope: RecordScope;
   spaceSlug: string;
   isEditable: boolean;
-  onNavigate: (pageId: string) => void;
+  onNavigate: (pageId: string, direction: -1 | 1) => void;
   onClose: () => void;
 };
 
@@ -104,6 +106,7 @@ function ScopedRecordDrawer({
   onToggleProperties: () => void;
 }) {
   const { t } = useTranslation();
+  const mobile = useMediaQuery("(max-width: 767px)");
   const { data: drawerPage } = usePageQuery({ pageId: pageId ?? undefined });
   const content = useRef<HTMLDivElement>(null);
   const editor = useAtomValue(pageEditorAtom);
@@ -115,7 +118,41 @@ function ScopedRecordDrawer({
       opened={Boolean(pageId)}
       onClose={onClose}
       position="right"
-      size="xl"
+      size={mobile ? "100%" : "min(640px, 56vw)"}
+      withOverlay={!!mobile}
+      lockScroll={!!mobile}
+      trapFocus={!!mobile}
+      returnFocus={false}
+      transitionProps={{ duration: 140 }}
+      styles={{
+        inner: { pointerEvents: mobile ? "auto" : "none" },
+        content: {
+          pointerEvents: "auto",
+          height: "100dvh",
+          maxHeight: "100dvh",
+          borderLeft: "1px solid var(--mantine-color-default-border)",
+        },
+        header: {
+          position: "absolute",
+          right: 8,
+          top: 6,
+          padding: 0,
+          minHeight: 32,
+          zIndex: 2,
+        },
+        title: {
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clipPath: "inset(50%)",
+        },
+        body: {
+          paddingTop: 8,
+          paddingInline: mobile ? 12 : 20,
+          paddingBottom: "max(16px,env(safe-area-inset-bottom))",
+        },
+      }}
       title={
         <Text
           component="span"
@@ -198,7 +235,7 @@ function Record({
   scope: RecordScope;
   spaceSlug: string;
   isEditable: boolean;
-  onNavigate: (id: string) => void;
+  onNavigate: (id: string, direction: -1 | 1) => void;
   propertiesOpened: boolean;
   onToggleProperties: () => void;
 }) {
@@ -239,6 +276,7 @@ function Record({
       );
     },
   });
+  const adjacent = scope.adjacent ?? neighbors.data;
   const [, setHistory] = useAtom(historyAtoms);
   const editor = useAtomValue(pageEditorAtom);
   const titleEditor = useAtomValue(titleEditorAtom);
@@ -309,20 +347,22 @@ function Record({
   }
   const canWrite = isEditable && page.access?.capabilities?.canWrite === true;
   return (
-    <Stack>
-      <Group ref={actions} tabIndex={-1} justify="space-between">
-        <Group>
+    <Stack gap="xs">
+      <Group ref={actions} tabIndex={-1} gap={4} pr={38}>
+        <Group gap={4}>
           <Button
+            size="compact-sm"
             variant="default"
-            disabled={!neighbors.data?.[0]}
-            onClick={() => onNavigate(neighbors.data![0]!)}
+            disabled={!adjacent?.[0]}
+            onClick={() => onNavigate(adjacent![0]!, -1)}
           >
             {t("dbBoard.previous")}
           </Button>
           <Button
+            size="compact-sm"
             variant="default"
-            disabled={!neighbors.data?.[1]}
-            onClick={() => onNavigate(neighbors.data![1]!)}
+            disabled={!adjacent?.[1]}
+            onClick={() => onNavigate(adjacent![1]!, 1)}
           >
             {t("Next")}
           </Button>
@@ -330,11 +370,16 @@ function Record({
         <Anchor component={Link} to={`/s/${spaceSlug}/p/${page.slugId}`}>
           {t("dbBoard.openPage")}
         </Anchor>
-        <Button variant="subtle" onClick={() => setHistory(true)}>
+        <Button
+          size="compact-sm"
+          variant="subtle"
+          onClick={() => setHistory(true)}
+        >
           {t("Page history")}
         </Button>
         <Button
           variant="subtle"
+          size="compact-sm"
           disabled={!editor}
           onClick={() =>
             document.dispatchEvent(
@@ -364,8 +409,19 @@ function Record({
           {t("Retry")}
         </Button>
       )}
+      <TitleEditor
+        title={page.title ?? ""}
+        pageId={page.id}
+        slugId={page.slugId}
+        spaceSlug={spaceSlug}
+        editable={canWrite}
+        syncUrl={false}
+      />
       <Button
+        size="compact-sm"
         variant="subtle"
+        color="gray"
+        style={{ alignSelf: "flex-start" }}
         onClick={onToggleProperties}
         aria-expanded={propertiesOpened}
         aria-controls={`record-properties-${page.id}`}
@@ -377,19 +433,8 @@ function Record({
         )}
       </Button>
       <div hidden={!propertiesOpened} id={`record-properties-${page.id}`}>
-        <DocumentFieldsPanel page={page} readOnly={!canWrite} />
+        <DocumentFieldsPanel page={page} readOnly={!canWrite} compact />
       </div>
-      <Text size="xs" c="dimmed">
-        {t("docBlocks.recordContent")}
-      </Text>
-      <TitleEditor
-        title={page.title ?? ""}
-        pageId={page.id}
-        slugId={page.slugId}
-        spaceSlug={spaceSlug}
-        editable={canWrite}
-        syncUrl={false}
-      />
       <PageEditor
         pageId={page.id}
         content={page.content}

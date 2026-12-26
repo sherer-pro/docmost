@@ -3,6 +3,9 @@ import { DatabaseFileCell } from "./database-file-cell";
 import { getDatabaseCellDisplayValue } from "../utils/database-cell-value";
 import {
   alpha,
+  Button,
+  Drawer,
+  Stack,
   Badge,
   Checkbox,
   Group,
@@ -18,7 +21,7 @@ import {
   isDatabaseComputedProperty,
 } from "@docmost/api-contract";
 import { useTranslation } from "react-i18next";
-import { useMemo } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   getSpaceMemberSearchProps,
@@ -64,6 +67,8 @@ interface DatabaseCellRendererProps {
   pageReferenceUrlById?: Map<string, string | null>;
   isPageOptionsLoading?: boolean;
   cellLabel?: string;
+  mobile?: boolean;
+  onCancel?: () => void;
   onStartEdit: () => void;
   onChange: (value: unknown) => void;
   onSave: (value?: unknown) => void;
@@ -261,9 +266,11 @@ export function DatabaseCellRenderer({
   pageReferenceUrlById,
   isPageOptionsLoading = false,
   cellLabel,
-  onStartEdit,
+  mobile = false,
+  onStartEdit: begin,
+  onCancel,
   onChange,
-  onSave,
+  onSave: commit,
 }: DatabaseCellRendererProps) {
   const { t, i18n } = useTranslation();
   const theme = useMantineTheme();
@@ -283,8 +290,46 @@ export function DatabaseCellRenderer({
     );
   };
 
+  const host = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState(false);
+  const [pending, setPending] = useState(false);
+  const sheet = panel && isEditing && isEditable;
+  const onStartEdit = () => {
+    const cell = host.current;
+    const rect = cell?.getBoundingClientRect();
+    const grid = cell?.closest("[data-database-grid]");
+    const bounds = grid?.getBoundingClientRect();
+    const title = cell?.closest("tr")?.querySelector("a")?.closest("td");
+    const left =
+      title && getComputedStyle(title).position === "sticky"
+        ? title.getBoundingClientRect().right
+        : (bounds?.left ?? 0);
+    const clipped =
+      rect &&
+      (rect.left < left ||
+        rect.right > Math.min(innerWidth, bounds?.right ?? innerWidth) ||
+        rect.width < 110);
+    const simple = [
+      "text",
+      "multiline_text",
+      "number",
+      "phone",
+      "email",
+      "url",
+    ].includes(property.type);
+    setPanel(
+      !!mobile &&
+        (!simple ||
+          !!clipped ||
+          (typeof value === "string" &&
+            (value.length > 48 || value.includes("\n")))) &&
+        property.type !== "file",
+    );
+    begin();
+  };
+  const onSave = sheet ? () => {} : commit;
   const shouldRenderDropdownEditor =
-    isEditable && isDropdownPropertyType(property.type);
+    isEditable && !mobile && isDropdownPropertyType(property.type);
   const shouldRenderEditor =
     isEditable && (isEditing || shouldRenderDropdownEditor);
 
@@ -378,6 +423,7 @@ export function DatabaseCellRenderer({
           <Checkbox
             aria-label={checkboxLabel}
             checked={checked}
+            size={mobile ? "md" : "sm"}
             onChange={(event) => {
               const nextChecked = event.currentTarget.checked;
               onChange(nextChecked);
@@ -535,7 +581,7 @@ export function DatabaseCellRenderer({
           property={property}
           value={editorValue}
           onChange={onChange}
-          onSave={onSave}
+          onSave={sheet ? undefined : onSave}
           onBlur={handleBlurSave}
           label={cellLabel}
           autoFocus={autoFocus}
@@ -709,17 +755,27 @@ export function DatabaseCellRenderer({
 
   return (
     <div
+      ref={host}
+      data-database-value=""
       onClick={() => {
         if (
           !isEditing &&
           isEditable &&
           property.type !== "checkbox" &&
-          !isDropdownPropertyType(property.type)
+          (mobile || !isDropdownPropertyType(property.type)) &&
+          property.type !== "file"
         ) {
           onStartEdit();
         }
       }}
       style={{
+        ...(mobile &&
+          !isEditing && {
+            minHeight: 32,
+            display: "grid",
+            gridTemplateColumns: "minmax(0,1fr)",
+            alignItems: "center",
+          }),
         cursor: isEditable
           ? property.type === "checkbox"
             ? "pointer"
@@ -729,9 +785,144 @@ export function DatabaseCellRenderer({
           : "default",
       }}
     >
-      {shouldRenderEditor
-        ? renderEditorByType(property.type)
-        : renderViewValue()}
+      {sheet ? (
+        <>
+          {renderViewValue()}
+          <CellSheet
+            title={cellLabel ?? property.name}
+            pending={pending}
+            onClose={() => {
+              if (!pending) onCancel?.();
+            }}
+            onClear={() => onChange(null)}
+            onConfirm={async () => {
+              if (pending) return;
+              setPending(true);
+              try {
+                await commit(editorValue);
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            {renderEditorByType(property.type)}
+          </CellSheet>
+        </>
+      ) : shouldRenderEditor ? (
+        renderEditorByType(property.type)
+      ) : (
+        renderViewValue()
+      )}
     </div>
+  );
+}
+
+function CellSheet({
+  title,
+  pending,
+  onClose,
+  onConfirm,
+  onClear,
+  children,
+}: {
+  title: string;
+  pending: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  onClear: () => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [viewport, setViewport] = useState({
+    height: window.innerHeight,
+    bottom: 0,
+  });
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const size = () =>
+      setViewport({
+        height: view.height,
+        bottom: Math.max(0, innerHeight - view.height - view.offsetTop),
+      });
+    size();
+    view.addEventListener("resize", size);
+    view.addEventListener("scroll", size);
+    return () => {
+      view.removeEventListener("resize", size);
+      view.removeEventListener("scroll", size);
+    };
+  }, []);
+  return (
+    <Drawer
+      opened
+      position="bottom"
+      size="auto"
+      closeOnClickOutside={false}
+      onClose={onClose}
+      withCloseButton={false}
+      title={
+        <Text fw={600} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+          {title}
+        </Text>
+      }
+      styles={{
+        inner: {
+          bottom: viewport.bottom,
+          top: "auto",
+          height: viewport.height,
+        },
+        content: {
+          height: "fit-content",
+          alignSelf: "flex-end",
+          maxHeight: viewport.height * 0.94,
+          borderRadius: "16px 16px 0 0",
+        },
+        body: { paddingBottom: "max(16px, env(safe-area-inset-bottom))" },
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      onPaste={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Stack gap="sm" data-cell-sheet="">
+        <fieldset
+          disabled={pending}
+          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+        >
+          {children}
+        </fieldset>
+        <Group
+          gap={6}
+          justify="space-between"
+          bg="var(--mantine-color-body)"
+          pos="sticky"
+          bottom={0}
+          py="xs"
+        >
+          <Button
+            px="xs"
+            variant="subtle"
+            color="gray"
+            disabled={pending}
+            onClick={onClear}
+          >
+            {t("Clear")}
+          </Button>
+          <Group gap={4}>
+            <Button
+              px="xs"
+              variant="default"
+              disabled={pending}
+              onClick={onClose}
+            >
+              {t("Cancel")}
+            </Button>
+            <Button px="xs" loading={pending} onClick={onConfirm}>
+              {t("Done")}
+            </Button>
+          </Group>
+        </Group>
+      </Stack>
+    </Drawer>
   );
 }

@@ -608,6 +608,7 @@ describe('PageService duplicatePage properties', () => {
           description: 'Description',
           descriptionContent: { type: 'doc' },
           icon: 'database-icon',
+          keyPropertyIds: ['property-select'],
           deletedAt: null,
         },
       ],
@@ -804,6 +805,9 @@ describe('PageService duplicatePage properties', () => {
       }),
     );
     expect(copiedDatabase.id).not.toBe('database-old');
+    expect(copiedDatabase.keyPropertyIds).toEqual([
+      propertyByName.get('Priority').id,
+    ]);
     expect(copiedProperties).toHaveLength(3);
     expect(propertyByName.get('Priority')).toEqual(
       expect.objectContaining({

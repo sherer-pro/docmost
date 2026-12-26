@@ -187,6 +187,147 @@ for (const theme of ["light", "dark"])
     });
   }
 
+test("decimal paste validates input and ranges before writing", async ({
+  page,
+  browserName,
+  context,
+}) => {
+  await page.goto(fixtureUrl);
+  const amount = page.locator(
+    `[data-database-cell-key="${rowId(0)}:50000000-0000-4000-8000-000000000002"]`,
+  );
+  await amount.press("F2");
+  const input = amount.getByRole("textbox");
+  await input.fill("1.2,3");
+  await input.press("Enter");
+  await expect(input).toHaveValue("1.2,3");
+  expect(
+    (await state(page)).requests.filter((r) => r.method === "PATCH"),
+  ).toHaveLength(0);
+  if (browserName === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("-3,25"));
+    await input.selectText();
+    await input.press("Control+v");
+    await expect(input).toHaveValue("-3,25");
+    await input.press("Enter");
+    await expect
+      .poll(async () => (await state(page)).rows[0].cells[1].value)
+      .toBe(-3.25);
+  } else await input.press("Escape");
+  await amount.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "3,25\n0");
+    const event = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: data,
+    });
+    // Firefox strips constructor-supplied data from an untrusted paste event.
+    Object.defineProperty(event, "clipboardData", { value: data });
+    if (event.clipboardData?.getData("text") !== "3,25\n0")
+      throw new Error("The decimal paste fixture lost its payload");
+    el.dispatchEvent(event);
+  });
+  await expect
+    .poll(async () =>
+      (await state(page)).rows.slice(0, 2).map((r) => r.cells[1].value),
+    )
+    .toEqual([3.25, 0]);
+});
+
+test("mobile edits keep complex drafts until confirmation", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(fixtureUrl + "?embedded=1");
+  const cell = page.locator(
+    `[data-database-cell-key="${rowId(0)}:50000000-0000-4000-8000-000000000003"]`,
+  );
+  await cell.locator(":scope > div").click();
+  const panel = page.getByRole("dialog");
+  await expect(panel).toBeVisible();
+  await panel.getByLabel("Date: Row 0: Start").fill("2026-12-25");
+  await page.screenshot({ path: info.outputPath("sheet.png") });
+  const writes = async () =>
+    (await state(page)).requests.filter(
+      (item) => item.method === "PATCH" && item.path.endsWith("/cells"),
+    );
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  expect(await writes()).toHaveLength(0);
+  await cell.locator(":scope > div").click();
+  await panel.getByLabel("Date: Row 0: Start").fill("2026-12-24");
+  await panel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  expect(await writes()).toHaveLength(1);
+  expect((await state(page)).rows[0].cells[2].value.start).toBe("2026-12-24");
+});
+
+test("mobile board swipe changes columns without moving cards", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(fixtureUrl);
+  await page.getByRole("button", { name: "Kanban", exact: true }).click();
+  const board = page.getByRole("region", { name: "Kanban" });
+  await expect(
+    board.getByRole("button", { name: "Row 0", exact: true }),
+  ).toBeVisible();
+  // Firefox desktop has no Touch constructor. Use the same event payload on each engine.
+  await board.evaluate((node) => {
+    for (const [name, x] of [
+      ["touchstart", 250],
+      ["touchend", 85],
+    ] as const) {
+      const point = { identifier: 1, clientX: x, clientY: 310 };
+      const event = new Event(name, { bubbles: true, cancelable: true });
+      Object.assign(event, {
+        touches: name === "touchstart" ? [point] : [],
+        changedTouches: [point],
+      });
+      node.dispatchEvent(event);
+    }
+  });
+  await expect(page.getByRole("tab", { name: /Beta/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(
+    (await state(page)).requests.filter((item) => item.method === "PATCH"),
+  ).toHaveLength(0);
+  expect(page.url()).not.toContain("record=");
+});
+
+test("embeds share the page scroll but not the visible row limit", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(fixtureUrl + "?embedded=1&twice=1");
+  const roots = page.locator("[data-database-root]");
+  const first = roots.first(),
+    second = roots.nth(1);
+  await expect(first.locator("tr[data-row-id]")).toHaveCount(5);
+  await expect(second.locator("tr[data-row-id]")).toHaveCount(10);
+  await second.getByRole("button", { name: /Show more/ }).click();
+  await expect(second.locator("tr[data-row-id]")).toHaveCount(20);
+  await expect(first.locator("tr[data-row-id]")).toHaveCount(5);
+  const grid = second.locator("[data-database-grid]");
+  const size = await grid.evaluate((el) => [
+    el.scrollHeight - el.clientHeight,
+    el.clientWidth,
+    el.closest("[data-type]")!.clientWidth,
+  ]);
+  expect(size[0]).toBeLessThanOrEqual(1);
+  expect(size[1]).toBe(size[2]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await second.getByRole("button", { name: "Collapse", exact: true }).click();
+  await expect(second.locator("tr[data-row-id]")).toHaveCount(10);
+  await page.screenshot({ path: info.outputPath("embed-390.png") });
+});
+
 test("the first page stays virtualized before its viewport can be measured", async ({
   page,
 }) => {
@@ -225,13 +366,15 @@ test("the second row page retries its failed cursor once without reloading the f
   await load.click();
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
-  await expect(page.getByText("Value 0", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.locator("[data-database-grid] tbody tr[data-row-id]").first(),
+  ).toBeVisible();
   expect(cursors).toEqual(["100"]);
   await retry.click();
   await expect(retry).toBeHidden();
   await expect(load).toBeHidden();
   expect(cursors).toEqual(["100", "100"]);
-  const viewport = page.locator(".mantine-ScrollArea-viewport").first();
+  const viewport = page.locator("html");
   await viewport.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(
     page.locator(`[data-database-cell-key="${rowId(150)}:${notesId}"]`),
@@ -276,8 +419,12 @@ test("refreshing two loaded pages removes missing rows and follows the new sort 
   await page.getByRole("textbox", { name: "View", exact: true }).click();
   await page.getByRole("option", { name: "By amount", exact: true }).click();
   const load = page.getByRole("button", { name: "Load more", exact: true });
+  await load.scrollIntoViewIfNeeded();
+  await expect(page.getByRole("link",{name:"Row 99",exact:true})).toBeVisible();
   await load.click();
   await expect(load).toBeHidden();
+  // Loading at the end of a document grid leaves the page near the loaded rows.
+  await page.evaluate(()=>window.scrollTo(0,0));
   const cells = page.locator(`[data-database-cell-key$=":${notesId}"]`);
   await expect(cells.first()).toHaveText("Value 0");
   const peer = await request.patch(
@@ -311,7 +458,12 @@ test("editing preserves loaded pages and scroll and sends one save", async ({
   page,
 }) => {
   await page.goto(fixtureUrl);
-  await page.getByRole("button", { name: "Load more", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load more", exact: true });
+  await load.scrollIntoViewIfNeeded();
+  await expect(
+    page.getByRole("link", { name: "Row 99", exact: true }),
+  ).toBeVisible();
+  await load.click();
   await expect
     .poll(
       async () =>
@@ -320,7 +472,7 @@ test("editing preserves loaded pages and scroll and sends one save", async ({
         ).length,
     )
     .toBeGreaterThanOrEqual(2);
-  const viewport = page.locator(".mantine-ScrollArea-viewport").first();
+  const viewport = page.locator("html");
   await viewport.evaluate((element) => {
     element.scrollTop = 2400;
   });
@@ -577,14 +729,34 @@ test("select keyboard choice is saved once", async ({ page }) => {
   await cell.getByRole("textbox").press("ArrowDown");
   await cell.getByRole("textbox").press("Enter");
   await expect
-    .poll(
-      async () =>
-        (await state(page)).requests.filter(
-          (request) =>
-            request.method === "PATCH" && request.path.endsWith("/cells"),
-        ).length,
-    )
-    .toBe(1);
+    .poll(async () => (await state(page)).rows[0].cells[8])
+    .toMatchObject({ value: "b", revision: 2 });
+  expect(
+    (await state(page)).requests.filter(
+      (request) =>
+        request.method === "PATCH" && request.path.endsWith("/cells"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("decimal comma survives insertion as a single input event", async ({
+  page,
+}) => {
+  await page.goto(fixtureUrl);
+  const cell = page.locator(
+    `[data-database-cell-key="${rowId(0)}:50000000-0000-4000-8000-000000000002"]`,
+  );
+  await cell.press("F2");
+  const input = cell.getByRole("textbox");
+  await input.selectText();
+  await page.keyboard.insertText("3,25");
+  await expect(input).toHaveValue("3,25", { timeout: 1500 });
+  await input.press("Enter");
+  await expect
+    .poll(async () => (await state(page)).rows[0].cells[1].value)
+    .toBe(3.25);
+  await page.reload();
+  await expect(cell).toHaveText("3.25");
 });
 
 test("date range time zone and decimal values save canonically", async ({
@@ -961,7 +1133,7 @@ test("row selection snapshots checkbox values before deferred React updates", as
   });
   await expect(checkboxes.nth(0)).toBeChecked();
   await expect(checkboxes.nth(1)).toBeChecked();
-  await expect(page.getByText("Rows: 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selected: 2", { exact: true })).toBeVisible();
   await checkboxes.evaluateAll((inputs) => {
     (inputs[0] as HTMLInputElement).click();
     (inputs[1] as HTMLInputElement).click();
@@ -1034,3 +1206,38 @@ for (const undo of [true, false])
       ).toBe("/databases/10000000-0000-4000-8000-000000000001/rows/batch");
     }
   });
+
+test.describe("inline decimal input by touch", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  for (const locale of ["ru-RU", "en-US"]) {
+    test(`preserves the exact value in ${locale}`, async ({ page }) => {
+      await page.goto(`${fixtureUrl}?embedded=1&locale=${locale}`);
+      const cell = page.locator(
+        `[data-database-cell-key="${rowId(0)}:50000000-0000-4000-8000-000000000002"]`,
+      );
+      const input = cell.getByRole("textbox");
+      for (const [text, value] of [
+        ["-3,25", -3.25],
+        ["10.25", 10.25],
+        ["0", 0],
+        ["", null],
+      ] as const) {
+        await cell.locator("[data-database-value]").tap();
+        await expect(input).toHaveAttribute("inputmode", "decimal");
+        await expect(input).toBeFocused();
+        await input.selectText();
+        if (text) await page.keyboard.insertText(text);
+        else await input.press("Backspace");
+        await expect(input).toHaveValue(text);
+        await input.press("Enter");
+        await expect(input).toHaveCount(0);
+        await expect
+          .poll(async () => (await state(page)).rows[0].cells[1].value)
+          .toBe(value);
+      }
+      expect(
+        (await state(page)).requests.filter((r) => r.method === "PATCH"),
+      ).toHaveLength(4);
+    });
+  }
+});

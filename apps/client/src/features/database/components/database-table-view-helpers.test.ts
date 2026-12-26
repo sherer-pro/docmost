@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DATABASE_PROPERTY_DRAG_MIME,
-  DATABASE_ROW_VIRTUALIZATION_MIN_ROWS,
-  getDatabaseTableViewportHeight,
+  databaseRowWindow,
   getCheckboxFilterOptions,
   getSelectedPreparedRowIds,
   isDatabaseFilterControlsVisible,
@@ -15,15 +14,30 @@ import {
   shouldHandleDatabaseMatrixPaste,
   shouldShowDatabaseFilterRemove,
   shouldDeleteCellPayload,
-} from './database-table-view.helpers';
+} from "./database-table-view.helpers";
 
 describe('database-table-view helpers', () => {
-  it('uses a bounded viewport when row virtualization becomes active', () => {
-    expect(getDatabaseTableViewportHeight(99, false)).toBeUndefined();
-    expect(
-      getDatabaseTableViewportHeight(DATABASE_ROW_VIRTUALIZATION_MIN_ROWS, false),
-    ).toBe(620);
-    expect(getDatabaseTableViewportHeight(1000, true)).toBe(520);
+  it("windows rows using measured offsets and keeps small tables whole", () => {
+    const offsets = Array.from(
+      { length: 101 },
+      (_, i) => i * 50 + (i > 10 ? 500 : 0),
+    );
+    expect(databaseRowWindow(offsets.slice(0, 100), 1500, 500)).toEqual({
+      start: 0,
+      end: 99,
+    });
+    expect(databaseRowWindow(offsets.slice(0, 100), 1500, 500, true)).toEqual({
+      start: 12,
+      end: 39,
+    });
+    expect(databaseRowWindow(offsets, 1500, 500)).toEqual({
+      start: 12,
+      end: 39,
+    });
+    expect(databaseRowWindow(offsets, 6000, 500)).toEqual({
+      start: 92,
+      end: 100,
+    });
   });
 
   it('hides filter controls on mobile while keeping state applicability intact', () => {

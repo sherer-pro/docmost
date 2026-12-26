@@ -61,23 +61,26 @@ function Fixture() {
                 <div
                   className={params.has("embedded") ? "ProseMirror" : undefined}
                 >
-                  {mounted && (
-                    <div
-                      data-type={
-                        params.has("embedded") ? "databaseEmbed" : undefined
-                      }
-                    >
-                      <DatabaseTableView
-                        key={databaseId}
-                        databaseId={databaseId}
-                        spaceId={spaceId}
-                        spaceSlug="synthetic"
-                        isEditable={params.get("role") !== "reader"}
-                        embedded={params.has("embedded")}
-                        initialViewId={params.get("view") ?? undefined}
-                      />
-                    </div>
-                  )}
+                  {mounted &&
+                    (params.has("twice") ? [5, 10] : [10]).map((limit) => (
+                      <div
+                        key={limit}
+                        data-type={
+                          params.has("embedded") ? "databaseEmbed" : undefined
+                        }
+                      >
+                        <DatabaseTableView
+                          key={databaseId}
+                          databaseId={databaseId}
+                          spaceId={spaceId}
+                          spaceSlug="synthetic"
+                          isEditable={params.get("role") !== "reader"}
+                          rowLimit={limit}
+                          embedded={params.has("embedded")}
+                          initialViewId={params.get("view") ?? undefined}
+                        />
+                      </div>
+                    ))}
                 </div>
               </main>
             </BrowserRouter>

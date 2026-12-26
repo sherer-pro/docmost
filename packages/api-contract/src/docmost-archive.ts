@@ -63,6 +63,7 @@ export interface DocmostArchiveTransclusionSnapshot {
 }
 
 export interface DocmostArchiveDatabase {
+  keyPropertyIds?: string[] | null;
   id: string;
   pageId: string | null;
   name: string;

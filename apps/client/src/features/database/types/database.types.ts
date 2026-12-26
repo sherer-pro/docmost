@@ -30,6 +30,7 @@ import type {
  * Base database entity from the backend API.
  */
 export interface IDatabase {
+  keyPropertyIds?: string[] | null;
   id: string;
   workspaceId: string;
   spaceId: string;

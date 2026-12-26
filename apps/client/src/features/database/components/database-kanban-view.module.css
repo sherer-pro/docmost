@@ -14,3 +14,97 @@
   flex: 0 0 min(290px, 100cqi);
   overflow-wrap: anywhere;
 }
+
+.board[data-expanded="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  padding: var(--mantine-spacing-md);
+  background: var(--mantine-color-body);
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+.canvas {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.board[data-expanded="true"] .canvas {
+  flex: 1;
+  min-height: 0;
+}
+.board[data-expanded="true"] .columns {
+  height: 100%;
+  min-width: max-content;
+}
+.board[data-expanded="true"] .lane {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.board[data-expanded="true"] .controls {
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+.board[data-mobile="true"] .canvas {
+  overflow: visible;
+  touch-action: pan-y pinch-zoom;
+}
+.board[data-mobile="true"] .column {
+  flex-basis: 100%;
+  width: 100%;
+}
+.board .tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-margin-block-start: 9rem;
+}
+.tabs > button {
+  min-height: 44px;
+  max-width: 90%;
+  flex-shrink: 0;
+}
+.tabs :global(.mantine-Tabs-tabLabel) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lane :global(.mantine-Button-root) {
+  max-width: 100%;
+}
+
+.board[data-mobile="true"] .card {
+  position: relative;
+  padding: 8px 10px;
+}
+.board[data-mobile="true"] .card:has(.move) {
+  padding-inline-end: 46px;
+}
+.board[data-mobile="true"] .move {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 8px;
+  min-height: 36px;
+  min-width: 36px;
+}
+.statusTabs {
+  position: sticky;
+  top: calc(
+    var(--app-shell-header-offset, 0px) + 45px + var(--db-toolbar-height, 0px)
+  );
+  z-index: 4;
+  background: var(--mantine-color-body);
+}
+:global(body):has(.board[data-expanded="true"]) {
+  overflow: hidden;
+}
+.board[data-mobile="true"][data-settings="false"] .columnTitle {
+  display: none;
+}
+.board[data-mobile="true"] .tabs {
+  margin-bottom: 4px;
+}
+.board[data-mobile="true"] .tabs:before {
+  pointer-events: none;
+}

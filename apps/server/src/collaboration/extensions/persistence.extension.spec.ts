@@ -6,6 +6,11 @@ import * as Y from 'yjs';
 import { PersistenceExtension } from './persistence.extension';
 import { hashProseMirrorJson } from '../../common/helpers/prosemirror/ai-page-operation';
 
+jest.mock('../collaboration.util', () => ({
+  ...jest.requireActual('../collaboration.util'),
+  tiptapExtensions: [jest.requireActual('@tiptap/starter-kit').StarterKit],
+}));
+
 jest.mock('../../common/helpers/prosemirror/utils', () => ({
   extractMentions: jest.fn(() => []),
   extractPageMentions: jest.fn(() => []),
@@ -132,6 +137,38 @@ function createStorePayload(instance?: { unloadDocument: jest.Mock }) {
 describe('PersistenceExtension failure boundary', () => {
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('merges a reopened JSON-only record with its cached Yjs state without duplicating the body', async () => {
+    const { extension, pageRepo, trx } = createHarness();
+    const page = {
+      ...persistedPage(),
+      content: doc('single paragraph'),
+      ydoc: null,
+    };
+    pageRepo.findById.mockImplementation(async () => page);
+    const query = {
+      set: jest.fn((patch) => {
+        Object.assign(page, patch);
+        return query;
+      }),
+      where: jest.fn(() => query),
+      execute: jest.fn(async () => undefined),
+    };
+    trx.updateTable.mockReturnValue(query);
+    const load = () =>
+      extension.onLoadDocument({
+        documentName: DOCUMENT_NAME,
+        document: { isEmpty: () => true },
+      } as any);
+    const cached = await load();
+    const reopened = await load();
+    Y.applyUpdate(cached!, Y.encodeStateAsUpdate(reopened!));
+    expect(TiptapTransformer.fromYdoc(cached!, 'default').content).toHaveLength(
+      1,
+    );
+    expect(trx.updateTable).toHaveBeenCalledTimes(1);
+    expect(pageRepo.updatePage).not.toHaveBeenCalled();
   });
 
   it('retries a classified transient error while the Y.Doc is available', async () => {

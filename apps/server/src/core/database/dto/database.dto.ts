@@ -176,6 +176,18 @@ export class CreateDatabaseDto {
  */
 export class UpdateDatabaseDto {
   @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  keyPropertyIds?: string[] | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  expectedKeyPropertyIds?: string[] | null;
+
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

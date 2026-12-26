@@ -1,3 +1,6 @@
+import { useDatabaseRecord } from "./use-database-record";
+import { DatabaseKeyProperties } from "./database-key-properties";
+import { useDatabaseGrid } from "./use-database-grid";
 import { NumberPropertySettingsModal } from "./number-property-settings-modal";
 import { FormulaPropertySettingsModal } from "./formula-property-settings-modal";
 import {
@@ -38,7 +41,6 @@ import {
   Menu,
   Paper,
   Popover,
-  ScrollArea,
   Select,
   SelectProps,
   Stack,
@@ -70,9 +72,14 @@ import {
   IconGripVertical,
   IconPin,
   IconPinnedOff,
+  IconLayoutKanban,
+  IconTable,
 } from "@tabler/icons-react";
 import {
   type CSSProperties,
+  Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -83,7 +90,7 @@ import {
   DATABASE_PROPERTY_TYPES,
   DatabasePropertyType,
 } from "@docmost/api-contract";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useSetAtom } from "jotai";
 import { useAtomValue } from "jotai/react";
@@ -160,7 +167,6 @@ import {
 } from "@/features/database/utils/database-cell-value.ts";
 import {
   DATABASE_PROPERTY_DRAG_MIME,
-  getDatabaseTableViewportHeight,
   getSelectedPreparedRowIds,
   isDatabaseFilterControlsVisible,
   getCheckboxFilterOptions,
@@ -188,7 +194,14 @@ import {
 import { DatabaseFilterEditor } from "./database-filter-editor";
 import { AccessibleActionIcon } from "@/components/ui/accessible-action-icon";
 
+const DatabaseRecordDrawer = lazy(() =>
+  import("./database-record-drawer").then((module) => ({
+    default: module.DatabaseRecordDrawer,
+  })),
+);
+
 interface DatabaseTableViewProps {
+  canEditRecords?: boolean;
   databaseId: string;
   spaceId: string;
   spaceSlug: string;
@@ -197,6 +210,7 @@ interface DatabaseTableViewProps {
   canManageDictionary?: boolean;
   initialViewId?: string;
   embedded?: boolean;
+  rowLimit?: number | "all";
 }
 
 interface SelectPropertyCreationDraft {
@@ -217,8 +231,6 @@ const DEFAULT_FILTER: IDatabaseFilterCondition =
 const ROWS_PAGE_SIZE = 100;
 const MAX_FILTERS = 10;
 const DELETE_GRACE_PERIOD_MS = 6000;
-const ROW_VIRTUALIZATION_ESTIMATED_HEIGHT = 48;
-const ROW_VIRTUALIZATION_OVERSCAN = 8;
 const DATABASE_TABLE_STATE_STORAGE_PREFIX = "docmost:database-table-state";
 
 const DATABASE_PROPERTY_TYPE_ICONS: Record<DatabasePropertyType, TablerIcon> = {
@@ -278,10 +290,12 @@ export function DatabaseTableView({
   spaceId,
   spaceSlug,
   isEditable = true,
+  canEditRecords = isEditable,
   dictionaryEnabled = false,
   canManageDictionary = false,
   initialViewId,
   embedded = false,
+  rowLimit = 10,
 }: DatabaseTableViewProps) {
   const { t, i18n } = useTranslation();
   const toolbarUser = useAtomValue(currentUserAtom);
@@ -356,18 +370,7 @@ export function DatabaseTableView({
   const [selectedViewId, setSelectedViewId] = useState<string | null>(
     initialViewId ?? null,
   );
-  const [, setSearchParams] = useSearchParams();
-  const openRecord = (pageId: string) =>
-    embedded
-      ? navigate(`/s/${spaceSlug}/p/${pageId}`)
-      : setSearchParams(
-          (current) => {
-            const next = new URLSearchParams(current);
-            next.set("record", pageId);
-            return next;
-          },
-          { flushSync: true, preventScrollReset: true },
-        );
+  const [boardGroup, setBoardGroup] = useState<string>();
   const [viewNameDraft, setViewNameDraft] = useState("");
   const [viewStateDraft, setViewStateDraft] = useState<DatabaseViewState>(() =>
     normalizeDatabaseViewState(null),
@@ -463,10 +466,16 @@ export function DatabaseTableView({
     () => ({
       ...rowsExportQueryParams,
       viewId: selectedViewId ?? undefined,
-      groupKey: activeGroupKey,
-      limit: ROWS_PAGE_SIZE,
+      groupKey: viewState.kanban ? boardGroup : activeGroupKey,
+      limit: viewState.kanban ? 30 : ROWS_PAGE_SIZE,
     }),
-    [rowsExportQueryParams, activeGroupKey, selectedViewId],
+    [
+      rowsExportQueryParams,
+      activeGroupKey,
+      selectedViewId,
+      boardGroup,
+      viewState.kanban,
+    ],
   );
   const rowsServerStateSignature = `${serializedViewState}|${activeGroupKey ?? ""}`;
   const {
@@ -479,7 +488,10 @@ export function DatabaseTableView({
     fetchNextPage,
     updateRowCells,
     refetch: refetchRows,
-  } = useDatabaseRowsQuery(databaseId, rowsQueryParams);
+  } = useDatabaseRowsQuery(
+    viewState.kanban && !boardGroup ? undefined : databaseId,
+    rowsQueryParams,
+  );
   const rows = useMemo(() => rowsPage?.items ?? [], [rowsPage]);
   const [numberSettingsProperty, setNumberSettingsProperty] =
     useState<IDatabaseProperty | null>(null);
@@ -513,12 +525,11 @@ export function DatabaseTableView({
   const [bulkCheckboxValue, setBulkCheckboxValue] = useState<"true" | "false">(
     "true",
   );
-  const [tableScrollTop, setTableScrollTop] = useState(0);
-  const [tableViewportHeight, setTableViewportHeight] = useState(0);
   const [selectPropertyDraft, setSelectPropertyDraft] =
     useState<SelectPropertyCreationDraft | null>(null);
   const hasRestoredTableStateRef = useRef(false);
   const tableViewportRef = useRef<HTMLDivElement | null>(null);
+
   const pendingRowDeletionsRef = useRef<
     Map<string, { timeoutId: ReturnType<typeof setTimeout>; rowIds: string[] }>
   >(new Map());
@@ -641,10 +652,6 @@ export function DatabaseTableView({
   });
 
   const resetRowsPagination = useCallback(() => {
-    setTableScrollTop(0);
-    if (tableViewportRef.current) {
-      tableViewportRef.current.scrollTop = 0;
-    }
     queryClient.invalidateQueries({
       queryKey: DATABASE_QUERY_KEYS.rowsBase(databaseId),
     });
@@ -671,7 +678,6 @@ export function DatabaseTableView({
     draggedPropertyIdRef.current = null;
     setDraggedPropertyId(null);
     setDragOverPropertyId(null);
-    setTableScrollTop(0);
   }, [databaseId]);
 
   useEffect(() => {
@@ -762,7 +768,11 @@ export function DatabaseTableView({
   }, [tableStateStorageKey]);
 
   useEffect(() => {
-    if (!hasRestoredTableStateRef.current || typeof window === "undefined") {
+    if (
+      embedded ||
+      !hasRestoredTableStateRef.current ||
+      typeof window === "undefined"
+    ) {
       return;
     }
 
@@ -777,7 +787,14 @@ export function DatabaseTableView({
       tableStateStorageKey,
       JSON.stringify(stateToPersist),
     );
-  }, [filters, selectedViewId, sortState, tableStateStorageKey, viewState]);
+  }, [
+    embedded,
+    filters,
+    selectedViewId,
+    sortState,
+    tableStateStorageKey,
+    viewState,
+  ]);
 
   useEffect(() => {
     if (!hasRestoredTableStateRef.current) {
@@ -787,29 +804,6 @@ export function DatabaseTableView({
     setSelectedRowPageIds({});
     resetRowsPagination();
   }, [resetRowsPagination, rowsServerStateSignature]);
-
-  useEffect(() => {
-    const viewport = tableViewportRef.current;
-    if (!viewport) {
-      return;
-    }
-
-    const updateViewportHeight = () => {
-      setTableViewportHeight(viewport.clientHeight);
-    };
-
-    updateViewportHeight();
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-
-    const observer = new ResizeObserver(updateViewportHeight);
-    observer.observe(viewport);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [isMobileViewport]);
 
   // Pending deletes retain their original database closures and six-second undo window after unmount.
 
@@ -870,11 +864,19 @@ export function DatabaseTableView({
     setRenamingRowPageId(createdRow.pageId);
     setRenamingRowInitialTitle(createdRowTitle);
     setRenamingRowTitleDraft(createdRowTitle);
-    setTableScrollTop(0);
-    if (tableViewportRef.current) {
-      tableViewportRef.current.scrollTop = 0;
-    }
 
+    if (queryViewState.filter?.conditions.length || activeGroupKey) {
+      notifications.show({ message: t("dbTable.createdFiltered") });
+    }
+    requestAnimationFrame(() =>
+      tableViewportRef.current
+        ?.querySelector<HTMLInputElement>(
+          'tr[data-row-id="' +
+            createdRow.pageId +
+            '"] td input:not([type=checkbox])',
+        )
+        ?.scrollIntoView({ block: "center" }),
+    );
     const databaseNode = findDatabaseNodeInTree(treeData);
 
     if (!databaseNode) {
@@ -1438,72 +1440,110 @@ export function DatabaseTableView({
     [allPageNodes, spaceSlug, t],
   );
 
-  const preparedRows = useMemo(() => visibleRows, [visibleRows]);
-  // An optimistic removal must not expand a virtualized grid into a full render.
-  const viewportHeight = getDatabaseTableViewportHeight(
-    Math.max(preparedRows.length, rows.length),
-    Boolean(isMobileViewport),
+  const pageSize =
+    embedded && !viewState.kanban && rowLimit !== "all"
+      ? [5, 10, 25, 50].includes(rowLimit)
+        ? rowLimit
+        : 10
+      : 0;
+  const [expanded, setExpanded] = useState(0);
+  useEffect(() => {
+    setExpanded(0);
+    setSelectedRowPageIds({});
+  }, [databaseId, pageSize, rowsServerStateSignature, selectedViewId]);
+  const count = pageSize ? pageSize + expanded : visibleRows.length;
+  const preparedRows = useMemo(
+    () => visibleRows.slice(0, count),
+    [visibleRows, count],
   );
-
-  const virtualizedRows = useMemo(() => {
-    if (!viewportHeight) {
-      return {
-        rows: preparedRows,
-        startIndex: 0,
-        topOffset: 0,
-        bottomOffset: 0,
-      };
-    }
-
-    // Keep the first render bounded until ResizeObserver measures the viewport.
-    const visibleRowCount = Math.max(
-      1,
-      Math.ceil(
-        (tableViewportHeight || viewportHeight) /
-          ROW_VIRTUALIZATION_ESTIMATED_HEIGHT,
-      ),
-    );
-    const firstVisibleIndex = Math.max(
-      0,
-      Math.floor(tableScrollTop / ROW_VIRTUALIZATION_ESTIMATED_HEIGHT),
-    );
-    const maxStartIndex = Math.max(0, preparedRows.length - visibleRowCount);
-    const startIndex = Math.min(
-      Math.max(0, firstVisibleIndex - ROW_VIRTUALIZATION_OVERSCAN),
-      maxStartIndex,
-    );
-    // Clip each side independently so the grid doesn't render both buffers
-    // below the viewport when the first row is visible.
-    const endIndex = Math.min(
-      preparedRows.length,
-      firstVisibleIndex + visibleRowCount + ROW_VIRTUALIZATION_OVERSCAN,
-    );
-
-    return {
-      rows: preparedRows.slice(startIndex, endIndex),
-      startIndex,
-      topOffset: startIndex * ROW_VIRTUALIZATION_ESTIMATED_HEIGHT,
-      bottomOffset: Math.max(
-        0,
-        (preparedRows.length - endIndex) * ROW_VIRTUALIZATION_ESTIMATED_HEIGHT,
-      ),
-    };
-  }, [
+  const grid = useDatabaseGrid(
     preparedRows,
-    viewportHeight,
-    tableScrollTop,
-    tableViewportHeight,
+    renamingRowPageId ?? editingCellKey?.split(":")[0],
+    pageSize ? Math.min(count, rows.length) : rows.length,
+  );
+  const attachGrid = useCallback(
+    (element: HTMLDivElement | null) => {
+      tableViewportRef.current = element;
+      grid.setGrid(element);
+    },
+    [grid.setGrid],
+  );
+  const moreRows = visibleRows.length > count || hasNextPage;
+  const total = activeGroupKey
+    ? summaryQuery.data?.groups.find((g) => g.key === activeGroupKey)?.count
+    : summaryQuery.data?.count;
+  const remaining = Math.max(
+    0,
+    (total ?? visibleRows.length) - preparedRows.length,
+  );
+  const loadMarker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (
+      !hasNextPage ||
+      isRowsFetching ||
+      isFetchNextPageError ||
+      viewState.kanban
+    )
+      return;
+    if (count > visibleRows.length) {
+      void fetchNextPage({ cancelRefetch: false });
+      return;
+    }
+    if (
+      !embedded ||
+      rowLimit !== "all" ||
+      !loadMarker.current ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting)
+          void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: "300px" },
+    );
+    observer.observe(loadMarker.current);
+    return () => observer.disconnect();
+  }, [
+    hasNextPage,
+    isRowsFetching,
+    isFetchNextPageError,
+    viewState.kanban,
+    count,
+    visibleRows.length,
+    fetchNextPage,
+    embedded,
+    rowLimit,
   ]);
 
+  const record = useDatabaseRecord({
+    embedded,
+    rows: visibleRows,
+    pageSize,
+    count,
+    board: !!viewState.kanban,
+    groupKey: viewState.kanban ? boardGroup : activeGroupKey,
+    reveal: grid.reveal,
+    expand: setExpanded,
+    hasNext: !!hasNextPage && !isFetchNextPageError,
+    fetching: isRowsFetching,
+    fetch: useCallback(() => {
+      void fetchNextPage({ cancelRefetch: false });
+    }, [fetchNextPage]),
+  });
+  const openRecord = record.open;
   const activeFilterCount = activeServerFilters.length;
 
   const selectedRowIds = useMemo(
     () =>
-      getSelectedPreparedRowIds(
-        selectedRowPageIds,
-        preparedRows.filter((row) => row.canWrite !== false),
-      ),
-    [preparedRows, selectedRowPageIds],
+      viewState.kanban
+        ? Object.keys(selectedRowPageIds).filter((id) => selectedRowPageIds[id])
+        : getSelectedPreparedRowIds(
+            selectedRowPageIds,
+            preparedRows.filter((row) => row.canWrite !== false),
+          ),
+    [preparedRows, selectedRowPageIds, viewState.kanban],
   );
 
   useEffect(() => {
@@ -1764,6 +1804,8 @@ export function DatabaseTableView({
           ),
           draftValue: structuredClone(sourceValue),
         };
+        if (isMobileViewport && editingCellKeyRef.current === key)
+          setReviewedCellKey(key);
         setCellConflicts((previous) =>
           previous[key]?.session > session
             ? previous
@@ -1863,7 +1905,16 @@ export function DatabaseTableView({
         (line) => startPropertyIndex + line.length > displayedProperties.length,
       )
     ) {
-      notifications.show({ color: "red", message: t("dbTable.pasteBounds") });
+      notifications.show({
+        color: "red",
+        message: t(
+          pageSize &&
+            startRowIndex + matrix.length > preparedRows.length &&
+            moreRows
+            ? "dbTable.expandBeforePaste"
+            : "dbTable.pasteBounds",
+        ),
+      });
       return;
     }
     const rowsPayloadByPageId = new Map<
@@ -2619,6 +2670,26 @@ export function DatabaseTableView({
       </Popover.Dropdown>
     </Popover>
   );
+  const chooseLayout = (type: string | null) => {
+    setBoardGroup(undefined);
+    setActiveGroupKey(undefined);
+    if (type === "kanban")
+      setViewStateDraft((current) => ({
+        ...current,
+        version: 3,
+        groupBy: activeProperties.find((p) => p.type === "select")?.id ?? null,
+        kanban: {
+          columnOrder: [],
+          hiddenColumns: [],
+          cardProperties: [],
+        },
+      }));
+    else
+      setViewStateDraft(({ kanban, ...current }) => ({
+        ...current,
+        version: 3,
+      }));
+  };
   const secondaryViewControls = (
     <>
       <Select
@@ -2631,26 +2702,7 @@ export function DatabaseTableView({
           { value: "table", label: t("Table") },
           { value: "kanban", label: t("dbBoard.board") },
         ]}
-        onChange={(type) => {
-          setActiveGroupKey(undefined);
-          if (type === "kanban")
-            setViewStateDraft((current) => ({
-              ...current,
-              version: 3,
-              groupBy:
-                activeProperties.find((p) => p.type === "select")?.id ?? null,
-              kanban: {
-                columnOrder: [],
-                hiddenColumns: [],
-                cardProperties: [],
-              },
-            }));
-          else
-            setViewStateDraft(({ kanban, ...current }) => ({
-              ...current,
-              version: 3,
-            }));
-        }}
+        onChange={chooseLayout}
       />
       {selectedViewId && isEditable && (
         <Button
@@ -2677,129 +2729,275 @@ export function DatabaseTableView({
   );
 
   return (
-    <Paper withBorder radius="md" p="md">
+    <Paper
+      data-database-root=""
+      ref={record.root}
+      className={classes.root}
+      radius={0}
+      p={0}
+    >
+      {record.pageId && (
+        <Suspense fallback={<Loader aria-label={t("Loading...")} />}>
+          <DatabaseRecordDrawer
+            pageId={record.pageId}
+            scope={{
+              databaseId,
+              viewId: selectedViewId ?? undefined,
+              groupKey: record.groupKey,
+              viewState: queryViewState,
+              adjacent: record.adjacent,
+            }}
+            spaceSlug={spaceSlug}
+            isEditable={canEditRecords}
+            onNavigate={record.go}
+            onClose={record.close}
+          />
+        </Suspense>
+      )}
       <Group
         className={classes.viewToolbar}
         data-pinned={!embedded && toolbarPinned}
         role="toolbar"
         aria-label={t("dbTable.viewSettings")}
         justify="space-between"
-        mb="md"
+        mb="xs"
         align="flex-end"
         wrap="wrap"
       >
-        {isEditable && (
-          <Group gap="xs" wrap="wrap" className={classes.createControls}>
-            {!isMobileViewport && propertyCreator}
-
-            <Button
-              className={classes.createRowButton}
-              aria-label={t("Row")}
-              variant="light"
-              leftSection={<IconPlus size={14} />}
-              onClick={() => void handleCreateRow()}
-              loading={createRowMutation.isPending}
-              disabled={
-                createRowMutation.isPending || Boolean(pinnedCreatedRow)
-              }
-            >
-              <span className={classes.createRowLabel}>{t("Row")}</span>
-            </Button>
-          </Group>
-        )}
-
-        <Group
-          wrap={isMobileViewport ? "nowrap" : "wrap"}
-          className={classes.primaryViewControls}
-        >
-          <Group gap="xs" wrap="wrap" className={classes.viewSelectorGroup}>
-            <Select
-              aria-label={t("View")}
-              placeholder={t("View")}
-              w={isMobileViewport ? undefined : 200}
-              className={classes.viewSelector}
-              data={databaseViews.map((view) => ({
-                value: view.id,
-                label: view.name,
-              }))}
-              value={selectedViewId}
-              allowDeselect={false}
-              onChange={(viewId) => {
-                setSelectedViewId(viewId);
-                if (!viewId) {
-                  setViewNameDraft("");
-                }
-              }}
-              clearable
-            />
-          </Group>
-
-          {!isMobileViewport && secondaryViewControls}
-          <DatabaseViewControls
-            nameError={
-              selectedViewId && isEditable && !viewAutosave.nameValid
-                ? t("database.editor.nameRequired")
-                : undefined
-            }
-            nestedOverlayOpened={
-              propertyCreatorOpened ||
-              Boolean(formulaDraftName || formulaSettingsProperty)
-            }
-            onClose={() => setPropertyCreatorOpened(false)}
-            state={viewState}
-            properties={activeProperties}
-            onChange={(state) => {
-              setViewStateDraft(state);
-              setVisibleColumns(state.visibleColumns);
-              setActiveGroupKey(undefined);
-            }}
-          >
-            {isMobileViewport && (
-              <Group wrap="wrap">
-                {isEditable && propertyCreator}
-                {secondaryViewControls}
+        {selectedRowIds.length > 0 ? (
+          <>
+            {viewState.kanban && selectedRowIds.length > 0 && (
+              <Group>
+                <Text size="sm">
+                  {t("dbTable.selected", { count: selectedRowIds.length })}
+                </Text>
+                <Button
+                  variant="subtle"
+                  onClick={() => setSelectedRowPageIds({})}
+                >
+                  {t("Cancel")}
+                </Button>
               </Group>
             )}
-            {isEditable && (
-              <Group align="flex-end">
-                <TextInput
-                  label={t("Name")}
-                  value={viewNameDraft}
-                  data-autofocus={
-                    selectedViewId && !viewAutosave.nameValid ? true : undefined
-                  }
-                  error={
-                    selectedViewId && !viewAutosave.nameValid
-                      ? t("database.editor.nameRequired")
-                      : undefined
-                  }
-                  onChange={(event) =>
-                    setViewNameDraft(event.currentTarget.value)
-                  }
-                />
-                {!selectedViewId ? (
+            {isEditable && !viewState.kanban && selectedRowIds.length > 0 && (
+              <div className={classes.selection}>
+                <Group wrap="wrap">
+                  <Text size="sm">
+                    {t("dbTable.selected", { count: selectedRowIds.length })}
+                  </Text>
+                  <Select
+                    aria-label={t("Bulk update property")}
+                    w={220}
+                    placeholder={t("Property")}
+                    data={displayedProperties
+                      .filter(
+                        (property) =>
+                          !isDatabaseComputedProperty(property.type) &&
+                          property.type !== "file",
+                      )
+                      .map((property) => ({
+                        value: property.id,
+                        label: property.name,
+                      }))}
+                    value={bulkPropertyId}
+                    onChange={(value) => setBulkPropertyId(value)}
+                  />
+                  {activeProperties.find(
+                    (property) => property.id === bulkPropertyId,
+                  ) && (
+                    <DatabaseCellRenderer
+                      property={
+                        activeProperties.find(
+                          (property) => property.id === bulkPropertyId,
+                        )!
+                      }
+                      value={bulkValue}
+                      isEditable
+                      isEditing
+                      editingValue={bulkValue}
+                      spaceId={spaceId}
+                      pageOptions={pageReferenceOptions}
+                      pageReferenceUrlById={pageReferenceUrlById}
+                      onStartEdit={() => undefined}
+                      onChange={setBulkValue}
+                      onSave={() => undefined}
+                    />
+                  )}
                   <Button
-                    variant="default"
-                    onClick={() => void saveCurrentView()}
-                    loading={createViewMutation.isPending}
-                    disabled={!viewAutosave.nameValid}
+                    loading={batchOperations.pending}
+                    onClick={() =>
+                      void applyBulkUpdate().catch(() =>
+                        notifications.show({
+                          color: "red",
+                          message: t("dbTable.invalidValue"),
+                        }),
+                      )
+                    }
                   >
-                    {t("Create")}
+                    {t("Update")}
                   </Button>
-                ) : (
-                  <AccessibleActionIcon
-                    label={t("Delete")}
+                  <Button
                     color="red"
-                    loading={deleteViewMutation.isPending}
-                    onClick={() => void deleteCurrentView()}
+                    variant="light"
+                    onClick={bulkDeleteSelectedRows}
                   >
-                    <IconTrash size={16} />
-                  </AccessibleActionIcon>
-                )}
+                    {t("Delete")}
+                  </Button>
+                  <Button
+                    variant="subtle"
+                    onClick={() => setSelectedRowPageIds({})}
+                  >
+                    {t("Cancel")}
+                  </Button>
+                </Group>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {isEditable && (
+              <Group gap="xs" wrap="wrap" className={classes.createControls}>
+                {!isMobileViewport && propertyCreator}
+
+                <Button
+                  className={classes.createRowButton}
+                  aria-label={t("Row")}
+                  variant="light"
+                  leftSection={<IconPlus size={14} />}
+                  onClick={() => void handleCreateRow()}
+                  loading={createRowMutation.isPending}
+                  disabled={
+                    createRowMutation.isPending || Boolean(pinnedCreatedRow)
+                  }
+                >
+                  <span className={classes.createRowLabel}>{t("Row")}</span>
+                </Button>
               </Group>
             )}
-          </DatabaseViewControls>
-        </Group>
+
+            <Group
+              wrap={isMobileViewport ? "nowrap" : "wrap"}
+              className={classes.primaryViewControls}
+            >
+              <Group
+                gap="xs"
+                wrap="nowrap"
+                className={classes.viewSelectorGroup}
+              >
+                <Select
+                  aria-label={t("View")}
+                  placeholder={t("View")}
+                  w={isMobileViewport ? undefined : 200}
+                  className={classes.viewSelector}
+                  data={databaseViews.map((view) => ({
+                    value: view.id,
+                    label: view.name,
+                  }))}
+                  value={selectedViewId}
+                  allowDeselect={false}
+                  onChange={(viewId) => {
+                    setSelectedViewId(viewId);
+                    if (!viewId) {
+                      setViewNameDraft("");
+                    }
+                  }}
+                  clearable
+                />
+              </Group>
+
+              {isMobileViewport && (
+                <AccessibleActionIcon
+                  label={t(viewState.kanban ? "Table" : "dbBoard.board")}
+                  disabled={!arePropertiesLoaded}
+                  variant="light"
+                  onClick={() =>
+                    chooseLayout(viewState.kanban ? "table" : "kanban")
+                  }
+                >
+                  {viewState.kanban ? (
+                    <IconTable size={18} />
+                  ) : (
+                    <IconLayoutKanban size={18} />
+                  )}
+                </AccessibleActionIcon>
+              )}
+              {!isMobileViewport && secondaryViewControls}
+              <DatabaseViewControls
+                nameError={
+                  selectedViewId && isEditable && !viewAutosave.nameValid
+                    ? t("database.editor.nameRequired")
+                    : undefined
+                }
+                nestedOverlayOpened={
+                  propertyCreatorOpened ||
+                  Boolean(formulaDraftName || formulaSettingsProperty)
+                }
+                onClose={() => setPropertyCreatorOpened(false)}
+                state={viewState}
+                properties={activeProperties}
+                onChange={(state) => {
+                  setViewStateDraft(state);
+                  setVisibleColumns(state.visibleColumns);
+                  setActiveGroupKey(undefined);
+                }}
+              >
+                {isMobileViewport && (
+                  <Group wrap="wrap">
+                    {isEditable && propertyCreator}
+                    {secondaryViewControls}
+                  </Group>
+                )}
+                {isEditable && (
+                  <Group align="flex-end">
+                    <TextInput
+                      label={t("Name")}
+                      value={viewNameDraft}
+                      data-autofocus={
+                        selectedViewId && !viewAutosave.nameValid
+                          ? true
+                          : undefined
+                      }
+                      error={
+                        selectedViewId && !viewAutosave.nameValid
+                          ? t("database.editor.nameRequired")
+                          : undefined
+                      }
+                      onChange={(event) =>
+                        setViewNameDraft(event.currentTarget.value)
+                      }
+                    />
+                    {!selectedViewId ? (
+                      <Button
+                        variant="default"
+                        onClick={() => void saveCurrentView()}
+                        loading={createViewMutation.isPending}
+                        disabled={!viewAutosave.nameValid}
+                      >
+                        {t("Create")}
+                      </Button>
+                    ) : (
+                      <AccessibleActionIcon
+                        label={t("Delete")}
+                        color="red"
+                        loading={deleteViewMutation.isPending}
+                        onClick={() => void deleteCurrentView()}
+                      >
+                        <IconTrash size={16} />
+                      </AccessibleActionIcon>
+                    )}
+                  </Group>
+                )}
+                {isEditable && (
+                  <DatabaseKeyProperties
+                    databaseId={databaseId}
+                    spaceId={spaceId}
+                    properties={activeProperties}
+                  />
+                )}
+              </DatabaseViewControls>
+            </Group>
+          </>
+        )}
       </Group>
       {Object.values(cellConflicts).map((conflict) => (
         <Alert
@@ -2852,7 +3050,7 @@ export function DatabaseTableView({
             cell?.focus({ preventScroll: true });
         }}
       />
-      <Group mb="sm">
+      <Group className={classes.feedback}>
         {selectedViewId && (
           <Text size="sm" role="status">
             {t(`dbTable.${viewAutosave.status}`)}
@@ -2905,23 +3103,50 @@ export function DatabaseTableView({
           </Button>
         </Alert>
       )}
-      {isRowsPending && <Loader aria-label={t("Loading...")} />}
-      {!isRowsPending && !rowsError && rows.length === 0 && (
-        <EmptyState
-          compact
-          icon={IconList}
-          title={t(
-            queryViewState.filter?.conditions.length
-              ? "dbTable.noResults"
-              : "dbTable.emptyDatabase",
-          )}
-        />
+      {!viewState.kanban && isRowsPending && (
+        <Loader aria-label={t("Loading...")} />
       )}
+      {!viewState.kanban &&
+        !isRowsPending &&
+        !rowsError &&
+        rows.length === 0 && (
+          <EmptyState
+            compact
+            icon={IconList}
+            title={t(
+              queryViewState.filter?.conditions.length
+                ? "dbTable.noResults"
+                : "dbTable.emptyDatabase",
+            )}
+          />
+        )}
       {summaryQuery.data && (
-        <Group mb="sm">
-          <Text size="sm">
+        <Group mb="xs" gap="xs">
+          <Text c="dimmed" size="xs">
             {t("Rows")}: {summaryQuery.data.count}
           </Text>
+          {!!(
+            queryViewState.filter?.conditions.length ||
+            queryViewState.sorts.length
+          ) && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              onClick={() => {
+                setViewStateDraft((current) => ({
+                  ...current,
+                  sorts: [],
+                  filter: undefined,
+                }));
+                setActiveGroupKey(undefined);
+              }}
+            >
+              {t("dbTable.clearConditions", {
+                filters: queryViewState.filter?.conditions.length ?? 0,
+                sorts: queryViewState.sorts.length,
+              })}
+            </Button>
+          )}
           {viewState.groupBy && !viewState.kanban && (
             <>
               <Button
@@ -2946,89 +3171,9 @@ export function DatabaseTableView({
         </Group>
       )}
 
-      {viewState.kanban && selectedRowIds.length > 0 && (
-        <Group mb="sm">
-          <Text size="sm">
-            {t("Rows")}: {selectedRowIds.length}
-          </Text>
-          <Button variant="subtle" onClick={() => setSelectedRowPageIds({})}>
-            {t("Cancel")}
-          </Button>
-        </Group>
-      )}
-      {isEditable && !viewState.kanban && selectedRowIds.length > 0 && (
-        <Paper withBorder radius="sm" p="sm" mb="md">
-          <Group wrap="wrap">
-            <Text size="sm">
-              {t("Rows")}: {selectedRowIds.length}
-            </Text>
-            <Select
-              aria-label={t("Bulk update property")}
-              w={220}
-              placeholder={t("Property")}
-              data={displayedProperties
-                .filter(
-                  (property) =>
-                    !isDatabaseComputedProperty(property.type) &&
-                    property.type !== "file",
-                )
-                .map((property) => ({
-                  value: property.id,
-                  label: property.name,
-                }))}
-              value={bulkPropertyId}
-              onChange={(value) => setBulkPropertyId(value)}
-            />
-            {activeProperties.find(
-              (property) => property.id === bulkPropertyId,
-            ) && (
-              <DatabaseCellRenderer
-                property={
-                  activeProperties.find(
-                    (property) => property.id === bulkPropertyId,
-                  )!
-                }
-                value={bulkValue}
-                isEditable
-                isEditing
-                editingValue={bulkValue}
-                spaceId={spaceId}
-                pageOptions={pageReferenceOptions}
-                pageReferenceUrlById={pageReferenceUrlById}
-                onStartEdit={() => undefined}
-                onChange={setBulkValue}
-                onSave={() => undefined}
-              />
-            )}
-            <Button
-              loading={batchOperations.pending}
-              onClick={() =>
-                void applyBulkUpdate().catch(() =>
-                  notifications.show({
-                    color: "red",
-                    message: t("dbTable.invalidValue"),
-                  }),
-                )
-              }
-            >
-              {t("Update")}
-            </Button>
-            <Button
-              color="red"
-              variant="light"
-              onClick={bulkDeleteSelectedRows}
-            >
-              {t("Delete")}
-            </Button>
-            <Button variant="subtle" onClick={() => setSelectedRowPageIds({})}>
-              {t("Cancel")}
-            </Button>
-          </Group>
-        </Paper>
-      )}
-
       {viewState.kanban ? (
         <DatabaseKanbanView
+          key={databaseId + selectedViewId + viewState.groupBy}
           databaseId={databaseId}
           spaceId={spaceId}
           isEditable={isEditable}
@@ -3044,8 +3189,9 @@ export function DatabaseTableView({
           onSelect={(id, selected) =>
             setSelectedRowPageIds((current) => ({ ...current, [id]: selected }))
           }
-          onOpen={(row) => {
-            openRecord(row.pageId);
+          onOpen={(row, group, index) => {
+            setBoardGroup(group);
+            openRecord(row.pageId, group, index);
           }}
         />
       ) : (
@@ -3055,20 +3201,19 @@ export function DatabaseTableView({
           canCreate={dictionaryEnabled && canManageDictionary}
           enableSelectionCreate
         >
-          {isMobileViewport && !sparseTable && (
+          {isMobileViewport && grid.wide && !sparseTable && (
             <Text className={classes.scrollHint}>
               {t("Scroll horizontally to see all columns")}
             </Text>
           )}
-          <ScrollArea
-            viewportRef={tableViewportRef}
-            h={viewportHeight}
-            mah={isMobileViewport ? 520 : 620}
-            onScrollPositionChange={(position) => setTableScrollTop(position.y)}
+          <div
+            ref={attachGrid}
+            data-database-grid=""
             className={classes.databaseScroll}
             data-sparse={sparseTable}
             style={
               {
+                minHeight: grid.minHeight,
                 "--database-title-column-left": isEditable
                   ? isMobileViewport
                     ? "40px"
@@ -3078,10 +3223,8 @@ export function DatabaseTableView({
             }
           >
             <Table
-              stickyHeader
               withTableBorder
               withColumnBorders
-              miw={sparseTable ? undefined : isMobileViewport ? 760 : 900}
               layout={sparseTable ? "fixed" : "auto"}
               className={classes.databaseTable}
               data-sparse={sparseTable}
@@ -3449,323 +3592,358 @@ export function DatabaseTableView({
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {virtualizedRows.topOffset > 0 && (
-                  <Table.Tr aria-hidden>
-                    <Table.Td
-                      colSpan={
-                        displayedProperties.length + (isEditable ? 2 : 1)
-                      }
-                      p={0}
-                      style={{ height: virtualizedRows.topOffset }}
-                    />
-                  </Table.Tr>
-                )}
-                {virtualizedRows.rows.map((row, virtualRowIndex) => {
+                {grid.items.map(({ row, index: rowIndex, gap }) => {
                   const rowIsEditable = isEditable && row.canWrite !== false;
-                  const rowIndex = virtualizedRows.startIndex + virtualRowIndex;
                   return (
-                    <Table.Tr key={row.id}>
-                      {isEditable && (
-                        <Table.Td className={classes.selectColumn}>
-                          <Checkbox
-                            aria-label={t("Select row")}
-                            disabled={!rowIsEditable}
-                            checked={Boolean(selectedRowPageIds[row.pageId])}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setSelectedRowPageIds((previousSelection) => ({
-                                ...previousSelection,
-                                [row.pageId]: checked,
-                              }));
-                            }}
-                          />
-                        </Table.Td>
-                      )}
-                      <Table.Td className={classes.titleColumn}>
-                        <Group
-                          justify="space-between"
-                          wrap="nowrap"
-                          align="flex-start"
-                        >
-                          <div className={classes.titleContent}>
-                            {renamingRowPageId === row.pageId ? (
-                              <TextInput
-                                aria-label={t("Row title")}
-                                autoFocus
-                                value={renamingRowTitleDraft}
-                                onChange={(event) =>
-                                  setRenamingRowTitleDraft(
-                                    event.currentTarget.value,
-                                  )
-                                }
-                                onBlur={() => void saveRowRename(row)}
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    event.currentTarget.blur();
-                                  }
-
-                                  if (event.key === "Escape") {
-                                    event.preventDefault();
-                                    cancelRowRename();
-                                  }
-                                }}
-                              />
-                            ) : (
-                              <Text
-                                component={Link}
-                                to={`/s/${spaceSlug}/p/${row.page?.slugId ?? row.pageId}`}
-                                onClick={(event) => {
-                                  if (
-                                    !event.ctrlKey &&
-                                    !event.metaKey &&
-                                    !event.shiftKey &&
-                                    !event.altKey &&
-                                    event.button === 0
-                                  ) {
-                                    event.preventDefault();
-                                    openRecord(row.pageId);
-                                  }
-                                }}
-                              >
-                                {getRowTitle(row, t("untitled"))}
-                              </Text>
-                            )}
-                          </div>
-
-                          <Menu
-                            position="bottom-end"
-                            shadow="md"
-                            withinPortal
-                            returnFocus={false}
-                          >
-                            <Menu.Target>
-                              <AccessibleActionIcon
-                                variant="subtle"
-                                label={t("Row actions")}
-                                tooltip={false}
-                              >
-                                <IconDotsVertical size={14} />
-                              </AccessibleActionIcon>
-                            </Menu.Target>
-
-                            <Menu.Dropdown>
-                              {rowIsEditable && (
-                                <Menu.Item
-                                  leftSection={<IconPencil size={14} />}
-                                  onClick={() => openRowRenameFromMenu(row)}
-                                >
-                                  {t("Rename row")}
-                                </Menu.Item>
-                              )}
-
-                              {rowIsEditable && (
-                                <PageOperationMenuItems
-                                  onDuplicate={() =>
-                                    void handleDuplicateRow(row)
-                                  }
-                                  onMove={() => setMovingRow(row)}
-                                  onCopyToSpace={() => setCopyingRow(row)}
-                                />
-                              )}
-
-                              <Menu.Item
-                                leftSection={<IconMessageCircle size={14} />}
-                                onClick={() =>
-                                  navigate(
-                                    `/s/${spaceSlug}/p/${row.page?.slugId ?? row.pageId}`,
-                                    {
-                                      state: { openCommentsAside: true },
-                                    },
-                                  )
-                                }
-                              >
-                                {t("Row comments")}
-                              </Menu.Item>
-
-                              {rowIsEditable && (
-                                <Menu.Item
-                                  color="red"
-                                  leftSection={<IconTrash size={14} />}
-                                  onClick={() =>
-                                    confirmDeleteRows([row.pageId])
-                                  }
-                                >
-                                  {t("Delete row")}
-                                </Menu.Item>
-                              )}
-                            </Menu.Dropdown>
-                          </Menu>
-                        </Group>
-                      </Table.Td>
-
-                      {displayedProperties.map((property, propertyIndex) => {
-                        const key = `${row.pageId}:${property.id}`;
-                        const isEditing = editingCellKey === key;
-
-                        return (
+                    <Fragment key={row.id}>
+                      {gap > 0 && (
+                        <Table.Tr aria-hidden>
                           <Table.Td
-                            key={property.id}
-                            miw={viewState.columnWidths?.[property.id] ?? 220}
-                            w={viewState.columnWidths?.[property.id] ?? 220}
-                            data-database-cell-key={key}
-                            aria-describedby={
-                              cellConflicts[key]
-                                ? `database-cell-conflict-${key}`
-                                : undefined
+                            colSpan={
+                              displayedProperties.length + (isEditable ? 2 : 1)
                             }
-                            tabIndex={0}
-                            aria-label={`${property.name}: ${getRowTitle(row, t("untitled"))}`}
-                            className={classes.editableCell}
-                            onKeyDown={(event) => {
-                              if (!isEditing) {
-                                if (
-                                  event.target === event.currentTarget &&
-                                  (event.key === "Enter" || event.key === "F2")
-                                ) {
-                                  event.preventDefault();
-                                  startEditing(row, property);
-                                }
-                                return;
-                              }
-
-                              if (event.key === "Escape") {
-                                event.preventDefault();
-                                setEditingCellKey(null);
-                                setEditingValue("");
-                                return;
-                              }
-
-                              const canHandleEnter =
-                                event.key === "Enter" &&
-                                !(event.target as HTMLElement).closest(
-                                  '[aria-expanded="true"]',
-                                ) &&
-                                property.type !== "multiline_text" &&
-                                property.type !== "code";
-                              const canHandleTab = event.key === "Tab";
-                              if (!canHandleEnter && !canHandleTab) {
-                                return;
-                              }
-
-                              event.preventDefault();
-                              const navigationCell = event.currentTarget;
-                              const navigationSession = editingSession.current;
-                              void (async () => {
-                                if (
-                                  (await saveEditing(row, property)) === false
-                                )
-                                  return;
-                                if (
-                                  editingSession.current !== navigationSession
-                                )
-                                  return;
-                                const focusedCell =
-                                  document.activeElement?.closest(
-                                    "[data-database-cell-key]",
-                                  );
-                                if (
-                                  focusedCell &&
-                                  focusedCell !== navigationCell
-                                )
-                                  return;
-                                const nextCell = navigateEditingCell(
-                                  rowIndex,
-                                  propertyIndex,
-                                  canHandleTab
-                                    ? event.shiftKey
-                                      ? "prev"
-                                      : "next"
-                                    : "down",
-                                );
-                                if (!nextCell) {
-                                  return;
-                                }
-
-                                const nextRow = preparedRows[nextCell.rowIndex];
-                                const nextProperty =
-                                  displayedProperties[nextCell.propertyIndex];
-                                if (!nextRow || !nextProperty) {
-                                  return;
-                                }
-
-                                startEditing(nextRow, nextProperty);
-                              })();
-                            }}
-                            onPaste={(event) => {
-                              if (!isEditable) {
-                                return;
-                              }
-
-                              const pastedText =
-                                event.clipboardData.getData("text");
-                              if (
-                                !shouldHandleDatabaseMatrixPaste(
-                                  pastedText,
-                                  isEditing,
-                                  property.type,
-                                )
-                              ) {
-                                return;
-                              }
-
-                              event.preventDefault();
-                              const matrix = parseTsvMatrix(pastedText);
-                              void applyPastedMatrix(
-                                rowIndex,
-                                propertyIndex,
-                                matrix,
-                              ).catch(() =>
-                                notifications.show({
-                                  color: "red",
-                                  message: t("dbTable.invalidValue"),
-                                }),
-                              );
-                            }}
-                          >
-                            <DatabaseCellRenderer
-                              property={property}
-                              value={getRawCellValue(row, property.id)}
-                              isEditable={rowIsEditable}
-                              isEditing={isEditing}
-                              autoFocus={false}
-                              editingValue={editingValue}
-                              spaceId={spaceId}
-                              pageId={row.pageId}
-                              dictionaryTerms={activeDictionaryTerms}
-                              dictionaryMatcherIndex={dictionaryMatcherIndex}
-                              dictionaryEnabled={dictionaryEnabled}
-                              canManageDictionary={canManageDictionary}
-                              pageOptions={pageReferenceOptions}
-                              pageReferenceUrlById={pageReferenceUrlById}
-                              isPageOptionsLoading={allPagesQuery.isLoading}
-                              cellLabel={`${property.name}: ${getRowTitle(row, t("untitled"))}`}
-                              onStartEdit={() => startEditing(row, property)}
-                              onChange={setEditingValue}
-                              onSave={(nextValue) =>
-                                saveEditing(row, property, nextValue)
-                              }
+                            p={0}
+                            style={{ height: gap }}
+                          />
+                        </Table.Tr>
+                      )}
+                      <Table.Tr data-row-id={row.pageId}>
+                        {isEditable && (
+                          <Table.Td className={classes.selectColumn}>
+                            <Checkbox
+                              aria-label={t("Select row")}
+                              disabled={!rowIsEditable}
+                              checked={Boolean(selectedRowPageIds[row.pageId])}
+                              onChange={(event) => {
+                                const checked = event.currentTarget.checked;
+                                setSelectedRowPageIds((previousSelection) => ({
+                                  ...previousSelection,
+                                  [row.pageId]: checked,
+                                }));
+                              }}
                             />
                           </Table.Td>
-                        );
-                      })}
-                    </Table.Tr>
+                        )}
+                        <Table.Td
+                          className={classes.titleColumn}
+                          tabIndex={embedded ? -1 : undefined}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target === event.currentTarget &&
+                              event.key === "Enter"
+                            ) {
+                              event.preventDefault();
+                              openRecord(row.pageId);
+                            }
+                          }}
+                        >
+                          <Group
+                            justify="space-between"
+                            wrap="nowrap"
+                            align="flex-start"
+                          >
+                            <div className={classes.titleContent}>
+                              {renamingRowPageId === row.pageId ? (
+                                <TextInput
+                                  aria-label={t("Row title")}
+                                  autoFocus
+                                  value={renamingRowTitleDraft}
+                                  onChange={(event) =>
+                                    setRenamingRowTitleDraft(
+                                      event.currentTarget.value,
+                                    )
+                                  }
+                                  onBlur={() => void saveRowRename(row)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault();
+                                      event.currentTarget.blur();
+                                    }
+
+                                    if (event.key === "Escape") {
+                                      event.preventDefault();
+                                      cancelRowRename();
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <Text
+                                  component={Link}
+                                  to={`/s/${spaceSlug}/p/${row.page?.slugId ?? row.pageId}`}
+                                  onClick={(event) => {
+                                    if (
+                                      !event.ctrlKey &&
+                                      !event.metaKey &&
+                                      !event.shiftKey &&
+                                      !event.altKey &&
+                                      event.button === 0
+                                    ) {
+                                      event.preventDefault();
+                                      openRecord(row.pageId);
+                                    }
+                                  }}
+                                >
+                                  {getRowTitle(row, t("untitled"))}
+                                </Text>
+                              )}
+                            </div>
+
+                            <Menu
+                              position="bottom-end"
+                              shadow="md"
+                              withinPortal
+                              returnFocus={false}
+                            >
+                              <Menu.Target>
+                                <AccessibleActionIcon
+                                  variant="subtle"
+                                  label={t("Row actions")}
+                                  tooltip={false}
+                                >
+                                  <IconDotsVertical size={14} />
+                                </AccessibleActionIcon>
+                              </Menu.Target>
+
+                              <Menu.Dropdown>
+                                {rowIsEditable && (
+                                  <Menu.Item
+                                    leftSection={<IconPencil size={14} />}
+                                    onClick={() => openRowRenameFromMenu(row)}
+                                  >
+                                    {t("Rename row")}
+                                  </Menu.Item>
+                                )}
+
+                                {rowIsEditable && (
+                                  <PageOperationMenuItems
+                                    onDuplicate={() =>
+                                      void handleDuplicateRow(row)
+                                    }
+                                    onMove={() => setMovingRow(row)}
+                                    onCopyToSpace={() => setCopyingRow(row)}
+                                  />
+                                )}
+
+                                <Menu.Item
+                                  leftSection={<IconMessageCircle size={14} />}
+                                  onClick={() =>
+                                    navigate(
+                                      `/s/${spaceSlug}/p/${row.page?.slugId ?? row.pageId}`,
+                                      {
+                                        state: { openCommentsAside: true },
+                                      },
+                                    )
+                                  }
+                                >
+                                  {t("Row comments")}
+                                </Menu.Item>
+
+                                {rowIsEditable && (
+                                  <Menu.Item
+                                    color="red"
+                                    leftSection={<IconTrash size={14} />}
+                                    onClick={() =>
+                                      confirmDeleteRows([row.pageId])
+                                    }
+                                  >
+                                    {t("Delete row")}
+                                  </Menu.Item>
+                                )}
+                              </Menu.Dropdown>
+                            </Menu>
+                          </Group>
+                        </Table.Td>
+
+                        {displayedProperties.map((property, propertyIndex) => {
+                          const key = `${row.pageId}:${property.id}`;
+                          const isEditing = editingCellKey === key;
+
+                          return (
+                            <Table.Td
+                              key={property.id}
+                              miw={viewState.columnWidths?.[property.id] ?? 220}
+                              w={viewState.columnWidths?.[property.id] ?? 220}
+                              data-database-cell-key={key}
+                              aria-describedby={
+                                cellConflicts[key]
+                                  ? `database-cell-conflict-${key}`
+                                  : undefined
+                              }
+                              tabIndex={0}
+                              aria-label={`${property.name}: ${getRowTitle(row, t("untitled"))}`}
+                              className={classes.editableCell}
+                              onClick={(event) => {
+                                if (
+                                  !isMobileViewport ||
+                                  !rowIsEditable ||
+                                  isEditing ||
+                                  event.target !== event.currentTarget
+                                )
+                                  return;
+                                event.currentTarget
+                                  .querySelector<HTMLElement>(
+                                    "[data-database-value]",
+                                  )
+                                  ?.click();
+                              }}
+                              onKeyDown={(event) => {
+                                if (!isEditing) {
+                                  if (
+                                    event.target === event.currentTarget &&
+                                    (event.key === "Enter" ||
+                                      event.key === "F2")
+                                  ) {
+                                    event.preventDefault();
+                                    startEditing(row, property);
+                                  }
+                                  return;
+                                }
+
+                                if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  setEditingCellKey(null);
+                                  setEditingValue("");
+                                  return;
+                                }
+
+                                const canHandleEnter =
+                                  event.key === "Enter" &&
+                                  !(event.target as HTMLElement).closest(
+                                    '[aria-expanded="true"]',
+                                  ) &&
+                                  property.type !== "multiline_text" &&
+                                  property.type !== "code";
+                                const canHandleTab = event.key === "Tab";
+                                if (!canHandleEnter && !canHandleTab) {
+                                  return;
+                                }
+
+                                event.preventDefault();
+                                const navigationCell = event.currentTarget;
+                                const navigationSession =
+                                  editingSession.current;
+                                void (async () => {
+                                  if (
+                                    (await saveEditing(row, property)) === false
+                                  )
+                                    return;
+                                  if (
+                                    editingSession.current !== navigationSession
+                                  )
+                                    return;
+                                  const focusedCell =
+                                    document.activeElement?.closest(
+                                      "[data-database-cell-key]",
+                                    );
+                                  if (
+                                    focusedCell &&
+                                    focusedCell !== navigationCell
+                                  )
+                                    return;
+                                  const nextCell = navigateEditingCell(
+                                    rowIndex,
+                                    propertyIndex,
+                                    canHandleTab
+                                      ? event.shiftKey
+                                        ? "prev"
+                                        : "next"
+                                      : "down",
+                                  );
+                                  if (!nextCell) {
+                                    return;
+                                  }
+
+                                  const nextRow =
+                                    preparedRows[nextCell.rowIndex];
+                                  const nextProperty =
+                                    displayedProperties[nextCell.propertyIndex];
+                                  if (!nextRow || !nextProperty) {
+                                    return;
+                                  }
+
+                                  startEditing(nextRow, nextProperty);
+                                })();
+                              }}
+                              onPaste={(event) => {
+                                if (!isEditable) {
+                                  return;
+                                }
+
+                                const pastedText =
+                                  event.clipboardData.getData("text");
+                                if (
+                                  !shouldHandleDatabaseMatrixPaste(
+                                    pastedText,
+                                    isEditing,
+                                    property.type,
+                                  )
+                                ) {
+                                  return;
+                                }
+
+                                event.preventDefault();
+                                const matrix = parseTsvMatrix(pastedText);
+                                void applyPastedMatrix(
+                                  rowIndex,
+                                  propertyIndex,
+                                  matrix,
+                                ).catch(() =>
+                                  notifications.show({
+                                    color: "red",
+                                    message: t("dbTable.invalidValue"),
+                                  }),
+                                );
+                              }}
+                            >
+                              <DatabaseCellRenderer
+                                property={property}
+                                value={getRawCellValue(row, property.id)}
+                                isEditable={rowIsEditable}
+                                isEditing={isEditing}
+                                autoFocus={false}
+                                editingValue={editingValue}
+                                spaceId={spaceId}
+                                pageId={row.pageId}
+                                dictionaryTerms={activeDictionaryTerms}
+                                dictionaryMatcherIndex={dictionaryMatcherIndex}
+                                dictionaryEnabled={dictionaryEnabled}
+                                canManageDictionary={canManageDictionary}
+                                pageOptions={pageReferenceOptions}
+                                pageReferenceUrlById={pageReferenceUrlById}
+                                isPageOptionsLoading={allPagesQuery.isLoading}
+                                cellLabel={`${property.name}: ${getRowTitle(row, t("untitled"))}`}
+                                mobile={isMobileViewport}
+                                onCancel={() => {
+                                  setEditingCellKey(null);
+                                  setEditingValue("");
+                                }}
+                                onStartEdit={() => startEditing(row, property)}
+                                onChange={setEditingValue}
+                                onSave={(nextValue) =>
+                                  saveEditing(row, property, nextValue)
+                                }
+                              />
+                            </Table.Td>
+                          );
+                        })}
+                      </Table.Tr>
+                    </Fragment>
                   );
                 })}
-                {virtualizedRows.bottomOffset > 0 && (
+                {grid.bottom > 0 && (
                   <Table.Tr aria-hidden>
                     <Table.Td
                       colSpan={
                         displayedProperties.length + (isEditable ? 2 : 1)
                       }
                       p={0}
-                      style={{ height: virtualizedRows.bottomOffset }}
+                      style={{ height: grid.bottom }}
                     />
                   </Table.Tr>
                 )}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </div>
         </DictionaryHighlightLayer>
       )}
       {summaryQuery.data && Object.keys(viewState.calculations).length > 0 && (
@@ -3805,15 +3983,39 @@ export function DatabaseTableView({
           ))}
         </Group>
       )}
-      {!viewState.kanban && hasNextPage && (
-        <Group justify="center" mt="md">
-          <Button
-            variant="default"
-            onClick={loadMoreRows}
-            disabled={isRowsFetching}
-          >
-            {isRowsFetching ? t("Loading...") : t("Load more")}
-          </Button>
+      {!viewState.kanban && (moreRows || expanded > 0) && (
+        <Group ref={loadMarker} justify="center" mt="xs" gap="xs">
+          {moreRows && (
+            <Button
+              variant="subtle"
+              onClick={() =>
+                pageSize
+                  ? setExpanded((value) => value + pageSize)
+                  : loadMoreRows()
+              }
+              disabled={isRowsFetching || isFetchNextPageError}
+            >
+              {isRowsFetching
+                ? t("Loading...")
+                : pageSize && remaining
+                  ? t("dbTable.showMoreRows", {
+                      count: Math.min(pageSize, remaining),
+                    })
+                  : t("Load more")}
+            </Button>
+          )}
+          {expanded > 0 && (
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setExpanded(0);
+                setSelectedRowPageIds({});
+                tableViewportRef.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              {t("Collapse")}
+            </Button>
+          )}
         </Group>
       )}
       <NumberPropertySettingsModal

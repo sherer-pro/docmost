@@ -11,16 +11,29 @@ export const DATABASE_PROPERTY_DRAG_MIME =
 
 export const DATABASE_ROW_VIRTUALIZATION_MIN_ROWS = 100;
 
-export const getDatabaseTableViewportHeight = (
-  rowCount: number,
-  isMobileViewport: boolean,
-): number | undefined => {
-  if (rowCount < DATABASE_ROW_VIRTUALIZATION_MIN_ROWS) {
-    return undefined;
-  }
-
-  return isMobileViewport ? 520 : 620;
-};
+export function databaseRowWindow(
+  offsets: number[],
+  top: number,
+  height: number,
+  virtual = offsets.length - 1 >= DATABASE_ROW_VIRTUALIZATION_MIN_ROWS,
+) {
+  const count = offsets.length - 1;
+  if (!virtual) return { start: 0, end: count };
+  const find = (point: number) => {
+    let low = 0,
+      high = count;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (offsets[mid + 1] <= point) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  return {
+    start: Math.max(0, find(top) - 8),
+    end: Math.min(count, find(top + height) + 9),
+  };
+}
 
 export const resolveDraggedDatabasePropertyId = (
   activePropertyId: string | null,
